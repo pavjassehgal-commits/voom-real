@@ -1,3 +1,19 @@
+## Phase 1B Calendar error-state hotfix — 27 November 2026
+
+Local correction on `fix/job-a-phase-1b-integration`, based on `d96709fc`.
+Calendar entries, empty states and period counts render only after a successful
+response covers the selected date window. Pending/failed reads hide old entries;
+failures offer Retry without claiming complete counts. Every period visit uses a
+bounded month/week read; period changes and unmount invalidate late replies.
+No API, count definitions, database, approval or delivery behavior changed.
+
+Validation: 59 focused Calendar/integration/refresh tests passed, including 14 new
+request-state regressions. TypeScript passed; lint has 0 errors and the same 16
+existing warnings; diff check passed. Tests execute the real page and nested views
+with controlled hooks/network, not a live browser. Protected staging browser QA
+was not repeated. Full suite deliberately omitted per task scope. Local commit
+only; no hosted data, staging fixtures, email, deployment or remote Git changes.
+
 ## Brand asset retention — design gate, 27 November 2026
 
 Reviewed runtime remains `37ff1bf42874beca243a4a5db0c7968c108003d9` on the same isolated

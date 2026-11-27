@@ -122,7 +122,7 @@ export default function CalendarPage() {
   const [loadedWindow, setLoadedWindow] = useState<CalendarWindow | null>(null);
   const windowRef = useRef<CalendarWindow | null>(null);
   const requestSeq = useRef(0);
-  const [error, setError] = useState<string | null>(null);
+  const [request, setRequest] = useState<{ window: CalendarWindow | null; pending: boolean; error: string | null } | null>(null);
   const [filter, setFilter] = useState<string>("All");
   const [cursor, setCursor] = useState<{ month: number; year: number } | null>(null);
   const [mode, setMode] = useState<CalendarMode>("month");
@@ -136,6 +136,7 @@ export default function CalendarPage() {
     // Only the newest request may update the screen (fast month changes).
     const seq = ++requestSeq.current;
     const range = windowRef.current;
+    setRequest({ window: range, pending: true, error: null });
     try {
       const query = range ? `&from=${range.from}&until=${range.until}` : "";
       const response = await fetch("/api/voom/workflow?view=calendar" + query, { cache: "no-store" });
@@ -145,7 +146,9 @@ export default function CalendarPage() {
         window?: CalendarWindow; error?: string;
       };
       if (seq !== requestSeq.current) return;
-      if (!response.ok || !body.snapshot) throw new Error(body.error ?? "Your schedule couldn't load.");
+      if (!response.ok || !body.snapshot || !body.window || (range && !windowCovers(body.window, range))) {
+        throw new Error("Calendar items for this period couldn't load. Retry to see its entries and counts.");
+      }
       setSnapshot(body.snapshot);
       setSocialItems(body.socialItems ?? []);
       setScheduledPosts(body.scheduledPosts ?? []);
@@ -153,18 +156,15 @@ export default function CalendarPage() {
       setSavedEntries(body.savedEntries ?? []);
       setStandaloneTruncated(Boolean(body.standaloneTruncated));
       setLoadedWindow(body.window ?? null);
-      setError(null);
+      setRequest({ window: range, pending: false, error: null });
       // The calendar always opens on the real current local month.
       setCursor((current) => current ?? monthOf(body.snapshot!.today));
-    } catch (reason) {
+    } catch {
       if (seq !== requestSeq.current) return;
-      setError(reason instanceof Error ? reason.message : "Your schedule couldn't load.");
+      setRequest({ window: range, pending: false, error: "Calendar items for this period couldn't load. Retry to see its entries and counts." });
     }
   }, []);
 
-  // Deferred one tick so the initial fetch is a subscription to an external
-  // system rather than a synchronous cascading render.
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => {
     const refresh = () => void load();
     window.addEventListener("voom:data-changed", refresh);
@@ -212,18 +212,23 @@ export default function CalendarPage() {
   const selectedDay = weekDay ?? today;
   const week = useMemo(() => weekOf(selectedDay), [selectedDay]);
 
-  // Bounded reads: fetch only the visible month (or week) when the last read
-  // did not already cover it. The first read uses the server's month default.
+  // Every read stays bounded to the selected local month or week.
   const visibleWindow = useMemo<CalendarWindow>(() => mode === "week"
     ? { from: week[0], until: addDaysIso(week[6], 1) }
     : { from: iso(view.year, view.month, 1), until: iso(view.month === 11 ? view.year + 1 : view.year, (view.month + 1) % 12, 1) },
   [mode, week, view.year, view.month]);
+  const { from, until } = visibleWindow;
+  // Invalidate before starting each period's deferred read, including a return
+  // to a previously loaded period. Cleanup also rejects replies after unmount.
   useEffect(() => {
-    windowRef.current = visibleWindow;
-    if (!snapshot || windowCovers(loadedWindow, visibleWindow)) return;
+    windowRef.current = { from, until };
     const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
-  }, [visibleWindow, loadedWindow, snapshot, load]);
+    return () => { window.clearTimeout(timer); requestSeq.current += 1; };
+  }, [from, until, load]);
+  const currentRequest = request && sameWindow(request.window, visibleWindow) ? request : null;
+  const error = currentRequest?.error ?? null;
+  const ready = Boolean(snapshot && windowCovers(loadedWindow, visibleWindow) && !currentRequest?.pending && !error);
+
   function openWeek(date: string) {
     setWeekDay(date);
     setMode("week");
@@ -246,11 +251,11 @@ export default function CalendarPage() {
             ? <h1 className="mt-1 text-[clamp(1.9rem,3.4vw,2.4rem)] font-bold leading-[1.1] tracking-[-0.04em] text-text">{MONTHS[view.month]} <span className="text-[var(--brand)]">{view.year}</span></h1>
             : <h1 className="mt-1 text-[clamp(1.9rem,3.4vw,2.4rem)] font-bold leading-[1.1] tracking-[-0.04em] text-text">Your week, planned</h1>}
           <p className="mt-1 text-[15px] text-text-2">
-            {snapshot
+            {ready && snapshot
               ? mode === "month"
                 ? `${month.total} item${month.total === 1 ? "" : "s"} · ${month.scheduled} scheduled to publish · ${month.approval} awaiting approval · times in ${snapshot.timeZone.replace("_", " ")}`
                 : "Pick a day to see everything scheduled for it."
-              : "Loading your real schedule…"}
+              : error ? "Calendar items and counts are unavailable for this period." : "Loading your real schedule…"}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -293,11 +298,14 @@ export default function CalendarPage() {
       </div>
 
 
-      {error && <div role="alert" className="mb-4 rounded-[14px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[13.5px] text-[var(--red)]">{error}</div>}
-      {standaloneTruncated && <p role="status" className="mb-4 rounded-[14px] border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-text-2">This range has more standalone items than the Calendar can show at once. Choose the week view to see every item.</p>}
+      {error && <div role="alert" className="mb-4 rounded-[14px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[13.5px] text-[var(--red)]">
+        {error} <button type="button" className="ml-2 font-semibold underline" onClick={() => void load()}>Retry</button>
+      </div>}
+      {!ready && !error && <p role="status" className="mb-4 text-sm text-text-2">Loading this period’s calendar items… Counts will appear when loading finishes.</p>}
+      {ready && standaloneTruncated && <p role="status" className="mb-4 rounded-[14px] border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-text-2">This range has more standalone items than the Calendar can show at once. Choose the week view to see every item.</p>}
 
 
-      {mode === "month" ? (
+      {ready && (mode === "month" ? (
         <section className="voom-card mb-5 overflow-hidden" aria-label={`${MONTHS[view.month]} ${view.year}`}>
           <div className="grid grid-cols-7 border-b border-line">
             {DOW.map((day) => <div key={day} className="px-1 py-2.5 text-center text-[11px] font-semibold uppercase tracking-[0.1em] text-text-2 sm:px-3 sm:text-left sm:text-[12px]">{day}</div>)}
@@ -389,9 +397,9 @@ export default function CalendarPage() {
           empty={Boolean(snapshot) && week.every((date) => !byDate.has(date))}
           travel={travel}
         />
-      )}
+      ))}
 
-      {attention.length > 0 && (
+      {ready && attention.length > 0 && (
         <section className="mb-5 rounded-[18px] bg-[var(--coral-soft)] px-5 py-4" aria-labelledby="calendar-attention">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="calendar-attention" className="flex items-center gap-2 text-[15px] font-semibold text-text"><Icon name="warn" size={16} className="text-[var(--coral)]" />
@@ -659,6 +667,9 @@ function shift(view: { month: number; year: number }, delta: number) {
   return { month: value, year: view.year };
 }
 type CalendarWindow = { from: string; until: string };
+function sameWindow(left: CalendarWindow | null, right: CalendarWindow): boolean {
+  return left?.from === right.from && left.until === right.until;
+}
 /** True when an already-loaded [from, until) local window contains the requested one. */
 function windowCovers(loaded: CalendarWindow | null, wanted: CalendarWindow): boolean {
   return Boolean(loaded && loaded.from <= wanted.from && wanted.until <= loaded.until);

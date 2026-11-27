@@ -1,0 +1,173 @@
+// Real Calendar page and nested views, controlled hooks/network; no hosted I/O.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as jsx from 'react/jsx-runtime';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { importApp } from './helpers/rendered-surface.mjs';
+const real = {};
+for (const name of ['calendar-events', 'cx', 'workflow/presentation', 'workflow/state', 'schedule-guard']) {
+  real['/voom/' + name] = await importApp('lib/voom/' + name + '.ts');
+}
+real['/voom/schedule-guard'] = { ...real['/voom/schedule-guard'], currentScheduleDate: () => '2035-03-10' };
+const transpile = (file) => ts.transpileModule(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), {
+  fileName: file, compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+function mount(file, initialProps, fetch) {
+  const win = Object.assign(new EventTarget(), { setTimeout, clearTimeout, changes: 0 });
+  win.addEventListener('voom:data-changed', () => { win.changes++; });
+  const context = vm.createContext({ window: win, document: { visibilityState: 'visible' }, process: { env: {} }, fetch, Date, Intl, console, Event, Promise, queueMicrotask, setTimeout, clearTimeout, URL });
+  const cache = new Map();
+  const slots = [], cleanups = [];
+  let effects = [], cursor = 0, props = initialProps;
+  const opened = [];
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+  const hooks = {
+    useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
+      return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
+    useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
+    useMemo(fn, deps) { const i = cursor++; if (!slots[i] || !same(slots[i].deps, deps)) slots[i] = { value: fn(), deps }; return slots[i].value; },
+    useCallback(fn, deps) { const i = cursor++; if (!slots[i] || !same(slots[i].deps, deps)) slots[i] = { fn, deps }; return slots[i].fn; },
+    useEffect(fn, deps) { const i = cursor++; if (!slots[i] || !same(slots[i], deps)) { slots[i] = deps; effects.push(() => { cleanups[i]?.(); cleanups[i] = fn(); }); } },
+  };
+  const stubs = new Map();
+  const stub = (name) => { if (!stubs.has(name)) stubs.set(name, function Stub() {}); return stubs.get(name); };
+  const generic = new Proxy({}, { get: (_, name) => (name === '__esModule' ? false : stub(name)) });
+  const requireImpl = (name) => {
+    if (name === 'react') return hooks;
+    if (name === 'next/link') return { __esModule: true, default: ({ children }) => children };
+    if (name === 'next/navigation') return { useRouter: () => ({ push() {} }) };
+    if (name === 'react/jsx-runtime') return jsx;
+    if (name.endsWith('/data-changed')) return load('lib/voom/data-changed.ts');
+    if (name.endsWith('/voom/modal')) return { useModal: () => ({ open: (node) => opened.push(node), close() {} }) };
+    for (const [suffix, module] of Object.entries(real)) if (name.endsWith(suffix)) return module;
+    return generic;
+  };
+  function load(path) {
+    if (cache.has(path)) return cache.get(path);
+    const exports = {}; cache.set(path, exports);
+    vm.runInContext(`(function(exports, require){${transpile(path)}\n})`, context)(exports, requireImpl);
+    return exports;
+  }
+  const Component = Object.values(load(file)).find((value) => typeof value === 'function' && /^[A-Z]/.test(value.name));
+  let tree;
+  const render = () => {
+    // Re-render until state set during render settles (React's own behaviour for render-phase updates).
+    for (let pass = 0; pass < 5; pass++) {
+      const before = JSON.stringify(slots.map((slot) => (typeof slot === 'object' && slot && 'fn' in slot ? 'fn' : slot)), (k, v) => (typeof v === 'function' ? 'fn' : v));
+      cursor = 0; tree = Component(props);
+      const after = JSON.stringify(slots.map((slot) => (typeof slot === 'object' && slot && 'fn' in slot ? 'fn' : slot)), (k, v) => (typeof v === 'function' ? 'fn' : v));
+      if (before === after) break;
+    }
+    const run = effects; effects = []; run.forEach((fn) => fn());
+    return tree;
+  };
+  const all = (...args) => {
+    const node = args.length ? args[0] : tree;
+    if (Array.isArray(node)) return node.flatMap((n) => all(n));
+    if (!node || typeof node !== 'object' || !node.props) return [];
+    // Walk children and any element-valued prop (e.g. PageHeader `actions`).
+    const nested = Object.entries(node.props).filter(([key, value]) => key === 'children' || (value && typeof value === 'object' && ('props' in value || Array.isArray(value))));
+    return [node, ...nested.flatMap(([, value]) => all(value))];
+  };
+  render();
+  return {
+    win, opened, render, all, helper: () => load('lib/voom/data-changed.ts'),
+    setProps(next) { props = { ...props, ...next }; render(); },
+    async settle(ms = 10) { await new Promise((r) => setTimeout(r, ms)); render(); },
+    unmount() { cleanups.forEach((fn) => fn?.()); },
+  };
+}
+
+const PAGE = 'app/app/(shell)/calendar/page.tsx';
+const MARCH = { from: '2035-03-01', until: '2035-04-01' };
+const APRIL = { from: '2035-04-01', until: '2035-05-01' };
+const WEEK = { from: '2035-03-12', until: '2035-03-19' };
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+function payload(window, label = 'March item', date = '2035-03-15') {
+  return { window, snapshot: { today: '2035-03-10', timeZone: 'Asia/Dubai', planDraftIds: [], items: [{
+    draftId: label, concept: label, channel: 'instagram', contentTypeLabel: 'Instagram Post', status: 'needs_approval',
+    statusLabel: 'Needs approval', localDate: date, localTime: '2:00 PM', dayLabel: 'Friday', publishAt: date + 'T10:00:00Z',
+  }] } };
+}
+const html = (ui) => renderToStaticMarkup(ui.render());
+const click = (ui, label) => {
+  const button = ui.all().find((n) => n.type === 'button' && (n.props['aria-label'] === label || n.props.children === label));
+  assert.ok(button, label);button.props.onClick();ui.render();
+};
+const deferred = () => { let resolve, reject;const promise = new Promise((a,b) => { resolve=a;reject=b; });return { promise, resolve, reject }; };
+async function fixture(t) {
+  const calls = [], pending = [];
+  const ui = mount(PAGE, {}, (url, opts) => { calls.push({ url, opts });const d = deferred();pending.push(d);return d.promise; });
+  t.after(() => ui.unmount());await ui.settle();
+  assert.match(calls[0].url, /from=2035-03-01&until=2035-04-01/);
+  pending[0].resolve(json(payload(MARCH)));await ui.settle();assert.match(html(ui), /March item/);
+  return { ui, calls, pending };
+}
+const unavailable = (ui) => {
+  const output = html(ui);
+  assert.doesNotMatch(output, /March item|April item|[0-9]+ items? ·|No content planned|Nothing else this week/);
+  return output;
+};
+for (const period of ['month','week']) test(`failed ${period} hides old entries and counts; retry is bounded and restores data`, async (t) => {
+  const { ui, calls, pending } = await fixture(t);
+  if (period === 'week') { click(ui, 'Week');await ui.settle();pending[1].resolve(json(payload({ from:'2035-03-05',until:'2035-03-12' })));await ui.settle(); }
+  click(ui, period === 'month' ? 'Next month' : 'Next week');
+  assert.match(unavailable(ui), /Loading your real schedule/);await ui.settle();
+  const attempt = pending.at(-1), index = pending.length - 1;
+  assert.match(unavailable(ui), /Loading this period/);
+  attempt.resolve(json({ error:'Service unavailable' }, 503));await ui.settle();
+  assert.match(unavailable(ui), /role="alert"/);assert.match(html(ui), /Retry/);assert.doesNotMatch(html(ui), /Loading this period/);
+  click(ui,'Retry');await ui.settle();assert.match(unavailable(ui), /Loading this period/);
+  assert.equal(calls[index].url, calls.at(-1).url);
+  pending.at(-1).resolve(json(payload(period === 'month' ? APRIL : WEEK, 'April item', period === 'month' ? '2035-04-15' : '2035-03-15')));
+  await ui.settle();assert.match(html(ui), /April item/);assert.doesNotMatch(html(ui), /role="alert"|March item/);
+  if(period === 'month') assert.match(html(ui), /1 item ·/);
+  assert.ok(calls.every(({url,opts}) => url.includes('&from=') && url.includes('&until=') && opts.cache === 'no-store' && !opts.method));
+});
+for (const late of ['success','error','network failure']) test(`late ${late} cannot replace a newer selected month's data`, async (t) => {
+  const { ui, pending } = await fixture(t);click(ui,'Next month');await ui.settle();const april = pending.at(-1);
+  click(ui,'Next month');await ui.settle();pending.at(-1).resolve(json(payload({from:'2035-05-01',until:'2035-06-01'},'May item','2035-05-15')));
+  await ui.settle();assert.match(html(ui), /May item/);
+  if(late === 'network failure') april.reject(Error('offline'));
+  else april.resolve(late === 'error' ? json({},503) : json(payload(APRIL,'April item','2035-04-15')));
+  await ui.settle();assert.match(html(ui), /May item/);assert.doesNotMatch(html(ui), /April item|role="alert"/);
+});
+test('returning to a loaded period invalidates its intervening request', async (t) => {
+  const { ui, pending } = await fixture(t);click(ui,'Next month');await ui.settle();const april = pending.at(-1);
+  click(ui,'Previous month');await ui.settle();pending.at(-1).resolve(json(payload(MARCH)));await ui.settle();
+  april.resolve(json(payload(APRIL,'April item','2035-04-15')));await ui.settle();assert.match(html(ui), /March item/);assert.doesNotMatch(html(ui), /April item|role="alert"/);
+});
+for (const response of ['network failure','invalid JSON','wrong window','missing window']) test(`${response} fails safely and retry recovers`, async (t) => {
+  const {ui,pending}=await fixture(t);click(ui,'Next month');await ui.settle();
+  if(response==='network failure')pending.at(-1).reject(Error('offline'));
+  else if(response==='invalid JSON')pending.at(-1).resolve(new Response('<html>Oops</html>',{status:502}));
+  else {const body=payload(MARCH);if(response==='missing window')delete body.window;pending.at(-1).resolve(json(body));}
+  await ui.settle();assert.match(unavailable(ui),/role="alert"/);assert.doesNotMatch(html(ui), /Oops|offline/);
+  click(ui,'Retry');await ui.settle();pending.at(-1).resolve(json(payload(APRIL,'April item','2035-04-15')));await ui.settle();assert.match(html(ui),/April item/);
+});
+test('same-period refresh failure hides entries and zero-count claims until retry', async (t) => {
+  const {ui,pending}=await fixture(t);ui.win.dispatchEvent(new Event('voom:data-changed'));ui.render();assert.match(unavailable(ui), /Loading this period/);
+  pending.at(-1).resolve(json({},503));await ui.settle();assert.match(unavailable(ui),/role="alert"/);
+  click(ui,'Retry');await ui.settle();const body=payload(MARCH);body.snapshot.items=[];pending.at(-1).resolve(json(body));await ui.settle();assert.match(html(ui),/0 items ·/);
+});
+
+test('late week data cannot replace the newer selected week', async (t) => {
+  const {ui,pending}=await fixture(t);click(ui,'Week');await ui.settle();const older=pending.at(-1);
+  click(ui,'Next week');await ui.settle();pending.at(-1).resolve(json(payload(WEEK,'Newer week item','2035-03-15')));await ui.settle();
+  older.resolve(json(payload({from:'2035-03-05',until:'2035-03-12'},'Older week item','2035-03-10')));await ui.settle();
+  assert.match(html(ui),/Newer week item/);assert.doesNotMatch(html(ui),/Older week item|role="alert"/);
+});
+test('a late response is ignored before the newer period request has started', async (t) => {
+  const {ui,pending}=await fixture(t);click(ui,'Next month');await ui.settle();const april=pending.at(-1);
+  click(ui,'Next month');april.resolve(json(payload(APRIL,'April item','2035-04-15')));
+  await Promise.resolve();await Promise.resolve();assert.match(unavailable(ui),/Loading your real schedule/);
+  await ui.settle();pending.at(-1).resolve(json(payload({from:'2035-05-01',until:'2035-06-01'},'May item','2035-05-15')));await ui.settle();assert.match(html(ui),/May item/);
+});
+test('initial load failure has an explicit retry without an empty-calendar claim', async (t) => {
+  const pending=[];const ui=mount(PAGE,{},()=>{const d=deferred();pending.push(d);return d.promise;});t.after(()=>ui.unmount());
+  await ui.settle();pending[0].resolve(json({},503));await ui.settle();assert.match(unavailable(ui),/role="alert"/);
+  click(ui,'Retry');await ui.settle();pending.at(-1).resolve(json(payload(MARCH)));await ui.settle();assert.match(html(ui),/March item/);
+});
