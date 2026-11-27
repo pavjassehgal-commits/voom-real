@@ -131,7 +131,11 @@ function planCategory(item: AttentionPlanItem, now: Date): AttentionCategory | n
 
 function planEntry(item: AttentionPlanItem, category: AttentionCategory): AttentionEntry {
   const linkedIn = item.channel === "linkedin";
-  const pastLinkedIn = linkedIn && item.status === "planned";
+  // Only a planned LinkedIn post whose suggested instant has actually passed is
+  // a problem (`planCategory` compares instants, so the business timezone only
+  // affects how the time is displayed). A future one is an approval and keeps
+  // the read model's own label.
+  const pastLinkedIn = linkedIn && item.status === "planned" && category === "problems";
   const href = category === "mediaWaits" ? "/app/plan"
     : category === "problems" ? (pastLinkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}` : "/app/calendar")
       : linkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}`

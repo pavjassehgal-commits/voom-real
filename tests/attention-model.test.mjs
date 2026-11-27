@@ -57,6 +57,43 @@ test('a planned LinkedIn post awaiting explicit approval is an approval that ope
   assert.equal(summary.approvals[0].actionId, null);
 });
 
+test('LinkedIn label: a FUTURE planned post keeps its own label; only a passed one says "Suggested time passed"', () => {
+  const draftLabel = 'Draft — explicit LinkedIn approval required';
+  const future = model([plan({ draftId: 'li', channel: 'linkedin', statusLabel: draftLabel, publishAt: '2035-03-10T08:01:00.000Z' })]);
+  assert.equal(future.approvals[0].statusLabel, draftLabel, 'one minute ahead: still an approval with truthful wording');
+  assert.doesNotMatch(future.approvals[0].statusLabel + future.approvals[0].reason, /passed/);
+  const past = model([plan({ draftId: 'li', channel: 'linkedin', statusLabel: draftLabel, publishAt: '2035-03-10T07:59:00.000Z' })]);
+  assert.equal(past.problems[0].statusLabel, 'Suggested time passed');
+  assert.match(past.problems[0].reason, /suggested time passed without approval/);
+  assert.equal(past.problems[0].href, '/app/linkedin?draft=li');
+  const exactlyNow = model([plan({ draftId: 'li', channel: 'linkedin', statusLabel: draftLabel, publishAt: NOW.toISOString() })]);
+  assert.equal(exactlyNow.problems[0]?.statusLabel, 'Suggested time passed', 'the boundary instant counts as passed (same rule as the category)');
+});
+
+test('LinkedIn label: business-timezone midnight does not decide "passed" — the instant does', () => {
+  // 2035-03-10T20:00Z is 00:00 on 11 March in Asia/Dubai (UTC+4): a different
+  // local day from the UTC date, so a date-only comparison would disagree.
+  const atMidnightDubai = '2035-03-10T20:00:00.000Z';
+  const before = buildAttention({ planItems: [plan({ draftId: 'li', channel: 'linkedin', statusLabel: 'Draft', publishAt: atMidnightDubai, dayLabel: 'Tomorrow', localTime: '12:00 AM' })],
+    decisions: [], now: new Date('2035-03-10T19:59:59.000Z') });
+  assert.equal(before.counts.approvals, 1);
+  assert.equal(before.approvals[0].statusLabel, 'Draft');
+  assert.equal(before.approvals[0].dayLabel, 'Tomorrow', 'business-timezone display facts pass through unchanged');
+  const after = buildAttention({ planItems: [plan({ draftId: 'li', channel: 'linkedin', statusLabel: 'Draft', publishAt: atMidnightDubai })],
+    decisions: [], now: new Date('2035-03-10T20:00:01.000Z') });
+  assert.equal(after.counts.problems, 1);
+  assert.equal(after.problems[0].statusLabel, 'Suggested time passed');
+});
+
+test('LinkedIn label fix leaves counts, categories and deduplication unchanged', () => {
+  const items = [plan({ draftId: 'li-future', channel: 'linkedin', publishAt: FUTURE }), plan({ draftId: 'li-past', channel: 'linkedin', publishAt: PAST })];
+  const summary = model(items, [decision({ id: 'card', draftId: 'li-future' })]);
+  assert.deepEqual({ a: summary.counts.approvals, p: summary.counts.problems, n: summary.counts.needsYou }, { a: 1, p: 1, n: 2 });
+  assert.equal(summary.approvals[0].key, 'draft:li-future');
+  assert.equal(summary.approvals[0].actionId, 'card', 'the decision card still merges into the post');
+  assert.equal(summary.problems[0].key, 'draft:li-past');
+});
+
 test('LinkedIn: approved, queued or past-due posts are not pending approvals', () => {
   assert.equal(model([plan({ channel: 'linkedin', approvalGranted: true })]).counts.approvals, 0);
   assert.equal(model([plan({ channel: 'linkedin', status: 'scheduled', queueStatus: 'scheduled' })]).counts.approvals, 0);
