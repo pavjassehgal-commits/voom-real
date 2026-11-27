@@ -18,6 +18,7 @@ import { CreateContentModal } from "@/components/voom/modals/CreateContentModal"
 import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/workflow/presentation";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
 
 /**
  * The preview control is a developer/test-only affordance. It stays available
@@ -51,8 +52,14 @@ export function PlanWorkspace({
   initial,
   uncoveredDates = [],
   channelReadiness = [],
+  attentionDecisions = [],
+  attentionOutsideHorizon = [],
 }: {
   initial: WorkflowSnapshot;
+  /** Open/failed decision cards (no content), from the shared attention read. */
+  attentionDecisions?: AttentionDecision[];
+  /** Current workflow items outside this 7-day view, so counts match every other surface. */
+  attentionOutsideHorizon?: AttentionPlanItem[];
   /** The coordinator's authoritative uncovered local dates inside the horizon. */
   uncoveredDates?: string[];
   /** Existing connection truth per selected social channel (never assumed). */
@@ -109,8 +116,18 @@ export function PlanWorkspace({
   const uncovered = useMemo(() => new Set(uncoveredDates), [uncoveredDates]);
   const horizon = useMemo(() => horizonDates(snapshot.today, uncovered, itemsPerDay), [snapshot.today, uncovered, itemsPerDay]);
   const mix = useMemo(() => mixCounts(snapshot.items), [snapshot.items]);
-  const attention = snapshot.items.filter((item) => ["failed", "missed", "media_delayed", "media_timed_out"].includes(item.status));
-  const waiting = snapshot.items.filter((item) => item.status === "needs_approval" || item.status === "waiting_for_media" || item.status === "ready_for_review");
+  // The shared attention model (same definitions as Home, Approvals, the badge
+  // and the bell), recomputed from the live plan items after in-place changes.
+  const attentionModel = useMemo(() => {
+    const live = new Set(snapshot.items.map((item) => item.draftId));
+    return buildAttention({
+      planItems: [...attentionOutsideHorizon.filter((item) => !live.has(item.draftId)), ...snapshot.items],
+      decisions: attentionDecisions,
+    });
+  }, [snapshot.items, attentionDecisions, attentionOutsideHorizon]);
+  const waitingOnYou = attentionModel.counts.approvals;
+  const needAttention = attentionModel.counts.problems;
+  const mediaWaits = attentionModel.counts.mediaWaits;
   const horizonLabel = `${shortDate(snapshot.today)} – ${shortDate(addDays(snapshot.today, DEFAULT_HORIZON_DAYS - 1))}`;
   const uncoveredInHorizon = horizon.filter((day) => day.uncovered && day.date >= snapshot.today);
 
@@ -193,8 +210,8 @@ export function PlanWorkspace({
         <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatCard icon="cal" value={snapshot.items.length} label="Planned posts" tone="brand" />
           <StatCard icon="warn" value={uncoveredInHorizon.length} label="Days with no content" tone="coral" note={uncoveredInHorizon.length ? <span className="text-[var(--coral)]">Need your attention</span> : undefined} />
-          <StatCard icon="checkCircle" value={waiting.length} label="Waiting on you" tone="blue" />
-          <StatCard icon="bolt" value={attention.length} label="Need attention" tone={attention.length ? "coral" : "green"} />
+          <StatCard icon="checkCircle" value={waitingOnYou} label="Waiting on you" tone="blue" note={mediaWaits ? <span className="font-normal text-text-2">{mediaWaits} waiting for media · no action needed</span> : undefined} />
+          <StatCard icon="bolt" value={needAttention} label="Need attention" tone={needAttention ? "coral" : "green"} />
         </div>
       )}
 

@@ -14,6 +14,7 @@ import { loadPerformanceReport } from "@/lib/performance/data";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import { loadApprovalFeed } from "./approval-feed";
 import { getCurrentUser, getBusinessRecord } from "./server-data";
+import { attentionFromReads } from "./attention-server";
 
 /**
  * Server-side read for every operating screen.
@@ -72,11 +73,21 @@ export const getOperatingData = cache(async () => {
   const reelTaskCount = actionRows.filter((action) => action.tool_name === "choose_reel_production" && action.status === "pending"
     && !["ready_for_mara_production", "produced"].includes(String(action.new_value?.productionStatus ?? ""))).length;
 
+  // The one attention model, over the reads above (no extra I/O). Home, the
+  // Marketing Plan and Approvals all show counts from this same object.
+  const attention = attentionFromReads(snapshot, actions);
+
   return {
     user,
     business,
     snapshot,
-    summary: { ...summary, pendingDecisionCount: pendingActions.length },
+    attention,
+    summary: {
+      ...summary,
+      pendingDecisionCount: attention.counts.approvals,
+      problemCount: attention.counts.problems,
+      mediaWaitCount: attention.counts.mediaWaits,
+    },
     coordinator: coordinatorEvaluation,
     // Approvals only ever counts items that genuinely still need a decision.
     pendingActions,

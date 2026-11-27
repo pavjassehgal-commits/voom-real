@@ -4,6 +4,7 @@ import { marketingPlanSnapshot } from "@/lib/voom/workflow/marketing-plan";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { attentionDecisions, attentionPlanFacts } from "@/lib/voom/attention-server";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +25,15 @@ export default async function PlanPage() {
   ]);
   if (!data) return null;
   const snapshot = marketingPlanSnapshot(data.snapshot);
+  const inView = new Set(snapshot.items.map((item) => item.draftId));
 
   return (
     <PlanWorkspace
       initial={snapshot}
       uncoveredDates={(data.coordinator?.gaps ?? []).map((gap) => gap.date)}
       channelReadiness={readiness ?? []}
+      attentionDecisions={attentionDecisions(data.actions, data.snapshot)}
+      attentionOutsideHorizon={data.snapshot.items.filter((item) => !inView.has(item.draftId)).map(attentionPlanFacts)}
     />
   );
 }

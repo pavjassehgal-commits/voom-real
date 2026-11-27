@@ -37,19 +37,13 @@ function refreshWorkflowCounts(): Promise<void> {
   workflowCountsInFlight = (async () => {
     try {
       const response = await fetch("/api/voom/workflow?view=badges", { cache: "no-store" });
-      const body = (await response.json()) as { pendingApprovalCount: number; snapshot?: { items?: { status: string }[] } };
-      if (response.ok && body.snapshot) {
-        const items = body.snapshot.items ?? [];
-        workflowCounts = {
-          attention: items.filter(
-            (item) =>
-              item.status === "needs_approval" ||
-              item.status === "failed" ||
-              item.status === "media_delayed" ||
-              item.status === "media_timed_out",
-          ).length,
-          approvals: body.pendingApprovalCount,
-        };
+      const body = (await response.json()) as { attention?: { counts?: { approvals: number; needsYou: number } } };
+      // Both numbers come from the ONE shared attention model: the badge counts
+      // owner decisions; the bell counts decisions plus problems. Media that is
+      // still processing is not counted as something the owner must do.
+      const counts = body.attention?.counts;
+      if (response.ok && counts) {
+        workflowCounts = { attention: counts.needsYou, approvals: counts.approvals };
         workflowCountListeners.forEach((listener) => listener());
       }
     } catch {

@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalsBoard, type ApprovalDraftFacts, type ApprovalItem } from "@/components/voom/operating/ApprovalsBoard";
 import { PageHeader, StatCard } from "@/components/voom/redesign/ui";
+import { approvalsWaiting, type AttentionEntry } from "@/lib/voom/attention";
 
 /**
  * Approvals (Figma "Review what needs your decision", drawn on PDF p.76).
@@ -17,8 +19,10 @@ import { PageHeader, StatCard } from "@/components/voom/redesign/ui";
  * Nothing here publishes, sends, spends or changes Autopilot behaviour: every
  * decision is the existing `/api/mara/actions/{id}` call.
  */
-export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, publishesThisWeek = null, timeZone = "Asia/Dubai" }: {
+export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, publishesThisWeek = null, timeZone = "Asia/Dubai", reviewElsewhere = [] }: {
   initial: ApprovalItem[];
+  /** Shared-model approvals with no MARA card here (planned LinkedIn posts, items ready for review). */
+  reviewElsewhere?: AttentionEntry[];
   timeZone?: string;
   reelTaskCount?: number;
   drafts?: Record<string, ApprovalDraftFacts>;
@@ -32,7 +36,9 @@ export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, pu
   }
   const router = useRouter();
   const pending = items.filter((item) => item.status === "pending");
-  const waiting = pending.length;
+  // Same identity rule as the shared attention model: several cards about one
+  // post count once, and an item reviewed in its own editor counts once too.
+  const { count: waiting, elsewhere } = approvalsWaiting(pending, reviewElsewhere);
   const retryable = items.filter((item) => item.status === "failed").length;
   const open = waiting + retryable;
   const oldest = pending.map((item) => item.created_at).sort()[0] ?? null;
@@ -50,6 +56,25 @@ export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, pu
         <StatCard icon="cal" value={publishesThisWeek?.count ?? "—"} label="Scheduled · next 7 days" tone="brand" note={publishesThisWeek?.next ? <span className="font-normal text-text-2">Next: {publishesThisWeek.next}</span> : undefined} />
         <StatCard icon="warn" value={retryable} label="Retry needed" tone={retryable ? "coral" : "green"} note={reelTaskCount > 0 ? <span className="font-normal text-text-2">{reelTaskCount} Reel production choice{reelTaskCount === 1 ? "" : "s"}</span> : undefined} />
       </div>
+      {elsewhere.length > 0 && (
+        <section aria-label="Also waiting for your review" className="voom-card mb-5 min-w-0 p-4">
+          <h2 className="text-[15px] font-semibold text-text">Also waiting for your review</h2>
+          <p className="mt-0.5 text-[12.5px] text-text-2">These are approved in their own editor, not with a card here.</p>
+          <ul className="mt-3 space-y-2">
+            {elsewhere.map((entry) => (
+              <li key={entry.key}>
+                <Link href={entry.href} className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-line px-3 py-2.5 hover:border-[var(--brand-line)]">
+                  <span className="min-w-0">
+                    <b className="block truncate text-[13.5px] font-semibold text-text">{entry.title}</b>
+                    <span className="block truncate text-[12px] text-text-2">{entry.reason}</span>
+                  </span>
+                  <span className="shrink-0 text-[12px] text-text-3">{[entry.dayLabel, entry.localTime].filter(Boolean).join(" · ")}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <ApprovalsBoard timeZone={timeZone} items={items} setItems={setItems} drafts={drafts} onDecision={() => router.refresh()} />
     </div>
   );

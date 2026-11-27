@@ -39,6 +39,7 @@ export default async function ApprovalsPage() {
   return <ApprovalsWorkspace
     timeZone={data.snapshot.timeZone}
     initial={data.actions as ApprovalItem[]}
+    reviewElsewhere={data.attention.approvals.filter((entry) => !entry.actionId)}
     reelTaskCount={data.reelTaskCount}
     drafts={drafts}
     publishesThisWeek={scheduled ? { count: scheduled.length, next: upcoming ? `${upcoming.concept} · ${formatLocalDate(upcoming.localDate)} ${upcoming.localTime}` : null } : null}

@@ -28,6 +28,9 @@ export type TodaySnapshotInput<T extends TodayItem = TodayItem> = {
 export type TodaySummaryInput<T extends TodayItem = TodayItem> = {
   needsApproval: T[];
   pendingDecisionCount?: number;
+  /** Shared attention model counts (Home, Plan, Approvals, badge and bell agree). */
+  problemCount?: number;
+  mediaWaitCount?: number;
   needsPreparation?: T[];
   waitingForMedia: T[];
   failed: T[];
@@ -123,12 +126,14 @@ export function buildTodayView<T extends TodayItem>(
         : { state: "empty" as const, title: "Your marketing plan is ready when you are.", detail: "Choose your channels and build the next seven days." };
 
   const pendingDecisions = summary.pendingDecisionCount ?? summary.needsApproval.length;
+  const problems = summary.problemCount ?? summary.failed.length;
+  const mediaWaits = summary.mediaWaitCount ?? summary.waitingForMedia.length;
   const attention = summary.missed.length
     ? { state: "action" as const, title: "A scheduled time was missed", detail: `${summary.missed.length} item${summary.missed.length === 1 ? " needs" : "s need"} to be posted now or rescheduled.`, href: "/app/calendar" }
-    : summary.failed.length
-      ? { state: "action" as const, title: "Something needs attention", detail: `${summary.failed.length} item${summary.failed.length === 1 ? " stopped" : "s stopped"} safely and can be reviewed.`, href: "/app/calendar" }
-      : summary.waitingForMedia.length
-        ? { state: "action" as const, title: "Media is not ready", detail: `${summary.waitingForMedia.length} scheduled item${summary.waitingForMedia.length === 1 ? " is" : "s are"} safely held until its visual is ready.`, href: "/app/calendar" }
+    : problems
+      ? { state: "action" as const, title: "Something needs attention", detail: `${problems} item${problems === 1 ? " stopped" : "s stopped"} safely and can be reviewed.`, href: "/app/calendar" }
+      : mediaWaits
+        ? { state: "action" as const, title: "Media is not ready", detail: `${mediaWaits} scheduled item${mediaWaits === 1 ? " is" : "s are"} safely held until its visual is ready.`, href: "/app/calendar" }
         : summary.needsPreparation?.some(item => item.connectionIssue === "expired")
           ? { state: "action" as const, title: "Instagram connection expired", detail: "Reconnect Instagram before publishing. Approved content and saved jobs are unchanged; review their time and status after reconnecting.", href: "/app/instagram" }
         : summary.needsPreparation?.length

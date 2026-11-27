@@ -281,7 +281,8 @@ test("notifications render real workflow facts with a truthful empty state", asy
   assert.doesNotMatch(modal, /Sample:/);
   // The badge is derived from real data, not a hardcoded count.
   assert.doesNotMatch(topbar, /notif: 3/);
-  assert.match(topbar, /needs_approval|failed/);
+  // Phase 1B-3: the badge and bell read the one shared attention model.
+  assert.match(topbar, /body\.attention\?\.counts/);
 });
 
 test("creation always goes through the real persisted create flow", async () => {

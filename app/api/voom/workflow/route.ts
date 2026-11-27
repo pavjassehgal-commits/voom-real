@@ -1,7 +1,9 @@
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { loadScheduledPosts } from "@/lib/voom/today-schedule";
 import { loadApprovalFeed } from "@/lib/voom/approval-feed";
-import { filterApprovalActionsForCurrentWorkflow, loadWorkflowSnapshot } from "@/lib/voom/workflow/read";
+import { loadWorkflowSnapshot } from "@/lib/voom/workflow/read";
+import { attentionFromReads } from "@/lib/voom/attention-server";
+import { limitAttention } from "@/lib/voom/attention";
 import { listSocialCalendarItems } from "@/lib/social/server-drafts";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { loadStandaloneCalendarItems } from "@/lib/voom/calendar-standalone";
@@ -20,11 +22,15 @@ export async function GET(request: Request) {
     const [snapshot, socialItems, actions] = await Promise.all([
       loadWorkflowSnapshot(admin, user.id),
       scope === "badges" ? [] : listSocialCalendarItems(admin, user.id),
-      scope === "badges" ? loadApprovalFeed(admin, user.id, true) : null,
+      // Open and failed decision cards: both can need the owner.
+      scope === "badges" ? loadApprovalFeed(admin, user.id) : null,
     ]);
-    const pendingApprovalCount = actions && filterApprovalActionsForCurrentWorkflow(actions, snapshot).length;
+    // One attention model for the badge and the bell. `pendingApprovalCount`
+    // stays for older clients and now equals the deduplicated approvals count.
+    const attention = actions ? limitAttention(attentionFromReads(snapshot, actions)) : undefined;
+    const pendingApprovalCount = attention ? attention.counts.approvals : null;
     if (scope !== "calendar") {
-      return Response.json({ snapshot, socialItems, pendingApprovalCount }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ snapshot, socialItems, pendingApprovalCount, attention }, { headers: { "Cache-Control": "no-store" } });
     }
     // Calendar: every date-ranged read is bounded to the visible local window.
     const window = calendarWindow(url.searchParams.get("from"), url.searchParams.get("until"), snapshot.today);
