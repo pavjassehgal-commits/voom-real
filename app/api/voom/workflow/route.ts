@@ -4,6 +4,8 @@ import { loadApprovalFeed } from "@/lib/voom/approval-feed";
 import { filterApprovalActionsForCurrentWorkflow, loadWorkflowSnapshot } from "@/lib/voom/workflow/read";
 import { listSocialCalendarItems } from "@/lib/social/server-drafts";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { loadStandaloneCalendarItems } from "@/lib/voom/calendar-standalone";
+import { calendarWindow } from "@/lib/voom/calendar-standalone-view";
 
 export const runtime = "nodejs";
 
@@ -13,15 +15,32 @@ export async function GET(request: Request) {
   if (!user) return Response.json({ error: "Please log in again." }, { status: 401 });
   try {
     const admin = createAdminClient();
-    const scope = new URL(request.url).searchParams.get("view");
+    const url = new URL(request.url);
+    const scope = url.searchParams.get("view");
     const [snapshot, socialItems, actions] = await Promise.all([
       loadWorkflowSnapshot(admin, user.id),
       scope === "badges" ? [] : listSocialCalendarItems(admin, user.id),
       scope === "badges" ? loadApprovalFeed(admin, user.id, true) : null,
     ]);
-    const scheduledPosts = scope === "calendar" ? await loadScheduledPosts(admin, user.id, snapshot.timeZone, new Date()) : undefined;
     const pendingApprovalCount = actions && filterApprovalActionsForCurrentWorkflow(actions, snapshot).length;
-    return Response.json({ snapshot, socialItems, pendingApprovalCount, scheduledPosts }, { headers: { "Cache-Control": "no-store" } });
+    if (scope !== "calendar") {
+      return Response.json({ snapshot, socialItems, pendingApprovalCount }, { headers: { "Cache-Control": "no-store" } });
+    }
+    // Calendar: every date-ranged read is bounded to the visible local window.
+    const window = calendarWindow(url.searchParams.get("from"), url.searchParams.get("until"), snapshot.today);
+    if (!window.ok) return Response.json({ error: window.error }, { status: 400 });
+    const now = new Date();
+    const [scheduledPosts, standalone] = await Promise.all([
+      loadScheduledPosts(admin, user.id, snapshot.timeZone, now, window),
+      loadStandaloneCalendarItems(admin, user.id, snapshot.timeZone, window, now),
+    ]);
+    return Response.json({
+      snapshot, socialItems, pendingApprovalCount, scheduledPosts,
+      standaloneItems: standalone.standaloneItems,
+      savedEntries: standalone.savedEntries,
+      standaloneTruncated: standalone.truncated,
+      window: { from: window.from, until: window.until },
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (reason) {
     const code = reason instanceof Error ? reason.message : "";
     if (code.endsWith("publish_queue_read_failed")) {
@@ -29,6 +48,9 @@ export async function GET(request: Request) {
       return Response.json({
         error: `Voom couldn't confirm the durable ${channel} queue state. Its items are not being assumed scheduled or published; refresh to retry.`,
       }, { status: 503 });
+    }
+    if (code === "calendar_standalone_read_failed") {
+      return Response.json({ error: "Voom couldn't load your standalone calendar items. Nothing is being assumed scheduled or published; refresh to retry." }, { status: 503 });
     }
     if (code.startsWith("social_calendar_")) {
       return Response.json({ error: "Voom couldn't load the native-channel calendar details. No queue status or publication is being assumed; refresh to retry." }, { status: 503 });

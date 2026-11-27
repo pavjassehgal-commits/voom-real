@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "@/components/voom/icons";
 import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
@@ -15,6 +15,7 @@ import { currentScheduleDate } from "@/lib/voom/schedule-guard";
 import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
 import { calendarByDate, calendarNeedsApproval, calendarSummary, type CalendarEvent } from "@/lib/voom/calendar-events";
 import type { ScheduledPost } from "@/lib/voom/today-schedule";
+import type { SavedCalendarEntry, StandaloneCalendarItem } from "@/lib/voom/calendar-standalone-view";
 import { PublishingQueue } from "@/components/voom/PublishingQueue";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { MEDIA_GENERATION_HARD_TIMEOUT_MINUTES } from "@/lib/voom/workflow/state";
@@ -49,6 +50,15 @@ const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** One truthful tooltip per cell — source, status, provider note, asset. */
 function eventTitle(event: CalendarEvent): string {
   if (event.type === "scheduled") return `${event.item.channelLabel} · ${event.item.statusLabel}`;
+  if (event.type === "saved") return `${event.item.sourceLabel} · ${event.item.statusLabel}`;
+  if (event.type === "standalone") {
+    return [
+      event.item.sourceLabel,
+      event.item.statusLabel,
+      event.item.failureMessage,
+      event.item.mediaDisplayName && event.item.mediaMimeType ? `${event.item.mediaDisplayName} · ${event.item.mediaMimeType}` : null,
+    ].filter(Boolean).join(" · ");
+  }
   if (event.type === "social") {
     return [
       event.item.sourceLabel,
@@ -71,7 +81,11 @@ function channelOf(event: CalendarEvent): string {
 
 /** Truthful provider confirmation for one cell — null unless Voom can prove it. */
 function confirmedOf(event: CalendarEvent): string | null {
-  if (event.type === "scheduled") return null;
+  if (event.type === "scheduled" || event.type === "saved") return null;
+  // Only Meta's media id on a published queue row confirms a standalone post.
+  if (event.type === "standalone") {
+    return event.item.state === "published" ? providerConfirmationLabel("instagram", { instagramMediaId: event.item.instagramMediaId }) : null;
+  }
   if (event.type === "workflow") {
     return providerConfirmationLabel(event.item.channel, {
       instagramMediaId: event.item.instagramMediaId,
@@ -101,6 +115,13 @@ export default function CalendarPage() {
   const [snapshot, setSnapshot] = useState<WorkflowSnapshot | null>(null);
   const [scheduledPosts, setScheduledPosts] = useState<ScheduledPost[]>([]);
   const [socialItems, setSocialItems] = useState<SocialCalendarItemView[]>([]);
+  const [standaloneItems, setStandaloneItems] = useState<StandaloneCalendarItem[]>([]);
+  const [savedEntries, setSavedEntries] = useState<SavedCalendarEntry[]>([]);
+  const [standaloneTruncated, setStandaloneTruncated] = useState(false);
+  // The local-date window the last successful read covered, and the one on screen.
+  const [loadedWindow, setLoadedWindow] = useState<CalendarWindow | null>(null);
+  const windowRef = useRef<CalendarWindow | null>(null);
+  const requestSeq = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("All");
   const [cursor, setCursor] = useState<{ month: number; year: number } | null>(null);
@@ -112,17 +133,31 @@ export default function CalendarPage() {
   const [travel, setTravel] = useState<"next" | "prev" | null>(null);
 
   const load = useCallback(async () => {
+    // Only the newest request may update the screen (fast month changes).
+    const seq = ++requestSeq.current;
+    const range = windowRef.current;
     try {
-      const response = await fetch("/api/voom/workflow?view=calendar", { cache: "no-store" });
-      const body = await response.json() as { snapshot?: WorkflowSnapshot; socialItems?: SocialCalendarItemView[]; scheduledPosts?: ScheduledPost[]; error?: string };
+      const query = range ? `&from=${range.from}&until=${range.until}` : "";
+      const response = await fetch("/api/voom/workflow?view=calendar" + query, { cache: "no-store" });
+      const body = await response.json() as {
+        snapshot?: WorkflowSnapshot; socialItems?: SocialCalendarItemView[]; scheduledPosts?: ScheduledPost[];
+        standaloneItems?: StandaloneCalendarItem[]; savedEntries?: SavedCalendarEntry[]; standaloneTruncated?: boolean;
+        window?: CalendarWindow; error?: string;
+      };
+      if (seq !== requestSeq.current) return;
       if (!response.ok || !body.snapshot) throw new Error(body.error ?? "Your schedule couldn't load.");
       setSnapshot(body.snapshot);
       setSocialItems(body.socialItems ?? []);
       setScheduledPosts(body.scheduledPosts ?? []);
+      setStandaloneItems(body.standaloneItems ?? []);
+      setSavedEntries(body.savedEntries ?? []);
+      setStandaloneTruncated(Boolean(body.standaloneTruncated));
+      setLoadedWindow(body.window ?? null);
       setError(null);
       // The calendar always opens on the real current local month.
       setCursor((current) => current ?? monthOf(body.snapshot!.today));
     } catch (reason) {
+      if (seq !== requestSeq.current) return;
       setError(reason instanceof Error ? reason.message : "Your schedule couldn't load.");
     }
   }, []);
@@ -150,7 +185,10 @@ export default function CalendarPage() {
         && (filter === "All" || item.contentTypeLabel === filter),
     );
   }, [socialItems, snapshot, filter]);
-  const byDate = useMemo(() => calendarByDate(items, socialCells, scheduledPosts, filter), [items, socialCells, scheduledPosts, filter]);
+  const byDate = useMemo(
+    () => calendarByDate(items, socialCells, scheduledPosts, filter, standaloneItems, savedEntries),
+    [items, socialCells, scheduledPosts, filter, standaloneItems, savedEntries],
+  );
 
   // Fallback before the first snapshot arrives: the real current local date,
   // not a hardcoded month and not the device's UTC date.
@@ -173,6 +211,19 @@ export default function CalendarPage() {
   const today = snapshot?.today ?? currentScheduleDate();
   const selectedDay = weekDay ?? today;
   const week = useMemo(() => weekOf(selectedDay), [selectedDay]);
+
+  // Bounded reads: fetch only the visible month (or week) when the last read
+  // did not already cover it. The first read uses the server's month default.
+  const visibleWindow = useMemo<CalendarWindow>(() => mode === "week"
+    ? { from: week[0], until: addDaysIso(week[6], 1) }
+    : { from: iso(view.year, view.month, 1), until: iso(view.month === 11 ? view.year + 1 : view.year, (view.month + 1) % 12, 1) },
+  [mode, week, view.year, view.month]);
+  useEffect(() => {
+    windowRef.current = visibleWindow;
+    if (!snapshot || windowCovers(loadedWindow, visibleWindow)) return;
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [visibleWindow, loadedWindow, snapshot, load]);
   function openWeek(date: string) {
     setWeekDay(date);
     setMode("week");
@@ -243,6 +294,7 @@ export default function CalendarPage() {
 
 
       {error && <div role="alert" className="mb-4 rounded-[14px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[13.5px] text-[var(--red)]">{error}</div>}
+      {standaloneTruncated && <p role="status" className="mb-4 rounded-[14px] border border-line bg-surface-2 px-4 py-3 text-[13.5px] text-text-2">This range has more standalone items than the Calendar can show at once. Choose the week view to see every item.</p>}
 
 
       {mode === "month" ? (
@@ -514,7 +566,7 @@ function EventCard({ event, onOpen }: { event: CalendarEvent; onOpen: (event: Ca
       </span>
       <b className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-text">{event.item.concept}</b>
       <span className="mt-0.5 text-[12.5px] text-text-2">{event.item.dayLabel} · {event.item.localTime} · {channelIdentity(channelOf(event)).label}</span>
-      <span className="mt-auto pt-3"><StatusChip status={event.type === "workflow" ? event.item.status : tone === "green" ? "published" : tone === "red" ? "failed" : "scheduled"} label={event.item.statusLabel} small /></span>
+      <span className="mt-auto pt-3"><StatusChip status={event.type === "workflow" ? event.item.status : event.type === "standalone" || event.type === "saved" ? event.item.chipStatus : tone === "green" ? "published" : tone === "red" ? "failed" : "scheduled"} label={event.item.statusLabel} small /></span>
     </button>
   );
 }
@@ -527,6 +579,15 @@ function StateNote({ status, label, text }: { status: string; label: string; tex
 }
 
 function openEvent(event: CalendarEvent, open: ReturnType<typeof useModal>["open"], load: () => Promise<void> | void) {
+  // Standalone Instagram drafts open their existing Post editor.
+  if (event.type === "standalone") {
+    open(<PostEditorModal postId={event.item.draftId} onChanged={() => void load()} />);
+    return;
+  }
+  if (event.type === "saved") {
+    open(<SavedCalendarDetailModal itemId={event.item.calendarItemId} />);
+    return;
+  }
   if (event.type === "scheduled") {
     open(event.item.channel === "instagram"
       ? <PostEditorModal postId={event.item.draftId} onChanged={() => void load()} />
@@ -597,6 +658,11 @@ function shift(view: { month: number; year: number }, delta: number) {
   if (value > 11) return { month: 0, year: view.year + 1 };
   return { month: value, year: view.year };
 }
+type CalendarWindow = { from: string; until: string };
+/** True when an already-loaded [from, until) local window contains the requested one. */
+function windowCovers(loaded: CalendarWindow | null, wanted: CalendarWindow): boolean {
+  return Boolean(loaded && loaded.from <= wanted.from && wanted.until <= loaded.until);
+}
 function buildCells(year: number, month: number) {
   // Weeks start on Monday, as in the reference.
   const first = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
@@ -642,6 +708,7 @@ function iso(year: number, month: number, day: number) {
  */
 function eventTone(event: CalendarEvent): WorkspaceTone {
   if (event.type === "scheduled") return workflowTone("scheduled");
+  if (event.type === "standalone" || event.type === "saved") return workflowTone(event.item.chipStatus);
   return event.type === "workflow" ? workflowTone(event.item.status) : socialQueueTone(event.item.queueStatus);
 }
 
