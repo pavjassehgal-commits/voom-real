@@ -256,7 +256,7 @@ test("0045 backfills existing Campaigns v2 rows and leaves every one of them rea
   // ── Migrate ──
   const applied = await applyPending();
   assert.ok(applied.includes(MIGRATION_0045), "0045 is applied to the legacy database");
-  assert.equal(applied[applied.length - 1], "0080_approval_safety.sql", "0080 approval safety is the newest checked-in migration");
+  assert.equal(applied[applied.length - 1], "0082_e1_campaign_email_enforcement.sql", "E1 enforcement (0082) is the newest checked-in migration");
 
   const q = async (sql, params = []) => (await legacy.query(sql, params)).rows;
 
@@ -822,17 +822,39 @@ test("only review states can be persisted, so no build can claim an execution", 
   }
 });
 
-test("email approval is still state-only: nothing is sent by approving", async () => {
+test("email approval is still state-only: nothing is sent by approving (E1: exact version only)", async () => {
   const container = await build(payload({ channels: ["email"], creationMethod: "self" }));
   const [action] = await actionsOf(container.id);
 
-  const approved = await one(
-    "select * from public.set_campaign_action_email_approval($1::uuid, $2::uuid, 'approve')",
-    [OWNER_A, action.id],
+  // E1: the legacy unversioned approval can no longer approve anything.
+  await assert.rejects(
+    one("select * from public.set_campaign_action_email_approval($1::uuid, $2::uuid, 'approve')", [OWNER_A, action.id]),
+    /campaign_approval_requires_version/,
   );
-  assert.equal(approved.status, "approved");
-  const child = await one("select status, approved_at from public.voom_campaigns where id = $1", [action.email_campaign_id]);
+
+  // Version-bound approval of the exact child email version.
+  const state = await one("select public.campaign_email_review_state($1::uuid, $2::uuid) as s", [OWNER_A, action.email_campaign_id]);
+  const manifest = {
+    material_sha256: state.s.material_sha256,
+    render_sha256: "c".repeat(64),
+    subject: "Hello",
+    html_template: '<a href="{{voom_unsubscribe_url}}">Unsubscribe</a>',
+    text_template: "Unsubscribe: {{voom_unsubscribe_url}}",
+    from_header: "Voom <hello@voom.example>",
+    reply_to: null,
+    sender_mode: "voom_fallback",
+    unsubscribe_base: "https://app.voom.example/unsubscribe?token=",
+    renderer_version: "test",
+  };
+  await one(
+    "select * from public.approve_campaign_email_v2($1::uuid, $2::uuid, $3::int, $4::bigint, $5::jsonb, null)",
+    [OWNER_A, action.email_campaign_id, state.s.content_version, state.s.render_epoch, JSON.stringify(manifest)],
+  );
+  const approvedAction = await one("select status from public.voom_campaign_actions where id = $1", [action.id]);
+  assert.equal(approvedAction.status, "approved");
+  const child = await one("select status, approved_at, approval_provenance from public.voom_campaigns where id = $1", [action.email_campaign_id]);
   assert.equal(child.status, "approved");
+  assert.equal(child.approval_provenance, "owner_versioned");
   assert.ok(child.approved_at, "the approval is timestamped");
 
   const sends = await one(

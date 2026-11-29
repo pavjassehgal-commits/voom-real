@@ -1,4 +1,6 @@
-import { approveCampaign, getCampaign, rejectCampaign, updateCampaign } from "@/lib/mara/internal-data";
+import { getCampaign, rejectCampaign, updateCampaign } from "@/lib/mara/internal-data";
+import { approveReviewedCampaignEmail } from "@/lib/voom/campaign-email-e1";
+import type { CampaignRecord } from "@/lib/voom/types";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { readAutomatedCampaign } from "@/lib/campaign/server";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -27,7 +29,16 @@ const editFields = z.object({
   proposedSendAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict();
 
-const statusAction = z.object({ action: z.enum(["approve", "reject"]) }).strict();
+// Approval must name the exact version the owner reviewed (from the preview).
+const reviewedToken = z.object({
+  contentVersion: z.number().int().min(1),
+  renderEpoch: z.number().int().min(1),
+  renderSha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
+const statusAction = z.union([
+  z.object({ action: z.literal("approve"), reviewed: reviewedToken }).strict(),
+  z.object({ action: z.literal("reject") }).strict(),
+]);
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -100,8 +111,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       proposed_send_at: proposedSendAt,
     });
     if (!campaign) return Response.json({ error: "That campaign was not found." }, { status: 404 });
-    return Response.json({ campaign, message: "Draft saved. Nothing has been sent." });
-  } catch {
+    const message = campaign.status === "approved"
+      ? "Saved. Only the planned time changed, so the approval still applies. Nothing has been sent."
+      : "Draft saved. Nothing has been sent. Review and approve this version before sending.";
+    return Response.json({ campaign, message });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "campaign_content_locked") {
+      return Response.json({ error: "This email has already been sent to at least one recipient, so its content can no longer change. Create a new campaign instead." }, { status: 409 });
+    }
     return Response.json({ error: "Voom couldn't save those changes. Please retry." }, { status: 503 });
   }
 }
@@ -128,22 +146,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return Response.json({ error: "SMS marketing is no longer active in Voom. This historical campaign is read-only." }, { status: 410 });
     }
 
-    const adminCampaign = await tryAdminCampaignApproval(user.id, id, parsed.data.action);
-    if (adminCampaign) {
-      const message = parsed.data.action === "approve"
-        ? "Campaign approved. It is ready for an explicit send. Nothing has been sent."
-        : "Campaign marked not approved. Nothing has been sent.";
-      return Response.json({ campaign: adminCampaign, message });
+    const admin = createAdminClient();
+    if (parsed.data.action === "approve") {
+      const result = await approveReviewedCampaignEmail(admin, user.id, existing as unknown as CampaignRecord, parsed.data.reviewed, null);
+      if (!result.ok) return Response.json({ error: result.error, code: result.code }, { status: result.status });
+      const campaign = await getCampaign(db, user.id, id);
+      return Response.json({ campaign, message: "This exact version is approved. It is ready for an explicit send. Nothing has been sent." });
     }
-
-    const campaign = parsed.data.action === "approve"
-      ? await approveCampaign(createAdminClient(), user.id, id)
-      : await rejectCampaign(createAdminClient(), user.id, id);
+    const campaign = await rejectCampaign(admin, user.id, id);
     if (!campaign) return Response.json({ error: "That campaign was not found." }, { status: 404 });
-    const message = parsed.data.action === "approve"
-      ? "Campaign approved. It is ready for an explicit send. Nothing has been sent."
-      : "Campaign marked not approved. Nothing has been sent.";
-    return Response.json({ campaign, message });
+    return Response.json({ campaign, message: "Campaign marked not approved. Nothing has been sent." });
   } catch {
     return Response.json({ error: "Voom couldn't update that campaign. Please retry." }, { status: 503 });
   }
@@ -166,25 +178,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return Response.json({ campaign }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "That campaign couldn't load. Please retry." }, { status: 503 });
-  }
-}
-
-async function tryAdminCampaignApproval(ownerId: string, campaignId: string, action: "approve" | "reject") {
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin.rpc("set_voom_campaign_approval", {
-      p_owner_user_id: ownerId,
-      p_campaign_id: campaignId,
-      p_action: action,
-    }).single();
-    if (error) {
-      const message = `${error.code ?? ""} ${error.message ?? ""}`;
-      if (/PGRST202|set_voom_campaign_approval|campaign_not_found|relation .* does not exist|schema cache/i.test(message)) return null;
-      throw error;
-    }
-    return data;
-  } catch (error) {
-    if (`${(error as { message?: string })?.message ?? ""}`.includes("supabase_admin_not_configured")) return null;
-    throw error;
   }
 }

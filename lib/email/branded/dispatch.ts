@@ -96,6 +96,8 @@ export interface PrepareBrandedSendInput {
   firstName?: string | null;
   /** An optional MARA-proposed design; validated and refused on any issue. */
   proposedDesign?: unknown;
+  /** E1 approval render only: a sentinel unsubscribe link (see renderCampaignApprovalTemplate). */
+  unsubscribeUrlOverride?: string;
 }
 
 export interface BrandedSendPayload {
@@ -316,8 +318,11 @@ export async function prepareBrandedSend(
   if (!isUnsubscribeMintingConfigured()) {
     return { ok: false, code: "unsubscribe_unavailable", message: "Unsubscribe links are not configured on the server, so no marketing email is sent.", terminal: true };
   }
-  const token = mintUnsubscribeToken(ownerId, input.to);
-  const unsubscribeLink = unsubscribeUrl(deps.siteUrl ? new URL(deps.siteUrl) : resolveSiteUrl(null), token);
+  // E1 approval renders pass a sentinel link that is later replaced by the
+  // recipient's own signed link inside the immutable envelope. Every other
+  // caller mints the recipient's link here, unchanged.
+  const unsubscribeLink = input.unsubscribeUrlOverride
+    ?? unsubscribeUrl(deps.siteUrl ? new URL(deps.siteUrl) : resolveSiteUrl(null), mintUnsubscribeToken(ownerId, input.to));
 
   // 5) Render — the same deterministic renderer the preview uses.
   const rendered = renderEmail({
@@ -423,3 +428,83 @@ export async function dispatchBrandedEmail(
 // Re-exported for callers that only need the resolver pieces.
 export { loadEmailIdentity, getProviderDomainStatuses, domainOf };
 export type { ResendConfig };
+
+// ─── E1: version-bound campaign approval render ─────────────────────────────
+
+/** Bumped whenever the deterministic compiler/renderer output can change. */
+export const CAMPAIGN_EMAIL_RENDERER_VERSION = "branded-e1-2026-11";
+/** The single per-recipient value left open in an approved template. */
+export const CAMPAIGN_UNSUBSCRIBE_PLACEHOLDER = "{{voom_unsubscribe_url}}";
+const APPROVAL_SENTINEL_TOKEN = "VOOM_E1_APPROVAL_SENTINEL";
+
+export interface CampaignApprovalTemplate {
+  subject: string;
+  preheader: string;
+  htmlTemplate: string;
+  textTemplate: string;
+  fromHeader: string;
+  replyTo: string | null;
+  senderMode: "business_verified" | "voom_fallback";
+  unsubscribeBase: string;
+  rendererVersion: string;
+}
+
+export type CampaignApprovalTemplateResult =
+  | { ok: true; template: CampaignApprovalTemplate }
+  | { ok: false; code: string; message: string; qualityFailures?: QualityFailure[] };
+
+/**
+ * The canonical render an owner approves: the same compiler, renderer, sender
+ * resolution and quality guard as a real send, with no personalization and the
+ * recipient's unsubscribe link replaced by exactly one placeholder. The
+ * database later fills the placeholder per recipient inside an immutable
+ * envelope; nothing is re-rendered after approval.
+ */
+export async function renderCampaignApprovalTemplate(
+  input: Omit<PrepareBrandedSendInput, "to" | "idempotencyKey" | "firstName" | "unsubscribeUrlOverride">,
+  deps: BrandedSendDeps = {},
+): Promise<CampaignApprovalTemplateResult> {
+  const unsubscribeBase = unsubscribeUrl(deps.siteUrl ? new URL(deps.siteUrl) : resolveSiteUrl(null), "");
+  const sentinel = `${unsubscribeBase}${APPROVAL_SENTINEL_TOKEN}`;
+  const prepared = await prepareBrandedSend({
+    ...input,
+    to: "approval-render@voom.invalid",
+    idempotencyKey: "approval-render-only",
+    firstName: null,
+    unsubscribeUrlOverride: sentinel,
+  }, deps);
+  if (!prepared.ok) {
+    return { ok: false, code: prepared.code, message: prepared.message, qualityFailures: prepared.qualityFailures };
+  }
+  const { payload } = prepared;
+  const count = (value: string) => value.split(sentinel).length - 1;
+  if (count(payload.html) !== 1 || count(payload.text) !== 1) {
+    return { ok: false, code: "approval_template_invalid", message: "The email must contain exactly one unsubscribe link." };
+  }
+  return {
+    ok: true,
+    template: {
+      subject: payload.subject,
+      preheader: payload.preheader,
+      htmlTemplate: payload.html.replace(sentinel, CAMPAIGN_UNSUBSCRIBE_PLACEHOLDER),
+      textTemplate: payload.text.replace(sentinel, CAMPAIGN_UNSUBSCRIBE_PLACEHOLDER),
+      fromHeader: payload.from,
+      replyTo: payload.replyTo,
+      senderMode: payload.senderMode,
+      unsubscribeBase,
+      rendererVersion: CAMPAIGN_EMAIL_RENDERER_VERSION,
+    },
+  };
+}
+
+/** Live sender as a send would resolve it now (compared with the envelope). */
+export async function resolveLiveSenderHeader(admin: SupabaseClient, ownerId: string, deps: BrandedSendDeps = {}): Promise<string | null> {
+  const { readBusinessSender } = await import("./identity");
+  const senderRead = await readBusinessSender(admin, ownerId, { client: deps.client ?? null, providerDomains: deps.providerDomains ?? undefined });
+  return senderRead.sender?.from ?? null;
+}
+
+/** The unsubscribe base a send would use now (compared with the approval). */
+export function liveUnsubscribeBase(deps: BrandedSendDeps = {}): string {
+  return unsubscribeUrl(deps.siteUrl ? new URL(deps.siteUrl) : resolveSiteUrl(null), "");
+}

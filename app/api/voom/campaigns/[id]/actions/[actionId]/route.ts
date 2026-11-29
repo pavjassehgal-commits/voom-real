@@ -14,7 +14,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 // Approving/rejecting a timeline action changes approval STATE only. It never
 // sends an email and never publishes to Instagram.
-const decisionSchema = z.object({ action: z.enum(["approve", "reject"]), contentVersion: z.number().int().positive().optional() }).strict();
+// Email approvals echo the reviewed email token from the preview (E1).
+const reviewedToken = z.object({
+  contentVersion: z.number().int().min(1),
+  renderEpoch: z.number().int().min(1),
+  renderSha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
+const decisionSchema = z.object({
+  action: z.enum(["approve", "reject"]),
+  contentVersion: z.number().int().positive().optional(),
+  reviewed: reviewedToken.optional(),
+}).strict();
 const productionSchema = z.object({
   action: z.literal("production"),
   method: z.enum(["create_with_mara", "upload_asset", "film_yourself"]),
@@ -89,7 +99,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     if (!parsed.success) return Response.json({ error: "Choose approve or reject." }, { status: 400 });
 
-    const result = await decideCampaignAction(admin, user.id, id, actionId, parsed.data.action, parsed.data.contentVersion);
+    const result = await decideCampaignAction(admin, user.id, id, actionId, parsed.data.action, parsed.data.contentVersion, parsed.data.reviewed);
     if (!result.ok) {
       // e.g. an Instagram action with no visual yet — the existing Post
       // Studio approval gate, surfaced truthfully.

@@ -208,7 +208,8 @@ test("every action carries the existing Autopilot safety evaluation", async () =
 test("automation modes gate only approval state — Manual proposes, Assisted gates, Autopilot approves safe actions", async () => {
   const server = await read("lib/campaign/server.ts");
   // The single gating expression encodes all three modes.
-  assert.match(server, /mode === "autopilot" && action\.autopilotSafe\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/);
+  // E1: Autopilot never approves campaign email; only the owner approves an exact version.
+  assert.match(server, /mode === "autopilot" && action\.autopilotSafe && action\.channel !== "email"\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/);
   // Nothing in the build can select an "executed"/"sent"/"published" state.
   assert.doesNotMatch(server, /status:\s*"(executed|sending)"/);
   // Persisted action statuses accepted by the RPC are review states only.

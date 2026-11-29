@@ -70,7 +70,7 @@ const KIT_ROW = {
 
 test("migration 0075 applies after every earlier migration and keeps versions append-only per owner", async () => {
   const { db, applied } = await createSupabaseLite();
-  assert.equal(applied.at(-1), "0080_approval_safety.sql", "0080 approval safety is the newest checked-in migration");
+  assert.equal(applied.at(-1), "0082_e1_campaign_email_enforcement.sql", "E1 enforcement (0082) is the newest checked-in migration");
 
   const columns = await db.query(
     "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'brand_kits' order by ordinal_position",

@@ -1,5 +1,7 @@
 import { prepareEmailPreview } from "@/lib/email/branded";
 import { getCampaign } from "@/lib/mara/internal-data";
+import { prepareApprovalPreview } from "@/lib/voom/campaign-email-e1";
+import type { CampaignRecord } from "@/lib/voom/types";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
@@ -37,9 +39,23 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       firstName: "Ada",
     });
 
+    // E1: the SAVED version, rendered canonically, plus the token approval
+    // must echo back. The displayed body is the approved template itself
+    // (no personalization); only the recipient's own unsubscribe link differs.
+    const approval = await prepareApprovalPreview(admin, user.id, campaign as unknown as CampaignRecord);
+    if (!approval.ok) {
+      return Response.json({
+        preview,
+        approval: null,
+        approvalError: approval.error,
+        recipient: "A sample recipient — the real send addresses the selected contact or audience.",
+      }, { status: approval.status === 404 ? 404 : 200 });
+    }
     return Response.json({
-      preview,
-      recipient: "A sample recipient (Ada) — the real send addresses the selected contact or audience.",
+      preview: { ...preview, subject: approval.template.subject, html: approval.displayHtml, text: approval.displayText },
+      approval: approval.token,
+      eligibility: approval.state.eligibility,
+      recipient: "Each recipient receives exactly this email with their own unsubscribe link.",
     });
   } catch {
     return Response.json({ error: "Voom couldn't build that preview. Please retry." }, { status: 503 });

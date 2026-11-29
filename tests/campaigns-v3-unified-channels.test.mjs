@@ -574,7 +574,7 @@ test("migrations 0001–0045 are untouched and 0046–0051 are the only new ones
   // Then main's 0059 (automation pause), 0061 (AI usage), 0062 (LinkedIn), 0063 (native plan
   // videos), 0064/0066/0067 (YouTube uploads), 0068 (Instagram token renewal), 0070 (slot leases),
   // 0074 (transactional email) and 0075 (Brand Kit v2 storage). 0060 and 0073 are gaps.
-  assert.deepEqual(files.slice(-21), ["0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0059_automation_emergency_pause.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0072_coordinator_email_flow_authorization.sql", "0074_voom_transactional_email.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql"], "0055-0058 (Trend Intelligence), main's 0059-0072, 0074 and 0075 are the newest migrations");
+  assert.deepEqual(files.slice(-23), ["0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0059_automation_emergency_pause.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0072_coordinator_email_flow_authorization.sql", "0074_voom_transactional_email.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql", "0081_e1_campaign_send_gate.sql", "0082_e1_campaign_email_enforcement.sql"], "0055-0058 (Trend Intelligence), main's 0059-0072, 0074, 0075 and the E1 pair (0081 gate, 0082 enforcement) are the newest migrations");
   const beforeTrend = files.filter((name) => name < "0055");
   assert.equal(beforeTrend[beforeTrend.length - 1], "0051_ai_request_rate_limits.sql", "0051 (AI request rate limits) precedes Trend Intelligence");
   assert.equal(beforeTrend[beforeTrend.length - 2], "0050_approval_state_write_lockdown.sql", "0050 (approval-state write lockdown) precedes it");
@@ -623,7 +623,8 @@ test("the create-myself path is planning-free, gated like the MARA path, and gra
   assert.match(server, /creationMethod: "self"/);
   // The identical automation-mode gating expression is used on both paths, so a
   // self-created campaign gains no approval and no execution permission.
-  const gating = /mode === "autopilot" && safe\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/;
+  // E1: the same gating on both paths, and Autopilot never approves campaign email.
+  const gating = /mode === "autopilot" && safe && action\.channel !== "email"\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/;
   assert.match(server, gating, "create-myself uses the same gating rule");
   assert.match(server, /autopilotEntitled/, "and the same plan/entitlement gate");
   assert.match(server, /evaluateAutopilotRecommendation/, "and the same safety evaluator");
@@ -655,7 +656,7 @@ test("adding an action reuses the campaign's stored channels and the guarded RPC
   assert.match(route, /z\.enum\(CAMPAIGN_ACTION_CHANNELS\)/, "only active action channels are accepted");
   assert.match(server, /admin\.rpc\("add_campaign_action"/);
   assert.match(server, /campaignChannelsOf\(container\.channels\)/, "the container's own selection is authoritative");
-  assert.match(server, /mode === "autopilot" && safe\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/);
+  assert.match(server, /mode === "autopilot" && safe && input\.channel !== "email"\s*\?\s*"approved"\s*:\s*mode === "manual"\s*\?\s*"proposed"\s*:\s*"needs_approval"/);
   assert.doesNotMatch(stripComments(route), /sendEmailCampaign|enqueuePublish|guardAndReserveMedia|pg_cron/);
 });
 
@@ -680,10 +681,16 @@ test("campaign email execution stays on the one Branded Email Engine", async () 
 
   // The existing engine is the only sender: no second renderer, no second
   // delivery system, and no lifecycle-flow enrolment for a finite campaign.
-  assert.match(delivery, /prepareBrandedSend/);
-  assert.match(delivery, /dispatchBrandedEmail/);
-  assert.match(delivery, /from "@\/lib\/email\/branded\/dispatch"/);
-  assert.doesNotMatch(delivery, /createResendClient/);
+  // E1: the approved template is rendered by the SAME engine
+  // (renderCampaignApprovalTemplate → prepareBrandedSend), and the immutable
+  // envelope is the only thing transmitted; no second renderer exists.
+  const e1 = stripComments(await read("lib/voom/campaign-email-e1.ts"));
+  const dispatch = stripComments(await read("lib/email/branded/dispatch.ts"));
+  assert.match(e1, /renderCampaignApprovalTemplate/);
+  assert.match(e1, /from "@\/lib\/email\/branded\/dispatch"/);
+  assert.match(dispatch, /export async function renderCampaignApprovalTemplate[\s\S]+?await prepareBrandedSend\(/);
+  assert.match(e1, /sendCampaignEnvelope\(/);
+  assert.doesNotMatch(delivery + e1, /createResendClient|renderEmail\(/);
   assert.doesNotMatch(server, /email-flows|enrollFlow|voom_email_flow_enrollments/,
     "campaign emails never enrol in a Welcome/Re-engagement flow");
 

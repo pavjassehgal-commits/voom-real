@@ -17,7 +17,9 @@ test("campaign screens never claim a send and clearly separate Draft / Approved 
   assert.match(page, /never records a campaign as Delivered without provider confirmation/);
   assert.match(modal, /Send approved/);
   assert.match(modal, /Save draft/);
-  assert.match(modal, /Approve for send/);
+  // E1: approval is a review of the exact saved version.
+  assert.match(modal, /Review for approval/);
+  assert.match(modal, /Approve this exact version/);
   assert.match(modal, /Only the explicit Send action can contact a real recipient/);
   assert.match(modal, /Voom will never mark it <b>Delivered<\/b>/);
   // Demo shims are gone; the only note left is the honest ad-separation note.
@@ -38,19 +40,22 @@ test("campaign drafts are persisted, owner-scoped, and only move to approved or 
     read("app/api/voom/campaigns/[id]/route.ts"),
     read("supabase/migrations/0003_mara_internal_tools.sql"),
   ]);
-  assert.match(data, /insert\(\{ \.\.\.input, owner_user_id: ownerId, status: "draft" \}\)/);
-  assert.match(data, /update\(\{ \.\.\.input, status: "draft" \}\)/);
-  assert.match(data, /approveCampaign/);
-  assert.match(data, /rejectCampaign/);
-  assert.match(data, /update\(\{ status: "approved" \}\)/);
-  assert.match(data, /update\(\{ status: "rejected" \}\)/);
+  // E1: drafts are created/edited/rejected only through ordered database
+  // functions; approval exists only as the version-bound approve path.
+  assert.match(data, /rpc\("create_email_campaign_v2"/);
+  assert.match(data, /rpc\("update_email_campaign_content_v2"/);
+  assert.match(data, /rpc\("reject_campaign_email_v2"/);
+  assert.match(data, /export async function rejectCampaign/);
+  assert.doesNotMatch(data, /export async function approveCampaign|update\(\{ status: "approved" \}\)/);
   assert.doesNotMatch(data, /"sent"|'sent'/i);
   assert.match(listRoute, /export async function POST/);
   assert.match(listRoute, /createCampaign\(/);
   assert.match(listRoute, /z\.object/);
   assert.match(itemRoute, /export async function PATCH/);
   assert.match(itemRoute, /export async function POST/);
-  assert.match(itemRoute, /z\.enum\(\["approve", "reject"\]\)/);
+  // E1: only approve-with-reviewed-version or reject are accepted.
+  assert.match(itemRoute, /z\.object\(\{ action: z\.literal\("approve"\), reviewed: reviewedToken \}\)\.strict\(\)/);
+  assert.match(itemRoute, /z\.object\(\{ action: z\.literal\("reject"\) \}\)\.strict\(\)/);
   assert.doesNotMatch(itemRoute, /simulate/);
   assert.doesNotMatch(itemRoute, /"sent"/i);
   assert.match(itemRoute, /nothing has been sent/i);

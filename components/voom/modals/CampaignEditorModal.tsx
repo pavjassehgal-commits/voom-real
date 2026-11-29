@@ -45,6 +45,13 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   const [recipientContact, setRecipientContact] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [delivery, setDelivery] = useState<CampaignDeliveryView | null>(null);
+  // E1: approval binds the exact saved version shown in the review preview.
+  const [provenance, setProvenance] = useState<CampaignRecord["approval_provenance"]>(campaign?.approval_provenance ?? null);
+  const [reviewPreview, setReviewPreview] = useState<PreviewData | null>(null);
+  const [reviewToken, setReviewToken] = useState<ReviewedToken | null>(null);
+  const [reviewError, setReviewError] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => campaign ? snapshotOf(campaign) : "");
 
   const loadDelivery = useCallback(async () => {
     if (!id) return;
@@ -180,11 +187,15 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       }
       setId(data.campaign.id);
       setStatus(data.campaign.status);
+      setProvenance(data.campaign.approval_provenance ?? null);
+      setSavedSnapshot(snapshotOf(data.campaign));
+      setReviewToken(null);
+      setReviewPreview(null);
       setRecipientMode(data.campaign.audience_id ? "audience" : "single");
       setAudienceId(data.campaign.audience_id ?? null);
       if (data.campaign.status !== "approved") setDelivery(null);
       else await loadDelivery();
-      setMessage("Draft saved in Voom. Nothing has been sent.");
+      setMessage((data as { message?: string }).message ?? "Draft saved in Voom. Nothing has been sent.");
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch {
       setError("Voom couldn't save that draft. Please retry.");
@@ -193,9 +204,45 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
     }
   }
 
+  const dirty = !id || savedSnapshot !== JSON.stringify(materialOf(payload()));
+
+  async function startReview() {
+    if (!id) {
+      setError("Save the draft before reviewing it for approval.");
+      return;
+    }
+    if (dirty) {
+      setError("Save your changes first. Approval applies to the exact saved version you review.");
+      return;
+    }
+    setReviewBusy(true);
+    setReviewError("");
+    setReviewPreview(null);
+    setReviewToken(null);
+    try {
+      const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}/preview`, { cache: "no-store" });
+      const body = await response.json() as { preview?: PreviewData; approval?: ReviewedToken | null; approvalError?: string; error?: string };
+      if (!response.ok || !body.preview) {
+        setReviewError(body.error ?? "Voom couldn't build the review preview.");
+        return;
+      }
+      setReviewPreview(body.preview);
+      if (body.approval) setReviewToken(body.approval);
+      else setReviewError(body.approvalError ?? "This email can't be approved yet. Fix the items above and review again.");
+    } catch {
+      setReviewError("Voom couldn't build the review preview. Please retry.");
+    } finally {
+      setReviewBusy(false);
+    }
+  }
+
   async function markStatus(action: "approve" | "reject") {
     if (!id) {
       setError("Save the draft before approving or rejecting it.");
+      return;
+    }
+    if (action === "approve" && !reviewToken) {
+      setError("Review the exact saved version before approving it.");
       return;
     }
     setBusy(true);
@@ -205,14 +252,18 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(action === "approve" ? { action, reviewed: reviewToken } : { action }),
       });
-      const data = await response.json() as { campaign?: CampaignRecord; message?: string; error?: string };
+      const data = await response.json() as { campaign?: CampaignRecord; message?: string; error?: string; code?: string };
       if (!response.ok || !data.campaign) {
         setError(data.error ?? "Voom couldn't update that campaign. Please retry.");
+        if (data.code === "review_stale") { setReviewToken(null); setReviewPreview(null); }
         return;
       }
       setStatus(data.campaign.status);
+      setProvenance(data.campaign.approval_provenance ?? null);
+      setReviewToken(null);
+      setReviewPreview(null);
       setMessage(data.message ?? (action === "approve" ? "Campaign approved. Nothing has been sent." : "Campaign marked not approved."));
       window.dispatchEvent(new Event("voom:data-changed"));
       await loadDelivery();
@@ -438,6 +489,28 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
           </div>
         </div>
 
+        {status === "approved" && provenance === "legacy_unversioned" && (
+          <Card className="mb-3.5 border-amber bg-amber/[.08] p-3.5">
+            <p className="text-[13px] leading-[1.55] text-text-2">
+              <b>Review needed before the next send.</b> This campaign was approved before Voom tracked the exact email version you approved.
+              The earlier approval is kept as history, but sending now requires reviewing and approving the current version.
+            </p>
+          </Card>
+        )}
+
+        {(status !== "approved" || provenance === "legacy_unversioned") && id && (reviewPreview || reviewError || reviewBusy) && (
+          <Card className="mb-3.5 border-brand p-3.5">
+            <div className="text-[13px] font-semibold">Review this exact version</div>
+            <p className="mt-1 text-[12px] text-text-3">
+              This is the saved email exactly as recipients will get it — only each recipient&apos;s own unsubscribe link differs.
+              Any later edit, or a change to your branding or sender, requires a new review.
+            </p>
+            {reviewBusy && <p className="mt-2 text-xs text-text-3">Building the review preview…</p>}
+            {reviewError && <p role="alert" className="mt-2 text-xs text-red">{reviewError}</p>}
+            {reviewPreview && <div className="mt-3"><EmailPreview data={reviewPreview} recipientNote="Saved version under review." /></div>}
+          </Card>
+        )}
+
         {status === "approved" && recipientMode === "single" && (
           <Card className="mb-3.5 border-line-2 bg-surface-2 p-3.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -518,7 +591,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
           Cancel
         </Btn>
         <div className="flex flex-wrap gap-2.5">
-          {status === "approved" ? (
+          {status === "approved" && provenance !== "legacy_unversioned" ? (
             recipientMode === "audience" ? (
               <Btn
                 variant="outline"
@@ -541,13 +614,19 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
                 onClick={() => void sendApprovedCampaign()}
                 title={!delivery?.provider.configured ? "Resend is not configured on the server yet" : undefined}
               >
-                <Icon name="send" size={14} /> {sendBusy ? "Sending…" : delivery?.send?.internal_status === "failed" ? "Retry email" : "Send approved email"}
+                <Icon name="send" size={14} /> {sendBusy ? "Sending…" : delivery?.send?.internal_status === "failed" ? "Check send status" : "Send approved email"}
               </Btn>
             )
           ) : (
-            <Btn variant="outline" disabled={busy} onClick={() => void markStatus("approve")}>
-              Approve for send
-            </Btn>
+            reviewToken ? (
+              <Btn variant="outline" disabled={busy || dirty} onClick={() => void markStatus("approve")}>
+                Approve this exact version
+              </Btn>
+            ) : (
+              <Btn variant="outline" disabled={busy || reviewBusy} onClick={() => void startReview()} title={dirty ? "Save your changes first" : undefined}>
+                Review for approval
+              </Btn>
+            )
           )}
           <Btn variant="primary" disabled={busy || sendBusy} onClick={() => void saveDraft()}>
             <Icon name="edit" size={14} /> {busy ? "Saving…" : "Save draft"}
@@ -599,4 +678,27 @@ function composeSendAt(date: string, time: string): string | null {
   const value = new Date(time ? `${date}T${time}` : `${date}T00:00`);
   if (Number.isNaN(value.getTime())) return null;
   return value.toISOString();
+}
+
+interface ReviewedToken {
+  contentVersion: number;
+  renderEpoch: number;
+  renderSha256: string;
+}
+
+/** Fields whose change requires a new approval (proposed time is informational). */
+function materialOf(value: { name?: string | null; objective?: string | null; audienceId?: string | null; subject?: string | null; previewText?: string | null; content?: string | null; ctaUrl?: string | null }) {
+  return [value.name ?? "", value.objective ?? "", value.audienceId ?? null, value.subject ?? null, value.previewText ?? null, value.content ?? "", value.ctaUrl ?? null];
+}
+
+function snapshotOf(campaign: CampaignRecord) {
+  return JSON.stringify(materialOf({
+    name: campaign.name,
+    objective: campaign.objective ?? "",
+    audienceId: campaign.audience_id ?? null,
+    subject: campaign.subject ?? null,
+    previewText: campaign.preview_text ?? null,
+    content: campaign.content ?? "",
+    ctaUrl: campaign.cta_url ?? null,
+  }));
 }

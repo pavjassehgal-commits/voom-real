@@ -19,7 +19,11 @@ test("0050 leaves authenticated with SELECT only on approval-state tables", asyn
               has_table_privilege('service_role', $1, 'UPDATE') as svc_upd`,
       [`public.${table}`],
     );
-    assert.deepEqual(rows[0], { sel: true, ins: false, upd: false, del: false, svc_upd: true }, table);
+    // E1 (0082) narrows further: email campaigns are written only through
+    // ordered SECURITY DEFINER functions, so service_role has no direct
+    // UPDATE on voom_campaigns. Authenticated stays SELECT-only everywhere.
+    const svcUpd = table !== "voom_campaigns";
+    assert.deepEqual(rows[0], { sel: true, ins: false, upd: false, del: false, svc_upd: svcUpd }, table);
   }
 });
 
@@ -54,7 +58,12 @@ test("API write paths to approval-state tables use the service-role client", () 
   }
   const campaigns = readFileSync(new URL("../app/api/voom/campaigns/[id]/route.ts", import.meta.url), "utf8");
   assert.match(campaigns, /updateCampaign\(createAdminClient\(\)/);
-  assert.match(campaigns, /approveCampaign\(createAdminClient\(\)/);
+  // E1: approval goes only through the version-bound path; no status-only
+  // approve and no direct campaign table writes from the app.
+  assert.match(campaigns, /approveReviewedCampaignEmail\(admin, user\.id/);
+  assert.doesNotMatch(campaigns, /approveCampaign\(|tryAdminCampaignApproval/);
+  const internal = readFileSync(new URL("../lib/mara/internal-data.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(internal, /from\("voom_campaigns"\)\.(insert|update|upsert|delete)\(/);
 });
 
 test("every cron worker uses the constant-time Bearer check", async () => {

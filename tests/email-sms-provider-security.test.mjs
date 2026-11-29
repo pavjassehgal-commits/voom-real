@@ -147,7 +147,7 @@ test("SMS execution is gone: no sender, no invented provider, retired availabili
   assert.doesNotMatch(route, /sendSmsCampaign/);
   assert.match(route, /campaign\.kind === "sms" \|\| campaign\.kind === "multi"/);
   assert.match(route, /\{ status: 410 \}/);
-  assert.match(route, /Delivered will appear only after a verified provider callback confirms it/);
+  assert.match(route, /Delivered is only ever set by a verified provider callback/);
   assert.doesNotMatch(route, /mark.*Delivered.*provider API success/i);
 
   // No SMS webhook was ever faked.

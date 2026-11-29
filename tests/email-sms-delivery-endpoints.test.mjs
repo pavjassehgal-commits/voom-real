@@ -7,15 +7,17 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("manual send route is approval-gated, provider-backed, and double-send safe", async () => {
   const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
   assert.match(route, /export async function POST/);
-  assert.match(route, /campaign\.status !== "approved"/);
+  // E1: exact-version send eligibility, immutable per-recipient envelopes,
+  // one idempotency key per envelope (double-send safe), no automatic retry.
+  assert.match(route, /assertSendEligible\(admin, user\.id, campaign\.id\)/);
   assert.match(route, /createAdminClient\(/);
-  assert.match(route, /rpc\("add_campaign_recipient"/);
-  assert.match(route, /rpc\("claim_campaign_send"/);
-  assert.match(route, /rpc\("record_campaign_send_provider_result"/);
-  assert.match(route, /createCampaignSendAttemptKey/);
-  assert.match(route, /claimed\.idempotency_key !== attemptKey/);
-  assert.match(route, /sendEmailCampaign\(campaign, recipient\)/);
-  assert.match(route, /Delivered will appear only after a verified provider callback confirms it/);
+  assert.match(route, /sendCampaignEmailToRecipient\(admin, user\.id, campaign, eligible\.approvalId/);
+  assert.doesNotMatch(route, /rpc\("claim_campaign_send"|createCampaignSendAttemptKey|sendEmailCampaign/);
+  const e1 = await read("lib/voom/campaign-email-e1.ts");
+  assert.match(e1, /rpc\("claim_campaign_send_v2"/);
+  assert.match(e1, /rpc\("begin_campaign_send_transport"/);
+  assert.match(e1, /rpc\("record_campaign_send_outcome_v2"/);
+  assert.match(e1, /Delivered appears only after a verified provider callback/);
   assert.doesNotMatch(route, /mark.*Delivered.*provider API success/i);
 
   // SMS is retired: no SMS provider call exists and SMS/multi rows are

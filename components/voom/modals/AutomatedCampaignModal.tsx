@@ -18,6 +18,7 @@ import type { CampaignDeliveryView } from "@/lib/voom/types";
 import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
+import { EmailPreview, type PreviewData } from "./EmailPreview";
 
 /**
  * The campaign workspace: MARA's approach, then ONE timeline containing every
@@ -35,6 +36,8 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
   const [view, setView] = useState<AutomatedCampaignView | null>(initial ?? null);
   const [error, setError] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  // E1: an email action is approved only after reviewing its exact version.
+  const [emailReview, setEmailReview] = useState<{ action: CampaignActionView; preview: PreviewData; token: EmailReviewToken | null; note: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -66,15 +69,43 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
     return () => { cancelled = true; };
   }, [campaignId, initial]);
 
-  async function decide(action: CampaignActionView, decision: "approve" | "reject") {
+  async function reviewEmail(action: CampaignActionView) {
+    const childId = action.email?.childCampaignId;
+    if (!childId) {
+      setError("That campaign email was not found.");
+      return;
+    }
+    setBusyAction(action.id);
+    setError("");
+    try {
+      const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(childId)}/preview`, { cache: "no-store" });
+      const body = await response.json() as { preview?: PreviewData; approval?: EmailReviewToken | null; approvalError?: string; error?: string };
+      if (!response.ok || !body.preview) {
+        setError(body.error ?? "Voom couldn't build the review preview.");
+        return;
+      }
+      setEmailReview({ action, preview: body.preview, token: body.approval ?? null, note: body.approval ? "" : body.approvalError ?? "This email can't be approved yet." });
+    } catch {
+      setError("Voom couldn't build the review preview.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function decide(action: CampaignActionView, decision: "approve" | "reject", reviewed?: EmailReviewToken) {
+    if (decision === "approve" && action.channel === "email" && !reviewed) {
+      await reviewEmail(action);
+      return;
+    }
     setBusyAction(action.id);
     setError("");
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(campaignId)}/actions/${encodeURIComponent(action.id)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: decision, contentVersion: action.contentVersion }),
+        body: JSON.stringify(reviewed ? { action: decision, reviewed } : { action: decision, contentVersion: action.contentVersion }),
       });
+      if (reviewed) setEmailReview(null);
       const data = await response.json() as { automated?: AutomatedCampaignView; error?: string; message?: string };
       if (data.automated) setView(data.automated);
       else if (response.ok) await load();
@@ -131,6 +162,26 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
       />
       <ModalBody>
         {error && <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
+        {emailReview && (
+          <Card className="mb-3.5 border-brand p-3.5">
+            <div className="text-[13px] font-semibold">Review this exact email before approving</div>
+            <p className="mt-1 text-[12px] text-text-3">
+              Recipients get exactly this version, with their own unsubscribe link. Editing it later, or changing your branding or sender, requires a new review. Approving never sends anything.
+            </p>
+            {emailReview.note && <p role="alert" className="mt-2 text-xs text-red">{emailReview.note}</p>}
+            <div className="mt-3"><EmailPreview data={emailReview.preview} recipientNote="Saved version under review." /></div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Btn variant="outline" onClick={() => setEmailReview(null)}>Close review</Btn>
+              <Btn
+                variant="primary"
+                disabled={!emailReview.token || busyAction === emailReview.action.id}
+                onClick={() => emailReview.token && void decide(emailReview.action, "approve", emailReview.token)}
+              >
+                Approve this exact version
+              </Btn>
+            </div>
+          </Card>
+        )}
 
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Tag tone={lifecycleTone(view.lifecycle)}>{view.lifecycleLabel}</Tag>
@@ -858,4 +909,10 @@ function dateRange(start: string | null, end: string | null, timeZone = "Asia/Du
   if (!start || !end) return "";
   const fmt = (value: string) => new Date(value).toLocaleDateString("en-AE", { timeZone, month: "short", day: "numeric" });
   return `${fmt(start)} – ${fmt(end)}`;
+}
+
+interface EmailReviewToken {
+  contentVersion: number;
+  renderEpoch: number;
+  renderSha256: string;
 }

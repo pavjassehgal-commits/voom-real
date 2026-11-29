@@ -1,0 +1,54 @@
+name: E1 real PostgreSQL
+
+# Isolated test workflow for the E1 campaign-email database contracts.
+# Synthetic data only: a throwaway PostgreSQL 17.6 service container, the
+# Supabase compatibility bootstrap and the repository migrations. It never
+# receives Supabase, Vercel or provider credentials and performs no deploys.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "tests/e1-pg/**"
+      - ".github/workflows/e1-real-postgres.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e1-real-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e1-real-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: e1-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the pg driver outside the repository
+        run: |
+          mkdir -p "$RUNNER_TEMP/e1pg"
+          cd "$RUNNER_TEMP/e1pg"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund pg@8.13.1
+      - name: Real PostgreSQL E1 suite
+        env:
+          E1_PG_URL: postgres://postgres:e1-ci-only@127.0.0.1:5432/postgres
+          E1_PG_DRIVER: ${{ runner.temp }}/e1pg/node_modules/pg
+        run: node --test --test-reporter=spec --test-concurrency=1 --test-timeout=300000 tests/e1-pg/*.pg.test.mjs

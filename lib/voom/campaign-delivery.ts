@@ -1,11 +1,8 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getResendAvailability } from "@/lib/email/config";
-import { dispatchBrandedEmail, prepareBrandedSend } from "@/lib/email/branded/dispatch";
 import { resolveAudienceChannelEligibility } from "@/lib/contacts/server-data";
-import { createAdminClient } from "@/utils/supabase/admin";
 import type { AudienceChannelEligibility, AudienceEligibilityPreview } from "@/lib/contacts/types";
 import type { CampaignRecord, CampaignRecipientRecord, CampaignSendRecord, CampaignDeliveryView, CampaignProviderAvailability, CampaignDeliveryState, CampaignSendSummary } from "./types";
 
@@ -173,116 +170,56 @@ export function getCampaignDeliveryState(status: CampaignRecord["status"], send:
   return null;
 }
 
-export function createCampaignSendAttemptKey() {
-  return randomUUID();
-}
+// E1: campaign email is dispatched ONLY through an immutable, version-bound
+// envelope (lib/voom/campaign-email-e1.ts). The legacy per-request render +
+// send path and its per-attempt random keys were removed deliberately.
 
-export interface CampaignSendProviderResult {
-  ok: boolean;
-  providerMessageId: string | null;
-  providerStatus: string | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-  /** Present when the pre-send quality guard blocked the message. */
-  qualityFailures?: Array<{ code: string; message: string }>;
-  /** A terminal failure (quality guard / sender) cannot be fixed by retrying
-   *  the same content; the route surfaces it as needs-attention. */
-  terminal: boolean;
-}
-
-/**
- * Sends one campaign email through the SHARED Branded Email Engine — the same
- * sender identity, design spec, renderer, quality guard and unsubscribe
- * pipeline lifecycle flow emails use. There is no second email stack: the
- * plain "Voom <global>" send is gone for every new campaign send.
- *
- * Truthfulness is unchanged: a successful response means the provider
- * ACCEPTED the message. `delivered` is only ever set by a verified webhook.
- */
-export async function sendEmailCampaign(campaign: CampaignRecord, recipient: CampaignRecipientRecord): Promise<CampaignSendProviderResult> {
-  let admin: ReturnType<typeof createAdminClient>;
-  try {
-    admin = createAdminClient();
-  } catch {
-    return {
-      ok: false,
-      providerMessageId: null,
-      providerStatus: null,
-      errorCode: "delivery_not_configured",
-      errorMessage: "Campaign delivery is not fully configured on the server yet.",
-      terminal: true,
-    };
+export async function recordDeliveryFromWebhook(db: SupabaseClient, input: { provider: "resend" | "twilio"; providerMessageId: string | null; eventId: string; eventType: string; receivedAt: string; providerStatus: string | null; envelopeTag?: string | null }) {
+  // 0) E1 campaign envelopes: matched by the exact envelope tag, or by the
+  //    provider id stored on that envelope. Transitions are monotonic and
+  //    deduplicated in the database (late/duplicate events never downgrade).
+  if (input.provider === "resend") {
+    let envelopeMatch = Boolean(input.envelopeTag);
+    if (!envelopeMatch && input.providerMessageId) {
+      const { data } = await db.from("campaign_envelope_states").select("envelope_id").eq("provider_email_id", input.providerMessageId).maybeSingle();
+      envelopeMatch = Boolean(data);
+    }
+    if (envelopeMatch) {
+      const { data: recorded, error } = await db.rpc("record_campaign_envelope_webhook", {
+        p_envelope_tag: input.envelopeTag ?? null,
+        p_provider_email_id: input.providerMessageId,
+        p_event_id: input.eventId,
+        p_event_type: input.eventType,
+        p_received_at: input.receivedAt,
+      });
+      if (error) throw new Error("campaign_envelope_webhook_failed");
+      const result = (recorded as { result?: string } | null)?.result;
+      if (result && result !== "unmatched") {
+        let envelopeId = input.envelopeTag ?? null;
+        if (!envelopeId && input.providerMessageId) {
+          const { data: state } = await db.from("campaign_envelope_states").select("envelope_id").eq("provider_email_id", input.providerMessageId).maybeSingle();
+          envelopeId = (state as { envelope_id?: string } | null)?.envelope_id ?? null;
+        }
+        const { data: env } = envelopeId
+          ? await db.from("campaign_send_envelopes").select("owner_user_id,recipient_id").eq("id", envelopeId).maybeSingle()
+          : { data: null };
+        if (env) {
+          await suppressFromProviderEvent(db, {
+            ownerId: String((env as { owner_user_id: string }).owner_user_id),
+            provider: input.provider,
+            eventType: input.eventType,
+            providerStatus: input.providerStatus,
+            eventId: input.eventId,
+            recipientId: (env as { recipient_id?: string | null }).recipient_id ?? null,
+          });
+        }
+        return;
+      }
+    }
   }
-
-  // The owner comes from the recipient's own row (the claim's principal),
-  // never from campaign content a client could steer.
-  const ownerId = recipient.owner_user_id ?? campaign.owner_user_id;
-  if (!ownerId) {
-    return {
-      ok: false,
-      providerMessageId: null,
-      providerStatus: null,
-      errorCode: "owner_unresolvable",
-      errorMessage: "Voom couldn't determine the campaign owner safely. Nothing was sent.",
-      terminal: true,
-    };
-  }
-
-  const prepared = await prepareBrandedSend(
-    {
-      admin,
-      ownerId,
-      to: recipient.contact,
-      // Provisional: replaced below with the claim's own idempotency key, so
-      // the provider-side dedupe key is exactly the durable claim key.
-      idempotencyKey: createCampaignSendAttemptKey(),
-      subject: campaign.subject?.trim() || campaign.name,
-      previewText: campaign.preview_text,
-      body: campaign.content,
-      cta: "Learn more",
-      ctaUrl: campaign.cta_url ?? null,
-      campaignObjective: campaign.objective,
-      campaignName: campaign.name,
-    },
-    {},
-  );
-
-  if (!prepared.ok) {
-    return {
-      ok: false,
-      providerMessageId: null,
-      providerStatus: null,
-      errorCode: prepared.code,
-      errorMessage: prepared.message,
-      qualityFailures: prepared.qualityFailures,
-      terminal: prepared.terminal,
-    };
-  }
-
-  // The claim (made by the route) stored the durable idempotency key on the
-  // send row; use it as the provider-side dedupe key for this exact send.
-  let payload = prepared.payload;
-  try {
-    const { data: sendRow } = await admin.from("campaign_sends")
-      .select("idempotency_key")
-      .eq("owner_user_id", ownerId)
-      .eq("campaign_id", campaign.id)
-      .eq("recipient_id", recipient.id)
-      .maybeSingle();
-    const claimKey = (sendRow as { idempotency_key?: string | null } | null)?.idempotency_key;
-    if (claimKey) payload = { ...payload, idempotencyKey: claimKey };
-  } catch {
-    // The provisional key is still unique per attempt; dedupe stays safe.
-  }
-
-  const response = await dispatchBrandedEmail(payload, {});
-  return { ...response, terminal: false };
-}
-
-export async function recordDeliveryFromWebhook(db: SupabaseClient, input: { provider: "resend" | "twilio"; providerMessageId: string | null; eventId: string; eventType: string; receivedAt: string; providerStatus: string | null }) {
   if (!input.providerMessageId) return;
 
-  // 1) Campaign sends (0018 lifecycle).
+  // 1) Legacy campaign sends (0018 lifecycle, grandfathered by E1).
   const sendResult = await db.from("campaign_sends")
     .select("id,owner_user_id,recipient_id")
     .eq("provider", input.provider)

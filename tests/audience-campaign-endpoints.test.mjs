@@ -73,9 +73,14 @@ test("campaign reads return the linked audience id", async () => {
   // One shared column list (which includes audience_id) is used by every
   // campaign select/insert/update, so no read can silently drop it. Campaigns v3
   // (migration 0045) adds channels + creation_method to that same shared list.
-  assert.match(data, /const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,created_at,updated_at";/);
+  assert.match(data, /const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,content_version,approval_provenance,created_at,updated_at";/);
   const selects = data.match(/select\(CAMPAIGN_COLUMNS\)/g) ?? [];
-  assert.ok(selects.length >= 6, `expected all campaign selects to use CAMPAIGN_COLUMNS, got ${selects.length}`);
+  assert.ok(selects.length >= 2, `expected all campaign reads to use CAMPAIGN_COLUMNS, got ${selects.length}`);
+  // No voom_campaigns read may bypass the shared column list.
+  assert.doesNotMatch(data, /from\("voom_campaigns"\)\s*\.select\((?!CAMPAIGN_COLUMNS)/);
+  // E1: writes go through ordered RPCs and are trimmed to the same list.
+  assert.match(data, /const CAMPAIGN_COLUMN_LIST = CAMPAIGN_COLUMNS\.split\(","\)/);
+  assert.match(data, /pickCampaign\(data\)/);
 });
 
 test("the send route distinguishes single-recipient and audience sends strictly", async () => {
@@ -83,7 +88,8 @@ test("the send route distinguishes single-recipient and audience sends strictly"
   // Explicit confirmation payload: the client can only say "send to the
   // linked audience" — it can never supply the recipient list itself.
   assert.match(route, /audienceSend: z\.literal\(true\)/);
-  assert.match(route, /z\.union\(\[singleRecipientPayload, audienceSendPayload\]\)/);
+  // E1 adds one more strict branch: owner Resolve of a single envelope id.
+  assert.match(route, /z\.union\(\[singleRecipientPayload, audienceSendPayload, resolvePayload\]\)/);
   const strictSchemas = route.match(/\}\)\.strict\(\)/g) ?? [];
   assert.ok(strictSchemas.length >= 2, "both send payload branches must be strict");
   assert.doesNotMatch(route, /recipients: z\.|contacts: z\.|destinations: z\./);
@@ -95,10 +101,11 @@ test("the send route distinguishes single-recipient and audience sends strictly"
 
 test("explicit approval is still required before any audience send", async () => {
   const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
-  assert.match(route, /campaign\.status !== "approved"/);
-  assert.match(route, /Approve the campaign before sending it\./);
-  // The approval gate runs before either send mode branches off.
-  const gateIndex = route.indexOf('campaign.status !== "approved"');
+  // E1: the gate is the database's exact-version send eligibility, checked
+  // before either send mode branches off (and again inside every claim).
+  assert.match(route, /const eligible = await assertSendEligible\(admin, user\.id, campaign\.id\)/);
+  assert.match(route, /if \(!eligible\.ok\) return Response\.json/);
+  const gateIndex = route.indexOf("assertSendEligible(admin, user.id, campaign.id)");
   const audienceIndex = route.indexOf("campaign.audience_id)");
   assert.ok(gateIndex > -1 && audienceIndex > -1 && gateIndex < audienceIndex, "approval gate must precede the audience branch");
 });
@@ -111,19 +118,21 @@ test("the audience is re-resolved server-side at send time", async () => {
   assert.match(route, /Nothing was initiated/);
 });
 
-test("audience sends reuse the 0018 per-recipient claim lifecycle", async () => {
-  const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
-  for (const rpc of ["add_campaign_recipient", "claim_campaign_send", "record_campaign_send_provider_result"]) {
-    const occurrences = route.match(new RegExp(`rpc\\("${rpc}"`, "g")) ?? [];
-    assert.ok(occurrences.length >= 2, `${rpc} must be reused by both send paths, saw ${occurrences.length}`);
+test("audience sends reuse ONE per-recipient envelope lifecycle (E1)", async () => {
+  const [route, e1] = await Promise.all([
+    read("app/api/voom/campaigns/[id]/delivery/route.ts"),
+    read("lib/voom/campaign-email-e1.ts"),
+  ]);
+  // Both send modes go through the same envelope path.
+  const occurrences = route.match(/sendCampaignEmailToRecipient\(admin, /g) ?? [];
+  assert.ok(occurrences.length >= 2, `both send paths must use the envelope path, saw ${occurrences.length}`);
+  for (const rpc of ["claim_campaign_send_v2", "begin_campaign_send_transport", "record_campaign_send_outcome_v2"]) {
+    assert.match(e1, new RegExp(`rpc\\("${rpc}"`), rpc);
   }
-  assert.match(route, /createCampaignSendAttemptKey/);
-  assert.match(route, /claimed\.idempotency_key !== attemptKey/);
-  // Successful/active recipients are never resent.
-  assert.match(route, /Already sent or in progress — not sent again/);
-  assert.match(route, /successful recipients are never resent/i);
-  // Failed or unsent recipients stay safely retryable channel (attempts are
-  // incremented by the 0018 claim function on retry).
+  assert.doesNotMatch(route, /rpc\("claim_campaign_send"|createCampaignSendAttemptKey/);
+  // Accepted / in-flight / unknown recipients are never resent.
+  assert.match(e1, /Already accepted by the provider — not sent again/);
+  assert.match(e1, /is not retried automatically/);
   assert.match(route, /voom-campaign-audience-send/);
 });
 
@@ -153,11 +162,7 @@ test("audience sends over BULK_SEND_CAP are refused entirely — zero recipients
   const guard = audienceFn.indexOf("if (!plan.ok)");
   assert.ok(guard > -1, "the over-cap guard must exist in the audience send path");
   for (const call of [
-    "createAdminClient(",
-    'rpc("add_campaign_recipient"',
-    'rpc("claim_campaign_send"',
-    'rpc("record_campaign_send_provider_result"',
-    "sendEmailCampaign(campaign, recipient)",
+    "sendCampaignEmailToRecipient(admin, ownerId",
   ]) {
     const callIndex = audienceFn.indexOf(call);
     assert.ok(callIndex > guard, `${call} must only run when NOT over cap — it must come after the over-cap guard that returns`);
@@ -176,7 +181,9 @@ test("audience send results stay truthful and masked within the cap", async () =
   assert.match(route, /destination: target\.masked/);
   assert.doesNotMatch(route, /destination: target\.destination/);
   // The summary reports accepted/failed/skipped counters, never a blanket success.
-  assert.match(route, /\$\{accepted\} accepted, \$\{failed\} failed, \$\{skipped\} skipped/);
+  // E1 keeps unknown outcomes separate from refusals (never a blanket success).
+  assert.match(route, /\$\{accepted\} accepted, \$\{failed\} refused or not started, \$\{unknown\} with an unknown outcome/);
+  assert.match(route, /\$\{skipped\} skipped/);
 });
 
 test("SMS is retired: the delivery path refuses SMS/multi and no SMS provider call exists", async () => {

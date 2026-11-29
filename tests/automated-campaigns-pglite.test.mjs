@@ -388,7 +388,7 @@ test("Assisted build succeeds: every action waits for approval, nothing is auto-
   assert.equal(mirrors[0].n, 0, "Assisted mode creates no approved calendar mirrors");
 });
 
-test("Autopilot build succeeds: safe actions are approved, mirrors are approved (never scheduled)", async () => {
+test("Autopilot build succeeds: safe social actions are approved, email waits for the owner (E1), mirrors are approved (never scheduled)", async () => {
   const container = await callBuild(
     OWNER_A,
     announcePayload({ key: KEY_AUTOPILOT, status: "approved", audienceId: AUD_A }),
@@ -397,12 +397,13 @@ test("Autopilot build succeeds: safe actions are approved, mirrors are approved 
     "select * from public.voom_campaign_actions where campaign_id = $1 order by slot",
     [container.id],
   );
-  assert.deepEqual(actions.map((a) => a.status), ["approved", "approved", "approved"]);
+  // E1: Autopilot never approves campaign email — the database coerces it to
+  // needs_approval; only the owner approves an exact email version.
+  assert.deepEqual(actions.map((a) => a.channel === "email" ? `email:${a.status}` : a.status), ["email:needs_approval", "approved", "approved"]);
 
-  // The email child is approved (approval state only — still nothing is sent).
   const child = await one("select * from public.voom_campaigns where parent_campaign_id = $1", [container.id]);
-  assert.equal(child.status, "approved");
-  assert.ok(child.approved_at, "approval records the decision time");
+  assert.equal(child.status, "draft");
+  assert.equal(child.approved_at, null, "no approval was recorded for the email");
 
   // The Instagram drafts are mirrored to the calendar as 'approved' (never
   // 'scheduled'): without a visual, the publish queue has nothing to run.

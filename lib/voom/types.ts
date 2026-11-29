@@ -223,6 +223,10 @@ export interface CampaignRecord {
   proposed_send_at: string | null;
   status: CampaignStatus;
   approved_at?: string | null;
+  /** E1: database-managed email content version. */
+  content_version?: number;
+  /** E1: whether the approval names an exact reviewed version. */
+  approval_provenance?: "owner_versioned" | "legacy_unversioned" | null;
   // Automated Campaigns (migration 0033) — null/absent for legacy campaigns.
   is_automated?: boolean | null;
   goal?: import("@/lib/campaign/types").CampaignGoal | null;

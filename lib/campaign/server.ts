@@ -1,4 +1,6 @@
 import "server-only";
+import { approveReviewedCampaignEmail, type ReviewedToken } from "@/lib/voom/campaign-email-e1";
+import type { CampaignRecord } from "@/lib/voom/types";
 
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -323,7 +325,9 @@ export async function buildAutomatedCampaign(
     // decision. Billing entitlement only changes the safety bit feeding it, so
     // a Free/Pro account can never turn an Autopilot request into approval.
     const action = autopilotEntitled ? rawAction : { ...rawAction, autopilotSafe: false };
-    const status = mode === "autopilot" && action.autopilotSafe
+    // E1: Autopilot may prepare campaign email but never approve it; only the
+    // owner approves an exact email version (the database enforces this too).
+    const status = mode === "autopilot" && action.autopilotSafe && action.channel !== "email"
       ? "approved"
       : mode === "manual"
         ? "proposed"
@@ -600,7 +604,7 @@ export async function createSelfCampaign(
     // nothing here: Manual proposes, Assisted gates, Autopilot approves only
     // what the existing safety evaluator AND the existing entitlement allow.
     const safe = autopilotEntitled && evaluation.safe;
-    const status = mode === "autopilot" && safe
+    const status = mode === "autopilot" && safe && action.channel !== "email"
       ? "approved"
       : mode === "manual"
         ? "proposed"
@@ -781,7 +785,8 @@ export async function addCampaignAction(
   const autopilotEntitled = !hasBillingContext
     || (input.planId != null && canUseAutopilot(normalizePlan(input.planId)) && input.allowAutomaticPaidMedia === true);
   const safe = autopilotEntitled && evaluation.safe;
-  const status = mode === "autopilot" && safe
+  // E1: Autopilot never approves campaign email.
+  const status = mode === "autopilot" && safe && input.channel !== "email"
     ? "approved"
     : mode === "manual"
       ? "proposed"
@@ -1358,6 +1363,7 @@ export async function decideCampaignAction(
   actionId: string,
   decision: "approve" | "reject",
   contentVersion?: number,
+  reviewed?: ReviewedToken,
 ): Promise<{ ok: boolean; blockers?: string[]; action?: CampaignActionRecord }> {
   const { data: row, error } = await admin.from("voom_campaign_actions")
     .select(ACTION_SELECT)
@@ -1385,12 +1391,24 @@ export async function decideCampaignAction(
       if (actionError) throw new Error("campaign_action_decision_failed");
     }
   } else if (action.channel === "email") {
-    const { error: rpcError } = await admin.rpc("set_campaign_action_email_approval", {
-      p_owner_user_id: ownerId,
-      p_action_id: action.id,
-      p_action: decision,
-    });
-    if (rpcError) throw new Error("campaign_action_decision_failed");
+    if (decision === "approve") {
+      // E1: approve ONLY the exact email version the owner reviewed.
+      if (!reviewed) return { ok: false, blockers: ["Open the email preview and approve the exact version you reviewed."] };
+      if (!action.email_campaign_id) return { ok: false, blockers: ["That campaign email was not found."] };
+      const { data: child, error: childError } = await admin.from("voom_campaigns")
+        .select("id,owner_user_id,kind,name,objective,subject,preview_text,content,cta_url,audience_id,status")
+        .eq("owner_user_id", ownerId).eq("id", action.email_campaign_id).maybeSingle();
+      if (childError || !child) return { ok: false, blockers: ["That campaign email was not found."] };
+      const approved = await approveReviewedCampaignEmail(admin, ownerId, child as unknown as CampaignRecord, reviewed, null);
+      if (!approved.ok) return { ok: false, blockers: [approved.error] };
+    } else {
+      const { error: rpcError } = await admin.rpc("set_campaign_action_email_approval", {
+        p_owner_user_id: ownerId,
+        p_action_id: action.id,
+        p_action: "reject",
+      });
+      if (rpcError) throw new Error("campaign_action_decision_failed");
+    }
   } else {
     if (!action.draft_id) return { ok: false, blockers: ["That Instagram draft was not found."] };
     if (decision === "reject") {
@@ -1593,7 +1611,9 @@ export async function editCampaignActionContent(
   patch.contentSource = "edited";
   patch.safetyBlockers = evaluateContentSafety(action, patch, scheduledFor ?? action.scheduled_for);
 
-  return writeActionContent(admin, ownerId, action, patch, null, false);
+  // E1: an email edit always requires a fresh owner review (the database also
+  // clears the approval on any material change); social edits are unchanged.
+  return writeActionContent(admin, ownerId, action, patch, null, isEmail);
 }
 
 export interface RegenerateCampaignActionInput {

@@ -1045,9 +1045,14 @@ test("7e. the campaign send helper uses the branded engine, not a second sender"
     new URL("../lib/voom/campaign-delivery.ts", import.meta.url),
     "utf8",
   );
-  assert.match(source, /prepareBrandedSend/, "campaigns prepare through the shared engine");
-  assert.match(source, /dispatchBrandedEmail/, "campaigns dispatch through the shared engine");
-  assert.doesNotMatch(source, /createResendClient\(\)\.post|from: `\$\{client\.config/, "no hardcoded global-identity send remains");
+  // E1: campaigns render through the shared engine (approval template →
+  // prepareBrandedSend) and transmit only the immutable, version-bound envelope.
+  const e1 = await (await import("node:fs/promises")).readFile(new URL("../lib/voom/campaign-email-e1.ts", import.meta.url), "utf8");
+  const dispatch = await (await import("node:fs/promises")).readFile(new URL("../lib/email/branded/dispatch.ts", import.meta.url), "utf8");
+  assert.match(e1, /renderCampaignApprovalTemplate/, "campaigns prepare through the shared engine");
+  assert.match(dispatch, /export async function renderCampaignApprovalTemplate[\s\S]+?await prepareBrandedSend\(/, "the approval render is the shared engine");
+  assert.match(e1, /sendCampaignEnvelope\(/, "campaigns transmit only the envelope");
+  assert.doesNotMatch(source + e1, /createResendClient\(\)\.post|from: `\$\{client\.config/, "no hardcoded global-identity send remains");
 });
 
 // ─── 8. Zero external calls ──────────────────────────────────────────────────

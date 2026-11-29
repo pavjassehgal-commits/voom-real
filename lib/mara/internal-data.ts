@@ -73,7 +73,7 @@ export async function getDraft(db: ServerSupabase, ownerId: string, id: string) 
   return data;
 }
 
-const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,created_at,updated_at";
+const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,content_version,approval_provenance,created_at,updated_at";
 
 export async function listCampaigns(db: ServerSupabase, ownerId: string, kind?: string) {
   let query = db.from("voom_campaigns").select(CAMPAIGN_COLUMNS)
@@ -91,32 +91,54 @@ export async function getCampaign(db: ServerSupabase, ownerId: string, id: strin
   return data;
 }
 
+const CAMPAIGN_COLUMN_LIST = CAMPAIGN_COLUMNS.split(",");
+const CAMPAIGN_PATCH_KEYS = new Set(["name", "objective", "audience", "audience_id", "subject", "preview_text", "content", "cta_url", "proposed_send_at"]);
+
+function pickCampaign(row: unknown) {
+  if (!row || typeof row !== "object") return null;
+  const source = row as Record<string, unknown>;
+  return Object.fromEntries(CAMPAIGN_COLUMN_LIST.filter((key) => key in source).map((key) => [key, source[key]]));
+}
+
+function campaignPatch(input: Record<string, unknown>) {
+  // Only explicitly provided fields; `undefined` means "unchanged".
+  return Object.fromEntries(Object.entries(input).filter(([key, value]) => CAMPAIGN_PATCH_KEYS.has(key) && value !== undefined));
+}
+
+/**
+ * E1: email campaigns are written ONLY through ordered database functions
+ * (service role has no direct table writes). Material edits bump the content
+ * version and clear approval inside the database, whichever path wrote them.
+ */
 export async function createCampaign(db: ServerSupabase, ownerId: string, input: Record<string, unknown>) {
-  const { data, error } = await db.from("voom_campaigns").insert({ ...input, owner_user_id: ownerId, status: "draft" })
-    .select(CAMPAIGN_COLUMNS).single();
-  if (error) throw new Error("campaign_create_failed");
-  return data;
+  const { data, error } = await db.rpc("create_email_campaign_v2", { p_owner_user_id: ownerId, p_payload: campaignPatch(input) }).single();
+  if (error || !data) throw new Error("campaign_create_failed");
+  return pickCampaign(data) as Record<string, unknown> & { id: string; name: string; status: string };
 }
 
 export async function updateCampaign(db: ServerSupabase, ownerId: string, id: string, input: Record<string, unknown>) {
-  const { data, error } = await db.from("voom_campaigns").update({ ...input, status: "draft" }).eq("owner_user_id", ownerId).eq("id", id)
-    .select(CAMPAIGN_COLUMNS).maybeSingle();
-  if (error) throw new Error("campaign_update_failed");
-  return data;
-}
-
-export async function approveCampaign(db: ServerSupabase, ownerId: string, id: string) {
-  const { data, error } = await db.from("voom_campaigns").update({ status: "approved" }).eq("owner_user_id", ownerId).eq("id", id)
-    .select(CAMPAIGN_COLUMNS).maybeSingle();
-  if (error) throw new Error("campaign_approve_failed");
-  return data;
+  const { data, error } = await db.rpc("update_email_campaign_content_v2", {
+    p_owner_user_id: ownerId,
+    p_campaign_id: id,
+    p_patch: campaignPatch(input),
+  }).single();
+  if (error) {
+    const message = `${error.message ?? ""}`;
+    if (/campaign_not_found/.test(message)) return null;
+    if (/campaign_content_locked/.test(message)) throw new Error("campaign_content_locked");
+    if (/campaign_managed_by_timeline/.test(message)) throw new Error("campaign_managed_by_timeline");
+    throw new Error("campaign_update_failed");
+  }
+  return pickCampaign(data) as (Record<string, unknown> & { id: string; name: string; status: string }) | null;
 }
 
 export async function rejectCampaign(db: ServerSupabase, ownerId: string, id: string) {
-  const { data, error } = await db.from("voom_campaigns").update({ status: "rejected" }).eq("owner_user_id", ownerId).eq("id", id)
-    .select(CAMPAIGN_COLUMNS).maybeSingle();
-  if (error) throw new Error("campaign_reject_failed");
-  return data;
+  const { data, error } = await db.rpc("reject_campaign_email_v2", { p_owner_user_id: ownerId, p_campaign_id: id }).single();
+  if (error) {
+    if (/campaign_not_found/.test(`${error.message ?? ""}`)) return null;
+    throw new Error("campaign_reject_failed");
+  }
+  return pickCampaign(data);
 }
 
 /** The automated-campaign timeline actions for one container, slot ordered. */

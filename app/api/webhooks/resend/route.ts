@@ -1,5 +1,6 @@
 import { readResendConfig } from "@/lib/email/config";
 import { normalizeResendWebhook, verifyResendWebhook } from "@/lib/email/providers/resend";
+import { envelopeTagFromWebhook } from "@/lib/email/providers/resend-envelope";
 import { recordDeliveryFromWebhook } from "@/lib/voom/campaign-delivery";
 import { createAdminClient } from "@/utils/supabase/admin";
 
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
       eventType: normalized.eventType,
       receivedAt: normalized.receivedAt,
       providerStatus: normalized.status,
+      envelopeTag: envelopeTagFromWebhook(event),
     });
   } catch {
     return new Response("Webhook handling failed safely.", { status: 503 });
