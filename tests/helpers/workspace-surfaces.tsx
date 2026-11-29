@@ -8,7 +8,7 @@
  * like the authoritative read model it comes from:
  *
  *   - `planSnapshot()`      — the shared workflow snapshot
- *   - `calendarPayload()`   — the workflow payload `{ snapshot, socialItems }`
+ *   - `calendarPayload(window)` — the workflow payload `{ snapshot, socialItems, window }`
  *   - `studioPayload()`     — the studio payload `{ posts }`
  *   - `performanceReport()` — built by the REAL report builder
  *   - `approvalItems()`     — the real action feed
@@ -205,8 +205,22 @@ export function publishingQueuePayload() {
   };
 }
 
-export function calendarPayload(): { snapshot: WorkflowSnapshot; socialItems: SocialCalendarItemView[] } {
-  return { snapshot: planSnapshot(), socialItems: socialItems() };
+/** One calendar month as `GET /api/voom/workflow?view=calendar` serves it: `[from, until)` local dates. */
+export interface CalendarWindow { from: string; until: string }
+export const SEPTEMBER: CalendarWindow = { from: "2026-09-01", until: "2026-10-01" };
+
+/**
+ * The calendar payload for one requested month, shaped exactly like the
+ * route's response: the shared snapshot, the social items dated inside the
+ * window, and the bounded `window` the route echoes (the Calendar refuses a
+ * response whose window does not cover the period it asked for).
+ */
+export function calendarPayload(window: CalendarWindow = SEPTEMBER): { snapshot: WorkflowSnapshot; socialItems: SocialCalendarItemView[]; window: CalendarWindow } {
+  return {
+    snapshot: planSnapshot(),
+    socialItems: socialItems().filter((item) => item.localDate >= window.from && item.localDate < window.until),
+    window,
+  };
 }
 
 /* ──────────────────────────────────────────────────────────────

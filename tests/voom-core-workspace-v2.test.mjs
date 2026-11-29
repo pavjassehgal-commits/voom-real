@@ -166,7 +166,8 @@ const clientBundle = buildClientBundle(`
  * they render in production, not a loading state.
  */
 const payloads = {
-  "/api/voom/workflow": fixture.calendarPayload(),
+  // Windowed like the real route: each requested month gets its own items and window.
+  "/api/voom/workflow": { windowed: fixture.calendarPayload(fixture.SEPTEMBER) },
   "/api/posts": fixture.studioPayload(),
   "/api/plan": { snapshot: fixture.planSnapshot() },
   "/api/instagram/publishing-queue": fixture.publishingQueuePayload(),
@@ -190,7 +191,19 @@ const startFor = (name) => `
       const url = typeof input === "string" ? input : (input && input.url) || "";
       const match = paths.find((path) => url.includes(path));
       if (!match) return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-      return new Response(JSON.stringify(payloads[match]), { status: 200, headers: { "Content-Type": "application/json" } });
+      let payload = payloads[match];
+      if (payload && payload.windowed) {
+        // A bounded calendar read answers exactly the requested [from, until)
+        // window, as the route does; other reads of the same route (e.g. the
+        // shell's badges) get the default month, as before.
+        const params = new URL(url, location.href).searchParams;
+        const from = params.get("from"), until = params.get("until");
+        const base = payload.windowed;
+        payload = from && until
+          ? { ...base, socialItems: base.socialItems.filter((item) => item.localDate >= from && item.localDate < until), window: { from, until } }
+          : base;
+      }
+      return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
     };
   })();
 `;

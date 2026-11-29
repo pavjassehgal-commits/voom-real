@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalsBoard, type ApprovalDraftFacts, type ApprovalItem } from "@/components/voom/operating/ApprovalsBoard";
 import { PageHeader, StatCard } from "@/components/voom/redesign/ui";
-import { approvalsWaiting, type AttentionEntry } from "@/lib/voom/attention";
+import { approvalsSummary, type AttentionPlanItem } from "@/lib/voom/attention";
 
 /**
  * Approvals (Figma "Review what needs your decision", drawn on PDF p.76).
@@ -19,10 +19,10 @@ import { approvalsWaiting, type AttentionEntry } from "@/lib/voom/attention";
  * Nothing here publishes, sends, spends or changes Autopilot behaviour: every
  * decision is the existing `/api/mara/actions/{id}` call.
  */
-export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, publishesThisWeek = null, timeZone = "Asia/Dubai", reviewElsewhere = [] }: {
+export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, publishesThisWeek = null, timeZone = "Asia/Dubai", attentionPlanItems = [] }: {
   initial: ApprovalItem[];
-  /** Shared-model approvals with no MARA card here (planned LinkedIn posts, items ready for review). */
-  reviewElsewhere?: AttentionEntry[];
+  /** The current workflow items' attention facts (no captions or media), from the same shared snapshot. */
+  attentionPlanItems?: AttentionPlanItem[];
   timeZone?: string;
   reelTaskCount?: number;
   drafts?: Record<string, ApprovalDraftFacts>;
@@ -36,10 +36,10 @@ export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, pu
   }
   const router = useRouter();
   const pending = items.filter((item) => item.status === "pending");
-  // Same identity rule as the shared attention model: several cards about one
-  // post count once, and an item reviewed in its own editor counts once too.
-  const { count: waiting, elsewhere } = approvalsWaiting(pending, reviewElsewhere);
-  const retryable = items.filter((item) => item.status === "failed").length;
+  // The shared attention model over the LIVE cards: several cards about one
+  // post count once, a problem outranks a pending decision for the same post,
+  // and an item reviewed in its own editor counts once too.
+  const { waiting, retry: retryable, elsewhere } = approvalsSummary({ cards: items, planItems: attentionPlanItems });
   const open = waiting + retryable;
   const oldest = pending.map((item) => item.created_at).sort()[0] ?? null;
 

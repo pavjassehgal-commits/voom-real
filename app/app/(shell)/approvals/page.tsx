@@ -4,6 +4,7 @@ import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { formatLocalDate } from "@/lib/voom/timezone";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getOperatingData } from "@/lib/voom/operating-data";
+import { attentionPlanFacts } from "@/lib/voom/attention-server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export default async function ApprovalsPage() {
   return <ApprovalsWorkspace
     timeZone={data.snapshot.timeZone}
     initial={data.actions as ApprovalItem[]}
-    reviewElsewhere={data.attention.approvals.filter((entry) => !entry.actionId)}
+    attentionPlanItems={data.snapshot.items.map(attentionPlanFacts)}
     reelTaskCount={data.reelTaskCount}
     drafts={drafts}
     publishesThisWeek={scheduled ? { count: scheduled.length, next: upcoming ? `${upcoming.concept} · ${formatLocalDate(upcoming.localDate)} ${upcoming.localTime}` : null } : null}

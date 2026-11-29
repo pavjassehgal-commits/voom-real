@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createSupabaseLite } from './helpers/pglite-supabase.mjs';
 import { nativeVideoDb } from './helpers/native-video-db.mjs';
 
-const { buildAttention, toAttentionDecision, approvalsWaiting, limitAttention } = await import('../lib/voom/attention.ts');
+const { buildAttention, toAttentionDecision, approvalsSummary, limitAttention } = await import('../lib/voom/attention.ts');
 const { attentionFromReads, attentionDecisions, attentionPlanFacts, loadAttention } = await import('../lib/voom/attention-server.ts');
 const { buildTodayView } = await import('../lib/voom/today-view.ts');
 
@@ -210,11 +210,60 @@ test('badge, bell, Home, Marketing Plan and Approvals show the same numbers for 
   const planCounts = buildAttention({ planItems: [...outside, ...inView], decisions: attentionDecisions(actions, snapshot), now: NOW }).counts;
   assert.deepEqual(planCounts, server.counts);
 
-  // Approvals: live cards + shared approvals without a card = the same approvals count.
-  const pendingCards = actions.filter((action) => action.status === 'pending');
-  const waiting = approvalsWaiting(pendingCards, server.approvals.filter((entry) => !entry.actionId));
-  assert.equal(waiting.count, server.counts.approvals);
-  assert.deepEqual(waiting.elsewhere.map((entry) => entry.key), ['draft:ig-review']);
+  // Approvals: the live cards and the plan facts through the same model = the same approvals count;
+  // "Retry needed" is the model's problem that came from a failed card.
+  const approvals = approvalsSummary({ cards: actions, planItems: snapshot.items.map(attentionPlanFacts), now: NOW });
+  assert.equal(approvals.waiting, server.counts.approvals);
+  assert.equal(approvals.retry, 1, 'the failed "broken" card; failed and missed posts without a card are not card retries');
+  assert.deepEqual(approvals.elsewhere.map((entry) => entry.key), ['draft:ig-review']);
+});
+
+// ── Approvals summary: shared identity and precedence (independent review fix) ──
+
+const card = (over = {}) => ({ id: 'c-1', tool_name: 'approve_draft', status: 'pending', summary: 'Card', created_at: '2035-03-09T00:00:00Z', new_value: {}, ...over });
+
+test('Approvals: two failed cards about the same post count as ONE problem (and one "Retry needed")', () => {
+  const cards = [card({ id: 'f1', status: 'failed', new_value: { draftId: 'd-1' } }), card({ id: 'f2', status: 'failed', tool_name: 'update_calendar_item', new_value: { draftId: 'd-1' } })];
+  const summary = approvalsSummary({ cards, planItems: [], now: NOW });
+  assert.deepEqual({ waiting: summary.waiting, retry: summary.retry }, { waiting: 0, retry: 1 });
+  const bell = buildAttention({ planItems: [], decisions: cards.map((c) => toAttentionDecision(c)), now: NOW });
+  assert.equal(bell.counts.problems, summary.retry, 'same number as the bell and badge model');
+});
+
+test('Approvals: a failed and a pending card about the same post follow the shared precedence (the problem wins, counted once)', () => {
+  const cards = [card({ id: 'p1', status: 'pending', new_value: { draftId: 'd-1' } }), card({ id: 'f1', status: 'failed', tool_name: 'update_calendar_item', new_value: { draftId: 'd-1' } })];
+  const summary = approvalsSummary({ cards, planItems: [], now: NOW });
+  assert.deepEqual({ waiting: summary.waiting, retry: summary.retry }, { waiting: 0, retry: 1 }, 'not "1 waiting + 1 retry" for one post');
+  const shared = buildAttention({ planItems: [], decisions: cards.map((c) => toAttentionDecision(c)), now: NOW });
+  assert.deepEqual({ approvals: shared.counts.approvals, problems: shared.counts.problems }, { approvals: summary.waiting, problems: summary.retry });
+  // Order of the cards does not matter.
+  const reversed = approvalsSummary({ cards: [...cards].reverse(), planItems: [], now: NOW });
+  assert.deepEqual({ waiting: reversed.waiting, retry: reversed.retry }, { waiting: 0, retry: 1 });
+});
+
+test('Approvals: separate posts and post-less cards keep their own identity', () => {
+  const cards = [
+    card({ id: 'p1', new_value: { draftId: 'd-1' } }), card({ id: 'p2', new_value: { draftId: 'd-1' }, tool_name: 'choose_reel_production' }),
+    card({ id: 'p3', new_value: { draftId: 'd-2' } }), card({ id: 'loose' }),
+    card({ id: 'f1', status: 'failed', new_value: { draftId: 'd-3' } }), card({ id: 'f-loose', status: 'failed' }),
+    card({ id: 'old', status: 'confirmed', new_value: { draftId: 'd-4' } }),
+  ];
+  const summary = approvalsSummary({ cards, planItems: [], now: NOW });
+  assert.deepEqual({ waiting: summary.waiting, retry: summary.retry }, { waiting: 3, retry: 2 });
+});
+
+test('Approvals: a failed card about a post that is itself a problem is one retry; plan-only problems are not card retries', () => {
+  const planItems = [plan({ draftId: 'd-1', status: 'failed' }), plan({ draftId: 'd-2', status: 'missed' })];
+  const summary = approvalsSummary({ cards: [card({ id: 'f1', status: 'failed', new_value: { draftId: 'd-1' } })], planItems, now: NOW });
+  assert.equal(summary.retry, 1);
+  assert.equal(summary.waiting, 0);
+});
+
+test('Approvals summary is pure: it never changes the cards, their status or their order', () => {
+  const cards = [card({ id: 'p1', new_value: { draftId: 'd-1' } }), card({ id: 'f1', status: 'failed', new_value: { draftId: 'd-1' } })];
+  const before = JSON.stringify(cards);
+  approvalsSummary({ cards, planItems: [plan({ draftId: 'd-1', status: 'needs_approval' })], now: NOW });
+  assert.equal(JSON.stringify(cards), before);
 });
 
 // ── Owner isolation and read failures (local PGlite, real schema) ─────────
@@ -266,12 +315,12 @@ test('every surface reads the one model; pendingApprovalCount stays as a compati
   const route = source('app/api/voom/workflow/route.ts');
   assert.match(route, /attentionFromReads\(snapshot, actions\)/);
   assert.match(route, /pendingApprovalCount = attention \? attention\.counts\.approvals : null/);
-  assert.match(route, /pendingApprovalCount, attention,/);
+  assert.match(route, /pendingApprovalCount, attention\b/);
   assert.match(source('lib/voom/operating-data.ts'), /const attention = attentionFromReads\(snapshot, actions\)/);
   assert.match(source('components/voom/shell/Topbar.tsx'), /workflowCounts = \{ attention: counts\.needsYou, approvals: counts\.approvals \}/);
   assert.match(source('components/voom/modals/NotificationsModal.tsx'), /fetch\("\/api\/voom\/workflow\?view=badges"/);
   assert.match(source('components/voom/operating/PlanWorkspace.tsx'), /buildAttention\(\{/);
-  assert.match(source('components/voom/operating/ApprovalsWorkspace.tsx'), /approvalsWaiting\(pending, reviewElsewhere\)/);
+  assert.match(source('components/voom/operating/ApprovalsWorkspace.tsx'), /approvalsSummary\(\{ cards: items, planItems: attentionPlanItems \}\)/);
 });
 
 test('the attention modules only read', () => {

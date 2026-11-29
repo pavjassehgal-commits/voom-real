@@ -278,3 +278,14 @@ Storage deletion is conservatively deferred: owner folder scope and a newest-row
 protect historical versions and concurrent wizard saves atomically with object deletion. A future
 collector needs an independently reviewed reference/lease protocol. See
 `docs/brand-kit-reliability-review-corrections.md` for remaining generation bypasses and test evidence.
+
+
+## Isolated Release A read projections (2026-11-29)
+
+The Calendar adds `lib/voom/calendar-standalone.ts` and its client-safe view helper
+for owner-filtered, bounded date-window reads of standalone Instagram drafts and
+saved entries. `lib/voom/attention.ts` supplies one deduplicated summary;
+`attention-server.ts` projects the existing owner-scoped workflow and decision
+reads into it. These modules make no publishing or approval decisions. Release A
+preserves Production's refresh callbacks and navigation policy; the experimental
+refresh/Plan-loader architecture is excluded. See `docs/job-a-release-a.md`.

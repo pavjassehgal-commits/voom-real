@@ -495,3 +495,15 @@ stop condition, retain the reviewed runtime and stop at `docs/brand-asset-retent
 No collector or partial migration was introduced. Saved historical references deliberately pin
 images; removing a current image is not authorization to erase history. A later complete lifecycle
 implementation requires a new coordinated migration and verified Storage settlement semantics.
+
+
+## 2026-11-29 — Isolated customer-experience Release A
+
+Ship Calendar standalone visibility/error states and shared attention summaries
+as a Production-based candidate independent of the unresolved refresh work.
+Use the original Production-based feature commits, the narrow Approvals
+identity/category-precedence correction, and accurate windowed Calendar fixtures.
+Preserve Production refresh callbacks and navigation prefetch exactly; new Plan
+loaders, router-refresh controllers, cross-tab synchronization and mobile drawer
+changes remain on the separate integration branch. No approval authorization,
+publishing, database, billing or email E1 changes are part of this split.

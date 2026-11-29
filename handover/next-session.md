@@ -1,18 +1,27 @@
-## Phase 1B Calendar error-state hotfix — 27 November 2026
+## Isolated Job A Release A — 29 November 2026
 
-Local correction on `fix/job-a-phase-1b-integration`, based on `d96709fc`.
-Calendar entries, empty states and period counts render only after a successful
-response covers the selected date window. Pending/failed reads hide old entries;
-failures offer Retry without claiming complete counts. Every period visit uses a
-bounded month/week read; period changes and unmount invalidate late replies.
-No API, count definitions, database, approval or delivery behavior changed.
+Worktree `job-a-phase-1b-release-a`, branch `fix/job-a-phase-1b-release-a`,
+based on exact Production `29c367c9aebeca4821ddcdd116a095a4571e9a59`, no upstream.
+The four requested feature cherry-picks survived the Mac power loss. The only
+conflict was the workflow route; it uses the previously reviewed semantic union.
+The remaining patch extracts only Approvals identity/category consistency and
+repairs Calendar windowed test fixtures. See `docs/job-a-release-a.md` for full
+provenance, validation, exclusions and the protected-staging checklist.
 
-Validation: 59 focused Calendar/integration/refresh tests passed, including 14 new
-request-state regressions. TypeScript passed; lint has 0 errors and the same 16
-existing warnings; diff check passed. Tests execute the real page and nested views
-with controlled hooks/network, not a live browser. Protected staging browser QA
-was not repeated. Full suite deliberately omitted per task scope. Local commit
-only; no hosted data, staging fixtures, email, deployment or remote Git changes.
+Production navigation/prefetch, editor mutation handlers and refresh callbacks
+are preserved. There is no new router-refresh controller, cross-tab sync, Plan
+loader/endpoint, mobile drawer refactor, migration, publishing or E1 change.
+The integration branch remains separate and must not be used as Release A.
+
+Validation: 63 focused and 119 approval-safety tests passed; TypeScript passed;
+lint has 0 errors/16 existing warnings; whitespace passed. Full candidate:
+2688 passed/32 failed/42 skipped (2762 tests), versus exact Production:
+2625 passed/32 failed/42 skipped (2699 tests). Every failure name and error
+summary matches; no candidate-only failures. Two Calendar browser cases were
+skipped because local Chromium could not launch; protected staging QA is still
+required. See the release report for the minimum checklist and all changed files.
+Logs are under ignored `.next/release-a-validation/`, which survives reboots.
+No hosted environments have been changed; this task authorizes local work only.
 
 ## Brand asset retention — design gate, 27 November 2026
 

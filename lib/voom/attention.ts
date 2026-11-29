@@ -167,7 +167,7 @@ function planEntry(item: AttentionPlanItem, category: AttentionCategory): Attent
 
 function decisionEntry(decision: AttentionDecision, category: AttentionCategory): AttentionEntry {
   return {
-    key: decision.draftId ? `draft:${decision.draftId}` : `decision:${decision.id}`,
+    key: decisionKey(decision),
     category,
     draftId: decision.draftId,
     actionId: decision.id,
@@ -181,6 +181,32 @@ function decisionEntry(decision: AttentionDecision, category: AttentionCategory)
     dayLabel: null,
     localTime: null,
   };
+}
+
+/** The identity key a decision shares with its post (`draft:<id>`), or its own `decision:<id>`. */
+function decisionKey(decision: AttentionDecision): string {
+  return decision.draftId ? `draft:${decision.draftId}` : `decision:${decision.id}`;
+}
+
+/**
+ * The decisions that count, with their category. A plan approval card exists
+ * exactly while its plan item awaits approval: when a fresher plan item says
+ * otherwise (e.g. it was just approved on the Marketing Plan before the card
+ * list reloaded), the item wins and the card is not placed.
+ */
+function placedDecisions(planItems: AttentionPlanItem[], decisions: AttentionDecision[]) {
+  const planById = new Map(planItems.map((item) => [item.draftId, item]));
+  const placed: Array<{ decision: AttentionDecision; category: AttentionCategory }> = [];
+  for (const decision of decisions) {
+    if (decision.toolName === "propose_calendar_item" && decision.draftId) {
+      const planned = planById.get(decision.draftId);
+      if (planned && planned.approvalActionId !== decision.id) continue;
+    }
+    const category: AttentionCategory | null = decision.status === "pending" ? "approvals"
+      : decision.status === "failed" ? "problems" : null;
+    if (category) placed.push({ decision, category });
+  }
+  return placed;
 }
 
 /** Categorises the owner's current plan items and decision cards into one model. */
@@ -212,18 +238,8 @@ export function buildAttention(input: {
     const category = planCategory(item, now);
     if (category) place(planEntry(item, category));
   }
-  // A plan approval card exists exactly while its plan item awaits approval.
-  // When a fresher plan item says otherwise (e.g. it was just approved on the
-  // Marketing Plan before the card list reloaded), the item wins.
-  const planById = new Map(input.planItems.map((item) => [item.draftId, item]));
-  for (const decision of input.decisions) {
-    if (decision.toolName === "propose_calendar_item" && decision.draftId) {
-      const planned = planById.get(decision.draftId);
-      if (planned && planned.approvalActionId !== decision.id) continue;
-    }
-    const category: AttentionCategory | null = decision.status === "pending" ? "approvals"
-      : decision.status === "failed" ? "problems" : null;
-    if (category) place(decisionEntry(decision, category));
+  for (const { decision, category } of placedDecisions(input.planItems, input.decisions)) {
+    place(decisionEntry(decision, category));
   }
 
   const entries = [...byKey.values()].sort((a, b) => (a.when ?? "").localeCompare(b.when ?? "") || a.key.localeCompare(b.key));
@@ -242,21 +258,44 @@ export function buildAttention(input: {
   };
 }
 
+export interface ApprovalsSummary {
+  /** "Waiting on you": the shared model's approvals (cards and items reviewed in their own editor). */
+  waiting: number;
+  /** "Retry needed": shared-model problems that come from a failed decision card, one per post. */
+  retry: number;
+  /** Approvals with no card here (e.g. planned LinkedIn posts), listed separately. */
+  elsewhere: AttentionEntry[];
+}
+
 /**
- * The Approvals page "Waiting on you" count from its live card list plus the
- * shared-model approvals that have no card (reviewed in their own editor).
- * Same identity rule as `buildAttention`: cards about one post count once.
+ * The Approvals page summary from its LIVE card list (it changes in place as
+ * the owner decides) and the current plan facts, through `buildAttention`, so
+ * it uses exactly the shared identity and category-precedence rules:
+ *  - cards about one post count once (`draft:<id>`);
+ *  - when a post has a failed and a pending card, the problem wins, so it
+ *    counts under "Retry needed", not also under "Waiting on you";
+ *  - "Waiting on you" equals the badge and the bell's approvals.
+ * "Retry needed" is the subset of the model's problems that a failed card
+ * placed (missed or failed posts without a card are reviewed in the Calendar).
+ * Pure; it changes no card, status or eligibility.
  */
-export function approvalsWaiting(
-  pendingCards: Array<{ id: string; new_value?: unknown; sanitized_arguments?: unknown }>,
-  reviewElsewhere: AttentionEntry[],
-): { count: number; elsewhere: AttentionEntry[] } {
-  const keys = new Set(pendingCards.map((card) => {
-    const draftId = decisionDraftId(card);
-    return draftId ? `draft:${draftId}` : `decision:${card.id}`;
-  }));
-  const elsewhere = reviewElsewhere.filter((entry) => !keys.has(entry.key));
-  return { count: keys.size + elsewhere.length, elsewhere };
+export function approvalsSummary(input: {
+  cards: Array<{ id: string | number; status: string; tool_name: string; summary?: string | null; created_at?: string | null; new_value?: unknown; sanitized_arguments?: unknown }>;
+  planItems: AttentionPlanItem[];
+  now?: Date;
+}): ApprovalsSummary {
+  const decisions = input.cards
+    .filter((card) => card.status === "pending" || card.status === "failed")
+    .map((card) => toAttentionDecision(card));
+  const model = buildAttention({ planItems: input.planItems, decisions, now: input.now });
+  const failedKeys = new Set(placedDecisions(input.planItems, decisions)
+    .filter(({ category }) => category === "problems")
+    .map(({ decision }) => decisionKey(decision)));
+  return {
+    waiting: model.counts.approvals,
+    retry: model.problems.filter((entry) => failedKeys.has(entry.key)).length,
+    elsewhere: model.approvals.filter((entry) => !entry.actionId),
+  };
 }
 
 /** Bounded entry lists for responses; counts always reflect the full model. */
