@@ -877,10 +877,10 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   assert.doesNotMatch(youTubeProvider, /pg_cron|cron\.schedule/, "0047 schedules no cron");
   assert.doesNotMatch(youTubeProvider, /drop table|drop column|truncate/, "0047 destroys nothing");
   assert.doesNotMatch(youTubeProvider, /instagram_publish_queue|instagram_connections/, "0047 never touches the Instagram integration");
-  // main's 0059 (emergency pause) deliberately pauses active email flows, and 0072
-  // (coordinator email-flow authorization) adds a before-insert trigger to the
-  // flows table; both are checked on their own below.
-  for (const name of ["0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql"]) {
+  // main's 0059 (emergency pause) and 0080 (its redefinition) deliberately pause
+  // active email flows, and 0072 (coordinator email-flow authorization) adds a
+  // before-insert trigger to the flows table; each is checked on its own below.
+  for (const name of ["0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql"]) {
     const hardening = stripSql(name);
     assert.doesNotMatch(hardening, /voom_email_flow/, `${name} never touches an email flow table`);
     assert.doesNotMatch(hardening, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/,
@@ -898,6 +898,34 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   assert.doesNotMatch(pauseResume, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/);
   assert.doesNotMatch(pauseResume, /pg_cron|cron\.schedule/, "0059 schedules no cron");
   assert.doesNotMatch(pauseResume, /drop table|drop column|truncate/, "0059 destroys nothing");
+  // 0080 (approval safety, in Production since 2026-11-26) redefines 0059's
+  // pause_all_automation with the same signature. Its ONLY email-flow contact
+  // is that function's identical pause-active-flows statement; it never
+  // creates, deletes, re-activates or reshapes a flow, never touches Branded
+  // Email Engine tables, schedules no cron, destroys nothing and changes no
+  // email-table or pause-function permission (CREATE OR REPLACE keeps 0059's
+  // service-role-only grant).
+  const approvalSafety = stripSql("0080_approval_safety.sql");
+  assert.deepEqual(approvalSafety.match(/voom_email_flow[a-z_]*/g), ["voom_email_flows"],
+    "0080 references exactly one email-flow table, once");
+  assert.deepEqual(approvalSafety.match(/update public\.voom_email_flows[^;]*;/g), ["update public.voom_email_flows set status = 'paused', paused_at = now()\n    where owner_user_id = p_owner_user_id and status = 'active';"],
+    "0080 only pauses active flows (the same statement as 0059)");
+  const pauseFn = approvalSafety.slice(approvalSafety.indexOf("create or replace function public.pause_all_automation("));
+  assert.ok(pauseFn.length < approvalSafety.length && pauseFn.slice(0, pauseFn.indexOf("\n$$;")).includes("update public.voom_email_flows set status = 'paused'"),
+    "0080's flow pause lives inside pause_all_automation");
+  assert.match(pauseFn, /^create or replace function public\.pause_all_automation\(\s*p_owner_user_id uuid,\s*p_idempotency_key text\s*\) returns jsonb\s*language plpgsql\s*security definer\s*set search_path = ''/,
+    "0080 keeps pause_all_automation's signature, definer rights and empty search_path");
+  assert.doesNotMatch(approvalSafety, /insert into public\.voom_email_flow|delete from public\.voom_email_flow|status = 'active'[^;]*voom_email_flows/,
+    "0080 never creates, deletes or re-activates an email flow");
+  assert.doesNotMatch(approvalSafety, /(alter|create) table[^;]*voom_email|create trigger[^;]*voom_email|create policy[^;]*voom_email/,
+    "0080 never reshapes an email table");
+  assert.doesNotMatch(approvalSafety, /(grant|revoke)[^;]*on (table )?public\.voom_email/, "0080 changes no email-table permission");
+  assert.doesNotMatch(approvalSafety, /(grant|revoke)[^;]*pause_all_automation/, "0080 changes no pause-function permission");
+  assert.doesNotMatch(approvalSafety, /grant[^;]*to (public|anon|authenticated)\b/, "0080 grants nothing to browser roles");
+  assert.doesNotMatch(approvalSafety, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/,
+    "0080 never touches the Branded Email Engine tables");
+  assert.doesNotMatch(approvalSafety, /pg_cron|cron\.schedule/, "0080 schedules no cron");
+  assert.doesNotMatch(approvalSafety, /drop table|drop column|truncate/, "0080 destroys nothing");
   // 0072 (coordinator email-flow authorization, merged 2026-11-05) only adds a
   // before-insert trigger that refuses an unauthorized coordinator-created flow;
   // the table itself and every other email table stay as shipped.
