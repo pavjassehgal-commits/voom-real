@@ -81,9 +81,54 @@ test("every cron worker uses the constant-time Bearer check", async () => {
       assert.match(source, /from "@\/lib\/instagram\/token-renewal-cron"/, name);
       source += readFileSync(new URL("../lib/instagram/token-renewal-cron.ts", import.meta.url), "utf8");
     }
-    assert.match(source, /bearerMatches\(request, secret\)/, name);
+    // LinkedIn's route delegates to lib/linkedin/cron.ts with CRON_SECRET; follow
+    // that boundary and hold it to the same constant-time rule. Its behaviour is
+    // proven against the real handler in the next test.
+    if (/handleLinkedInCron\(request,/.test(source)) {
+      assert.match(source, /from "@\/lib\/linkedin\/cron"/, name);
+      assert.match(source, /secret: process\.env\.CRON_SECRET/, name);
+      assert.match(source, /environment: process\.env\.VERCEL_ENV/, name);
+      const handler = readFileSync(new URL("../lib/linkedin/cron.ts", import.meta.url), "utf8");
+      assert.match(handler, /bearerMatches\(request, deps\.secret\)/, name);
+      // The worker (and its admin client) is created only after the check passes.
+      assert.ok(handler.indexOf("bearerMatches(request, deps.secret)") < handler.indexOf("deps.run()"), name);
+      assert.doesNotMatch(handler, /headers\.get\("authorization"\)/, name);
+      assert.doesNotMatch(source, /headers\.get\("authorization"\)/, name);
+      continue;
+    }
+    // A route may pass CRON_SECRET inline instead of via a `secret` local; it is
+    // the same constant-time check and must still refuse before any admin client.
+    if (/bearerMatches\(request, process\.env\.CRON_SECRET\)/.test(source)) {
+      assert.match(source, /if \(!process\.env\.CRON_SECRET \|\| !bearerMatches\(request, process\.env\.CRON_SECRET\)\)\s*return Response\.json\(\{ error: "Unauthorized" \}, \{ status: 401 \}\);/, name);
+      assert.ok(source.indexOf("bearerMatches(request, process.env.CRON_SECRET)") < source.indexOf("createAdminClient()"), name);
+    } else {
+      assert.match(source, /bearerMatches\(request, secret\)/, name);
+    }
     assert.doesNotMatch(source, /headers\.get\("authorization"\)/, name);
   }
+});
+
+test("the delegated LinkedIn cron boundary refuses every unauthorized call before running the worker", async () => {
+  await import("./helpers/server-only-shim.mjs");
+  const { handleLinkedInCron } = await import("../lib/linkedin/cron.ts");
+  const SECRET = "linkedin-cron-test-secret";
+  const call = async (environment, secret, authorization) => {
+    let runs = 0;
+    const headers = authorization === undefined ? {} : { authorization };
+    const response = await handleLinkedInCron(new Request("https://voom.test/api/cron/linkedin-publish", { headers }), {
+      environment, secret, run: async () => { runs += 1; return { ok: true }; },
+    });
+    return { status: response.status, runs };
+  };
+  assert.deepEqual(await call("production", SECRET, undefined), { status: 401, runs: 0 }, "missing bearer");
+  assert.deepEqual(await call("production", SECRET, "Bearer wrong"), { status: 401, runs: 0 }, "wrong bearer");
+  assert.deepEqual(await call("production", SECRET, SECRET), { status: 401, runs: 0 }, "secret without Bearer prefix");
+  assert.deepEqual(await call("production", SECRET, `bearer ${SECRET}`), { status: 401, runs: 0 }, "wrong scheme case");
+  assert.deepEqual(await call("production", undefined, "Bearer undefined"), { status: 503, runs: 0 }, "unset secret");
+  assert.deepEqual(await call("production", "", "Bearer "), { status: 503, runs: 0 }, "empty secret");
+  assert.deepEqual(await call("preview", SECRET, `Bearer ${SECRET}`), { status: 503, runs: 0 }, "Preview never runs");
+  assert.deepEqual(await call(undefined, SECRET, `Bearer ${SECRET}`), { status: 503, runs: 0 }, "local never runs");
+  assert.deepEqual(await call("production", SECRET, `Bearer ${SECRET}`), { status: 200, runs: 1 }, "correct Production bearer runs once");
 });
 
 test("0051 rate limiter allows up to the limit, then refuses, per owner and bucket", async () => {

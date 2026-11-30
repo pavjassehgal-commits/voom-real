@@ -263,11 +263,16 @@ begin
 end;
 $$;
 
+-- A missing row means the implicit initial epoch 1 (every reader coalesces to
+-- 1), so the FIRST mutation must create the row at 2 — never at 1, which would
+-- leave a token or approval reviewed at the implicit epoch current. The single
+-- INSERT … ON CONFLICT is atomic: a concurrent first mutation waits on the
+-- inserted row and then increments it (1 → 2 → 3), so both always advance.
 create or replace function public.e1_bump_render_epoch(p_owner uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if p_owner is null then return; end if;
-  insert into public.voom_email_render_epochs (owner_user_id, epoch) values (p_owner, 1)
+  insert into public.voom_email_render_epochs (owner_user_id, epoch) values (p_owner, 2)
   on conflict (owner_user_id) do update
     set epoch = public.voom_email_render_epochs.epoch + 1, updated_at = now();
 end;
@@ -341,6 +346,13 @@ set e1_legacy_state = case
   else 'legacy_not_sent'
 end
 where e1_legacy_state is null and current_envelope_id is null;
+
+-- Every existing owner gets an explicit row at the implicit initial epoch, so
+-- pre-A2 owners never depend on the missing-row path (new owners still may;
+-- e1_bump_render_epoch handles that by starting at 2).
+insert into public.voom_email_render_epochs (owner_user_id, epoch)
+select u.id, 1 from auth.users u
+on conflict (owner_user_id) do nothing;
 
 -- ─── 5. Campaign triggers ───────────────────────────────────────────────────
 

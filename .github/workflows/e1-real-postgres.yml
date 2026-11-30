@@ -6,6 +6,12 @@ name: E1 real PostgreSQL
 # receives Supabase, Vercel or provider credentials and performs no deploys.
 
 on:
+  # CI-only publication of the isolated E1 branch: a push runs this workflow
+  # (no PR needed). Vercel deployments for this branch are disabled in
+  # vercel.json (git.deploymentEnabled), so a push builds no Preview.
+  push:
+    branches:
+      - "fix/e1-campaign-email-safety"
   pull_request:
     paths:
       - "supabase/migrations/**"

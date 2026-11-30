@@ -830,13 +830,34 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   // exactly as 0040–0044 shipped them.
   assert.ok(files.includes("0044_email_flow_durable_claims.sql"), "0044 is still applied");
   const afterEmailAutomation = files.filter((name) => name > "0044_email_flow_durable_claims.sql");
-  assert.deepEqual(afterEmailAutomation, ["0045_campaigns_v3_unified_channels.sql", "0046_multi_social_core.sql", "0047_youtube_provider.sql", "0048_youtube_oauth_state_acl.sql", "0049_tiktok_provider.sql", "0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0059_automation_emergency_pause.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0072_coordinator_email_flow_authorization.sql", "0074_voom_transactional_email.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql"],
-    "0045 Campaigns v3, 0046 Multi-Social Core, 0047 YouTube provider, 0048 OAuth ACL fix, 0049 TikTok provider, 0050 write lockdown, 0051 rate limits, 0055-0058 Trend Intelligence, 0059 automation pause/resume, 0061 AI usage, 0062 LinkedIn, 0063 native plan videos, 0064/0066/0067 YouTube uploads, 0065/0069 YouTube erasure, 0068 Instagram token renewal, 0070 slot leases, 0071 automation mode guard, 0072 coordinator email-flow guard and 0075 Brand Kit v2 (renumbered from 0059 at the 2026-11-01 merge) are the only migrations after the Email Automation freeze");
+  assert.deepEqual(afterEmailAutomation, ["0045_campaigns_v3_unified_channels.sql", "0046_multi_social_core.sql", "0047_youtube_provider.sql", "0048_youtube_oauth_state_acl.sql", "0049_tiktok_provider.sql", "0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0059_automation_emergency_pause.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0072_coordinator_email_flow_authorization.sql", "0074_voom_transactional_email.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql", "0081_e1_campaign_send_gate.sql", "0082_e1_campaign_email_enforcement.sql"],
+    "0045 Campaigns v3, 0046 Multi-Social Core, 0047 YouTube provider, 0048 OAuth ACL fix, 0049 TikTok provider, 0050 write lockdown, 0051 rate limits, 0055-0058 Trend Intelligence, 0059 automation pause/resume, 0061 AI usage, 0062 LinkedIn, 0063 native plan videos, 0064/0066/0067 YouTube uploads, 0065/0069 YouTube erasure, 0068 Instagram token renewal, 0070 slot leases, 0071 automation mode guard, 0072 coordinator email-flow guard and 0075 Brand Kit v2 (renumbered from 0059 at the 2026-11-01 merge) and 0081/0082 E1 campaign-email safety are the only migrations after the Email Automation freeze");
   // Executed statements only: 0047 documents its rollback plan in comments
   // (`-- drop table ...`), which must not be confused with destruction.
   const stripSql = (name) => fs.readFileSync(path.join(dir, name), "utf8")
     .toLowerCase()
     .replace(/^\s*--.*$/gm, "");
+  // E1 (0081 gate, 0082 enforcement) is checked on its own: it never touches an
+  // email FLOW table, function or cron path. Its only Branded Email Engine
+  // contact is exact and bounded: AFTER triggers that bump the render epoch on
+  // assets/brands/identities, read-only suppression lookups, and revoking
+  // TRUNCATE/REFERENCES/TRIGGER/MAINTAIN — it never writes, alters or drops them.
+  for (const name of ["0081_e1_campaign_send_gate.sql", "0082_e1_campaign_email_enforcement.sql"]) {
+    const e1 = stripSql(name);
+    assert.doesNotMatch(e1, /voom_email_flow/, `${name} never touches an email flow table`);
+    assert.doesNotMatch(e1, /pg_cron|cron\.schedule/, `${name} schedules no cron`);
+    assert.doesNotMatch(e1, /drop table|drop column/, `${name} drops no table or column`);
+    assert.doesNotMatch(e1, /^\s*truncate\b/m, `${name} truncates nothing`);
+    assert.doesNotMatch(e1, /(alter table|insert into|update|delete from)\s+public\.voom_email_(identities|brands|assets|suppressions|unsubscribe)/,
+      `${name} never alters or writes a Branded Email Engine table`);
+  }
+  const e1Enforcement = stripSql("0082_e1_campaign_email_enforcement.sql");
+  const brandedTriggers = e1Enforcement.match(/create trigger [a-z0-9_]+ (?:before|after)[^;]*on public\.voom_email_[a-z_]+/g) ?? [];
+  assert.deepEqual(brandedTriggers.map((t) => t.replace(/\s+/g, " ")), [
+    "create trigger zz_e1_render_epoch after insert or update or delete on public.voom_email_assets",
+    "create trigger zz_e1_render_epoch after insert or update or delete on public.voom_email_brands",
+    "create trigger zz_e1_render_epoch after insert or update or delete on public.voom_email_identities",
+  ], "E1 adds only the render-epoch AFTER triggers to Branded Email Engine tables");
   const campaignsV3 = stripSql("0045_campaigns_v3_unified_channels.sql");
   assert.doesNotMatch(campaignsV3, /voom_email_flow/, "0045 never touches an email flow table");
   assert.doesNotMatch(campaignsV3, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/,
