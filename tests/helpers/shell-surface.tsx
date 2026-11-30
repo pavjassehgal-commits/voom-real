@@ -55,7 +55,7 @@ export function TodaySurface({
 }) {
   const business = businessRecord({ plan, automation_level: automationLevel ?? null });
   return (
-    <Providers initialDisplayName="Ada Lovelace" initialEmail="ada@example.com" initialBusiness={business}>
+    <Providers initialOwnerId="00000000-0000-4000-8000-000000000002" initialDisplayName="Ada Lovelace" initialEmail="ada@example.com" initialBusiness={business}>
       <AppShell>
         <PageHead
           title="Today"

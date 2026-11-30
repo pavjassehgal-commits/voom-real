@@ -507,3 +507,11 @@ Preserve Production refresh callbacks and navigation prefetch exactly; new Plan
 loaders, router-refresh controllers, cross-tab synchronization and mobile drawer
 changes remain on the separate integration branch. No approval authorization,
 publishing, database, billing or email E1 changes are part of this split.
+
+
+## 2026-11-30 — Wave 0 before email E1
+
+- Decision: stabilize the customer flow on an isolated Production-based branch. Reuse Phase 1A editor guards/timezone/Close fixes, retain Release A attention definitions, isolate the badge cache by owner and preserve captions during visual regeneration.
+- Why: concrete customer-flow failures remain in Production; email E1 and Release B refresh architecture are separate paused work.
+- Trade-off: owner changes cause a full navigation, closing old-account editors and clearing their local state instead of exposing or writing that state under another account. Saved drafts remain owner-scoped. Image regeneration retains saved copy; initial Create with MARA remains unchanged.
+- Validation: focused handler/cache/provider-fake regressions plus existing safety suites, typecheck/lint and full comparison against untouched Production. Browser staging requires separate approval.

@@ -69,20 +69,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   let briefInput: string | null | undefined;
   let wantsVideo = false;
+  let preserveRequested = false;
   let idempotencyToken: string = randomUUID();
   try {
-    const body = await request.json() as { brief?: unknown; media?: unknown; idempotencyKey?: unknown };
+    const body = await request.json() as { brief?: unknown; media?: unknown; idempotencyKey?: unknown; preserveCopy?: unknown };
     if (typeof body.brief === "string") {
       const trimmed = body.brief.trim();
       briefInput = trimmed ? trimmed.slice(0, 800) : null;
     }
     wantsVideo = body.media === "video";
+    preserveRequested = body.preserveCopy === true;
     if (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) idempotencyToken = body.idempotencyKey.trim();
   } catch { /* an empty body is fine */ }
 
   const admin = createAdminClient();
   const post = await getPostDraft(admin, user.id, id);
   if (!post) return Response.json({ error: "That post was not found." }, { status: 404 });
+
+  // Regenerating a visual never rewrites the owner's saved copy. The editor
+  // also requests this for a first visual added to a manually written draft.
+  const preserveCopy = preserveRequested || Boolean(post.visual);
 
   let effectiveBrief = "";
   if (briefInput !== undefined) {
@@ -322,18 +328,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await removePostAssetObject(admin, user.id, previousStoragePath);
     }
 
-    // Only now — with the visual stored — does the generated copy reach the draft.
-    const { error: copyError } = await admin.from("mara_drafts")
-      .update(draftCopy)
-      .eq("owner_user_id", user.id).eq("id", id);
-    if (copyError) throw new DraftCopySaveError();
+    // Initial Create with MARA still saves generated copy after its visual.
+    // Regeneration has no copy write at all, including when another tab edited it.
+    if (!preserveCopy) {
+      const { error: copyError } = await admin.from("mara_drafts")
+        .update(draftCopy)
+        .eq("owner_user_id", user.id).eq("id", id);
+      if (copyError) throw new DraftCopySaveError();
+    }
 
     await confirmReservation(admin, user.id, generationId).catch(() => null);
     await syncPostToCalendar(admin, user.id, id).catch(() => null);
     const updated = await getPostDraft(admin, user.id, id);
     return Response.json({
       post: updated,
-      message: "MARA wrote the copy and generated the visual. It is stored privately in Voom. Nothing was published.",
+      message: preserveCopy
+        ? "The visual was generated. Your saved title and caption were kept. Nothing was published."
+        : "MARA wrote the copy and generated the visual. It is stored privately in Voom. Nothing was published.",
     });
   } catch (reason) {
     if (!providerAttemptRecorded) {

@@ -1,3 +1,10 @@
+## Wave 0 — 30 November 2026 (local only)
+
+User-flow stabilization is the active priority; content quality is next. Email E1 development/staging is paused.
+Candidate: `fix/wave-0-user-flow`, from Production `f588ec15164b08ce866f9fc662842602da3909fe`.
+See `docs/wave-0-user-flow.md` for confirmed defects, selective Phase 1A reuse, tests and staging gates.
+No Production, E1, Release B, hosted database, provider publishing or paid AI operation is authorized.
+
 ## Isolated Job A Release A — 29 November 2026
 
 Worktree `job-a-phase-1b-release-a`, branch `fix/job-a-phase-1b-release-a`,

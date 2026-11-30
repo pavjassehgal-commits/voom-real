@@ -74,10 +74,12 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
   const [source, setSource] = useState<"own_asset" | "existing_content">("own_asset");
   const [videoJob, setVideoJob] = useState<{ preparing: boolean; generation: ClientGeneration | null } | null>(null);
 
-  const applyPost = useCallback((view: Post) => {
+  const applyPost = useCallback((view: Post, preserveEditor = false) => {
     if (view.timeZone) setBusinessTimeZone(view.timeZone);
     const timeZone = view.timeZone ?? businessTimeZone;
     setPost(view);
+    // A visual response must not replace text typed while generation was running.
+    if (preserveEditor) return;
     setConcept(view.concept);
     setCaption(view.caption);
     setCta(view.cta);
@@ -169,7 +171,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
       const response = await fetch(`${endpoint}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief: mediaBrief, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ brief: mediaBrief, preserveCopy: true, idempotencyKey: crypto.randomUUID() }),
       });
       const body = (await response.json()) as {
         post?: Post;
@@ -184,7 +186,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
         }
         throw new Error(body.error ?? "MARA couldn't create that visual.");
       }
-      if (body.post) applyPost(body.post);
+      if (body.post) applyPost(body.post, true);
       setNotice(body.message ?? "MARA created this visual. It is stored privately in Voom. Nothing was published.");
       onChanged?.();
     } catch (reason) {

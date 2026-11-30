@@ -18,6 +18,8 @@ import {
   type TikTokCreatorOptions,
   type TikTokPostSettings,
 } from "@/lib/tiktok/post-settings";
+import { useVoomState } from "@/lib/voom/store";
+import { EditorScheduleError, editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { TIKTOK_TITLE_MAX } from "@/lib/tiktok/publishing";
 
 /**
@@ -47,14 +49,6 @@ interface SheetData {
   settings: TikTokPostSettings | null;
   contentVersion: number;
   video: { previewUrl: string | null; mimeType: string; displayName: string; publishable: boolean } | null;
-}
-
-function toLocalInput(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime()) || date.getTime() < Date.now()) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function Check({
@@ -96,6 +90,7 @@ export function TikTokPostSheet({
   onCancel: () => void;
   onPosted: (message: string) => void;
 }) {
+  const { timeZone } = useVoomState();
   const [data, setData] = useState<SheetData | null>(null);
   const [loadError, setLoadError] = useState("");
   const [caption, setCaption] = useState("");
@@ -122,13 +117,14 @@ export function TikTokPostSheet({
       setCaption(body.caption ?? "");
       // A previous confirmation pre-fills the choices; a first post starts empty.
       setSettings(body.settings ?? EMPTY_TIKTOK_POST_SETTINGS);
-      const scheduled = toLocalInput(body.scheduledAt);
+      const scheduled = body.scheduledAt && Date.parse(body.scheduledAt) > Date.now()
+        ? editorScheduleInput(body.scheduledAt, timeZone) : "";
       setWhen(scheduled ? "schedule" : "now");
       setSchedule(scheduled);
     } catch (reason) {
       setLoadError(reason instanceof Error ? reason.message : "Voom couldn't prepare this TikTok post.");
     }
-  }, [draftId]);
+  }, [draftId, timeZone]);
 
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
@@ -166,13 +162,14 @@ export function TikTokPostSheet({
 
   async function post() {
     if (!data || !canPost) return;
-    if (when === "schedule" && new Date(schedule).getTime() <= Date.now()) {
-      setError("Choose a time in the future, or post now.");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
+      const scheduledAt = when === "schedule" ? editorScheduleInstant(schedule, timeZone, data.scheduledAt) : null;
+      if (when === "schedule" && (!scheduledAt || Date.parse(scheduledAt) <= Date.now())) {
+        setError("Choose a time in the future, or post now.");
+        return;
+      }
       const response = await fetch(`/api/social-drafts/${draftId}/tiktok-post`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -180,7 +177,7 @@ export function TikTokPostSheet({
           caption: caption.trim(),
           contentVersion: data.contentVersion,
           ...settings,
-          scheduledAt: when === "schedule" ? new Date(schedule).toISOString() : null,
+          scheduledAt,
           videoDurationSec: duration,
           consent: true,
         }),
@@ -189,7 +186,7 @@ export function TikTokPostSheet({
       if (!response.ok) throw new Error(body.error ?? "Voom couldn't save this TikTok post. Nothing was posted.");
       onPosted(body.message ?? "Confirmed. Voom will send this video to TikTok.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't save this TikTok post. Nothing was posted.");
+      setError(reason instanceof EditorScheduleError || reason instanceof Error ? reason.message : "Voom couldn't save this TikTok post. Nothing was posted.");
     } finally {
       setBusy(false);
     }
@@ -366,6 +363,7 @@ export function TikTokPostSheet({
 
         <div className="mb-4">
           <span className="mb-1.5 block text-[12.5px] font-semibold tracking-[0.01em] text-text-2">When</span>
+          <p className="mb-2 text-xs text-text-3">Business time · {timeZone}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-[13px]">
             <label className="flex items-center gap-2">
               <input type="radio" name="tiktok-when" checked={when === "now"} onChange={() => { setConfirmed(false); setWhen("now"); }} className="accent-[var(--brand)]" />

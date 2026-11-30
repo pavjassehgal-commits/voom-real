@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useModal } from "@/lib/voom/modal";
+import { useVoomState } from "@/lib/voom/store";
+import { formatLocalDate, formatLocalTime } from "@/lib/voom/timezone";
 import { isPastInstant } from "@/lib/voom/schedule-guard";
 import { Btn, Tag } from "@/components/voom/ui/primitives";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
@@ -20,6 +22,8 @@ interface CalendarDetail {
 
 export function SavedCalendarDetailModal({ itemId }: { itemId: string }) {
   const { close } = useModal();
+  const { timeZone } = useVoomState();
+  const formatDateTime = (value: string) => `${formatLocalDate(value, timeZone)}, ${formatLocalTime(value, timeZone)} · ${timeZone}`;
   const [item, setItem] = useState<CalendarDetail | null>(null);
   const [error, setError] = useState("");
 
@@ -78,10 +82,6 @@ export function SavedCalendarDetailModal({ itemId }: { itemId: string }) {
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return <section><h3 className="mb-1.5 text-xs font-semibold text-text-2">{label}</h3>{children}</section>;
-}
-
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString("en-AE", { timeZone: "Asia/Dubai", weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function statusLabel(status: string) {

@@ -35,7 +35,7 @@ export function NotificationsModal() {
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Notifications couldn't load. Please retry.");
-      setModel({ needsYou: [], waiting: [], total: 0 });
+      setModel(null);
     }
   }, []);
 
@@ -53,7 +53,7 @@ export function NotificationsModal() {
   const first = items?.[0] ?? null;
   return (
     <ModalShell>
-      <ModalHead title="Notifications" sub={model && model.total ? `${model.total} need${model.total === 1 ? "s" : ""} you` : "Nothing waiting"} onClose={close} />
+      <ModalHead title="Notifications" sub={error ? "Counts unavailable" : !model ? "Checking what needs you…" : model.total ? `${model.total} need${model.total === 1 ? "s" : ""} you` : "Nothing waiting"} onClose={close} />
       <ModalBody className="flex flex-col gap-2.5">
         {error && <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
         {!error && items === null && <p className="py-6 text-center text-sm text-text-3">Checking what needs you…</p>}

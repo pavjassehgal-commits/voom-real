@@ -328,7 +328,7 @@ export function approvalsSurface(): ReactNode {
 
 export function ShellSurface({ children }: { children: ReactNode }) {
   return (
-    <Providers initialDisplayName="Ada Lovelace" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
+    <Providers initialOwnerId="00000000-0000-4000-8000-000000000002" initialDisplayName="Ada Lovelace" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
       <AppShell>{children}</AppShell>
     </Providers>
   );

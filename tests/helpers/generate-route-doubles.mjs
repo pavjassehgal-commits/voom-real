@@ -25,6 +25,8 @@ export const state = {
 };
 
 export function reset(overrides = {}) {
+  state.postOverrides = {};
+  state.onImage = null;
   state.plan = "free";
   state.imageFails = false;
   state.aiCalls = 0;
@@ -58,12 +60,13 @@ export function createAiProvider() {
 export class MediaError extends Error {
   constructor(code, diagnostic = null) { super(code); this.code = code; this.diagnostic = diagnostic; }
 }
-export function getMediaConfig() { return { provider: "fake-image-provider" }; }
+export function getMediaConfig() { return { provider: "fake-image-provider", imageModel: "fake-image-model" }; }
 export function createMediaProvider() {
   return {
     async generateImage() {
       state.imageCalls += 1;
       if (state.imageFails) throw new MediaError("unavailable");
+      await state.onImage?.();
       return { bytes: Buffer.alloc(64, 1), mimeType: "image/png" };
     },
   };
@@ -79,7 +82,7 @@ export async function getCurrentUser() { return { id: "owner-1", email: "owner@e
 
 /* ── @/lib/post/server-data ─────────────────────────────────── */
 export async function getPostDraft() {
-  return { id: POST_ID, kind: "instagram_post", format: "1:1", mediaBrief: null, conversationId: "conv-1", concept: null, title: "Old title", content: "Old caption" };
+  return { id: POST_ID, kind: "instagram_post", format: "1:1", mediaBrief: null, conversationId: "conv-1", concept: null, title: "Old title", content: "Old caption", ...state.postOverrides };
 }
 export async function loadPostBrandContext() {
   return { brandName: "Acme", brandDescription: "Handmade candles", industry: "Retail", targetCustomer: "Gift buyers", mainGoal: "Sales", brandPersonality: "Warm", contentFrequency: "weekly" };

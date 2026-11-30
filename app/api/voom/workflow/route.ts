@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     const attention = actions ? limitAttention(attentionFromReads(snapshot, actions)) : undefined;
     const pendingApprovalCount = attention ? attention.counts.approvals : null;
     if (scope !== "calendar") {
-      return Response.json({ snapshot, socialItems, pendingApprovalCount, attention }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ownerId: scope === "badges" ? user.id : undefined, snapshot, socialItems, pendingApprovalCount, attention }, { headers: { "Cache-Control": "no-store" } });
     }
     // Calendar: every date-ranged read is bounded to the visible local window.
     const window = calendarWindow(url.searchParams.get("from"), url.searchParams.get("until"), snapshot.today);

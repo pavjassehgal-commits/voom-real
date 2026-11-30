@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useVoomActions, useVoomState, getInitials } from "@/lib/voom/store";
 import { getPlanConfig } from "@/lib/billing/plans";
@@ -12,6 +12,8 @@ import { NotificationsModal } from "../modals/NotificationsModal";
 import { CreateContentModal } from "../modals/CreateContentModal";
 import { themeToggleIcon, themeToggleLabel } from "@/lib/voom/theme";
 import { logout as logoutAction } from "@/app/app/actions";
+
+import { workflowCountStore, NO_WORKFLOW_COUNTS, type WorkflowCounts } from "@/lib/voom/workflow-counts";
 
 interface SearchGroup {
   label: string;
@@ -26,54 +28,21 @@ interface SearchGroup {
  * the workflow screens use (`/api/voom/workflow`), refreshed whenever the app
  * reports a data change. No count is ever invented.
  */
-type WorkflowCounts = { attention: number; approvals: number };
-let workflowCounts: WorkflowCounts = { attention: 0, approvals: 0 };
-let workflowCountsLoaded = false;
-let workflowCountsInFlight: Promise<void> | null = null;
-const workflowCountListeners = new Set<() => void>();
-
-function refreshWorkflowCounts(): Promise<void> {
-  if (workflowCountsInFlight) return workflowCountsInFlight;
-  workflowCountsInFlight = (async () => {
-    try {
-      const response = await fetch("/api/voom/workflow?view=badges", { cache: "no-store" });
-      const body = (await response.json()) as { attention?: { counts?: { approvals: number; needsYou: number } } };
-      // Both numbers come from the ONE shared attention model: the badge counts
-      // owner decisions; the bell counts decisions plus problems. Media that is
-      // still processing is not counted as something the owner must do.
-      const counts = body.attention?.counts;
-      if (response.ok && counts) {
-        workflowCounts = { attention: counts.needsYou, approvals: counts.approvals };
-        workflowCountListeners.forEach((listener) => listener());
-      }
-    } catch {
-      /* counts stay at their last known value */
-    } finally {
-      workflowCountsLoaded = true;
-      workflowCountsInFlight = null;
-    }
-  })();
-  return workflowCountsInFlight;
-}
-
-function onWorkflowDataChanged() {
-  void refreshWorkflowCounts();
-}
-
-function subscribeWorkflowCounts(listener: () => void) {
-  workflowCountListeners.add(listener);
-  if (workflowCountListeners.size === 1) window.addEventListener("voom:data-changed", onWorkflowDataChanged);
-  if (!workflowCountsLoaded) void refreshWorkflowCounts();
-  return () => {
-    workflowCountListeners.delete(listener);
-    if (workflowCountListeners.size === 0) window.removeEventListener("voom:data-changed", onWorkflowDataChanged);
-  };
-}
-
-const NO_COUNTS: WorkflowCounts = { attention: 0, approvals: 0 };
+let countSubscribers = 0;
+const onWorkflowDataChanged = () => { void workflowCountStore.refresh(true); };
 
 export function useWorkflowCounts(): WorkflowCounts {
-  return useSyncExternalStore(subscribeWorkflowCounts, () => workflowCounts, () => NO_COUNTS);
+  const { ownerId } = useVoomState();
+  const subscribe = useCallback((listener: () => void) => {
+    const unsubscribe = workflowCountStore.subscribe(ownerId, listener);
+    if (countSubscribers++ === 0) window.addEventListener("voom:data-changed", onWorkflowDataChanged);
+    return () => {
+      unsubscribe();
+      if (--countSubscribers === 0) window.removeEventListener("voom:data-changed", onWorkflowDataChanged);
+    };
+  }, [ownerId]);
+  const snapshot = useCallback(() => workflowCountStore.snapshot(ownerId), [ownerId]);
+  return useSyncExternalStore(subscribe, snapshot, () => NO_WORKFLOW_COUNTS);
 }
 
 /**

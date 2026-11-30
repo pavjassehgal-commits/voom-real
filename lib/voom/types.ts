@@ -144,6 +144,7 @@ export interface ProfileRecord {
 }
 
 export interface BusinessRecord {
+  timezone?: string | null;
   id: string;
   owner_user_id: string;
   brand_name: string | null;

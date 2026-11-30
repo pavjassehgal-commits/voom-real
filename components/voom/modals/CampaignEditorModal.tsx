@@ -8,6 +8,8 @@ import { EmailResultsPanel } from "@/components/voom/campaigns/EmailResultsPanel
 import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
+import { useVoomState } from "@/lib/voom/store";
+import { EditorScheduleError, editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { EmailPreview, type PreviewData } from "./EmailPreview";
 
 type RecipientMode = "single" | "audience";
@@ -19,6 +21,8 @@ type RecipientMode = "single" | "audience";
  */
 export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | null }) {
   const { close } = useModal();
+  const { timeZone } = useVoomState();
+  const [savedCampaign, setSavedCampaign] = useState(campaign ?? null);
   const [id, setId] = useState<string | null>(campaign?.id ?? null);
   const [name, setName] = useState(campaign?.name ?? "Untitled email");
   const [objective, setObjective] = useState(campaign?.objective ?? "");
@@ -34,9 +38,10 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   const [ctaUrl, setCtaUrl] = useState(campaign?.cta_url ?? "");
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewReview, setPreviewReview] = useState<{ signature: string; saved: boolean; approved: boolean } | null>(null);
   const [previewError, setPreviewError] = useState("");
-  const [sendDate, setSendDate] = useState(campaign?.proposed_send_at ? toDateInput(campaign.proposed_send_at) : "");
-  const [sendTime, setSendTime] = useState(campaign?.proposed_send_at ? toTimeInput(campaign.proposed_send_at) : "");
+  const [sendDate, setSendDate] = useState(campaign?.proposed_send_at ? editorScheduleInput(campaign.proposed_send_at, timeZone).slice(0, 10) : "");
+  const [sendTime, setSendTime] = useState(campaign?.proposed_send_at ? editorScheduleInput(campaign.proposed_send_at, timeZone).slice(11, 16) : "");
   const [status, setStatus] = useState<CampaignStatus>(campaign?.status ?? "draft");
   const [busy, setBusy] = useState(false);
   const [sendBusy, setSendBusy] = useState(false);
@@ -125,34 +130,73 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       previewText: previewText.trim() || null,
       content: content.trim(),
       ctaUrl: ctaUrl.trim() || null,
-      proposedSendAt: composeSendAt(sendDate, sendTime),
+      proposedSendAt: editorScheduleInstant(sendDate ? `${sendDate}T${sendTime || "00:00"}` : "", timeZone, savedCampaign?.proposed_send_at ?? null),
     };
   }
+
+  // Compare normalized fields with the server's last successful save, not a click
+  // or an optimistic snapshot. New edits during a save remain dirty.
+  let dirty = true;
+  try {
+    dirty = !savedCampaign || recipientMode !== (savedCampaign.audience_id ? "audience" : "single")
+      || JSON.stringify(payload()) !== JSON.stringify({
+        name: savedCampaign.name.trim() || "Untitled email",
+        objective: (savedCampaign.objective ?? "").trim(),
+        audience: (savedCampaign.audience ?? "").trim(),
+        audienceId: savedCampaign.audience_id ?? null,
+        subject: savedCampaign.subject?.trim() || null,
+        previewText: savedCampaign.preview_text?.trim() || null,
+        content: (savedCampaign.content ?? "").trim(),
+        ctaUrl: savedCampaign.cta_url?.trim() || null,
+        proposedSendAt: savedCampaign.proposed_send_at ?? null,
+      });
+  } catch {
+    // An incomplete/invalid local time is an unsaved change too.
+  }
+  const saveInstruction = "Save your changes → review the saved email → Approve/Send.";
+  function requireSavedReview() {
+    if (!dirty && !busy && !sendBusy) return true;
+    setError(saveInstruction);
+    return false;
+  }
+
+  function previewFields() {
+    return {
+      name: name.trim() || "Untitled email", objective: objective.trim(),
+      subject: subject.trim() || null, previewText: previewText.trim() || null,
+      content: content.trim(), ctaUrl: ctaUrl.trim() || null,
+    };
+  }
+  const previewIsCurrent = previewReview?.signature === JSON.stringify(previewFields())
+    && previewReview.saved === !dirty && previewReview.approved === (!dirty && status === "approved");
+  const previewNote = !previewIsCurrent
+    ? "Earlier preview — preview again to review the current editor content and save status."
+    : !previewReview.saved
+      ? "Unsaved preview — not approved or ready to send. Save and review again before approving."
+      : previewReview.approved
+        ? "Saved approved email preview — sending requires a separate action."
+        : "Saved draft preview — review before approving.";
 
   async function loadPreview() {
     if (!id) return;
     setPreviewOpen(true);
     setPreviewData(null);
     setPreviewError("");
+    const fields = previewFields();
+    const review = { signature: JSON.stringify(fields), saved: !dirty, approved: !dirty && status === "approved" };
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim() || "Untitled email",
-          objective: objective.trim(),
-          subject: subject.trim() || null,
-          previewText: previewText.trim() || null,
-          content: content.trim(),
-          ctaUrl: ctaUrl.trim() || null,
-        }),
+        body: JSON.stringify(fields),
       });
       const body = await response.json() as { preview?: PreviewData; error?: string };
       if (!response.ok || !body.preview) {
-        setPreviewError(body.error ?? "Voom couldn't build that preview.");
+        setPreviewError("Voom couldn't build that preview. Please retry.");
         return;
       }
       setPreviewData(body.preview);
+      setPreviewReview(review);
     } catch {
       setPreviewError("Voom couldn't build that preview. Please retry.");
     }
@@ -175,25 +219,25 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
         : await fetch("/api/voom/campaigns", { method: "POST", headers, body: JSON.stringify(body) });
       const data = await response.json() as { campaign?: CampaignRecord; error?: string };
       if (!response.ok || !data.campaign) {
-        setError(data.error ?? "Voom couldn't save that draft. Please retry.");
+        setError(emailSaveError(response.status));
         return;
       }
+      setSavedCampaign(data.campaign);
       setId(data.campaign.id);
       setStatus(data.campaign.status);
-      setRecipientMode(data.campaign.audience_id ? "audience" : "single");
-      setAudienceId(data.campaign.audience_id ?? null);
       if (data.campaign.status !== "approved") setDelivery(null);
       else await loadDelivery();
       setMessage("Draft saved in Voom. Nothing has been sent.");
       window.dispatchEvent(new Event("voom:data-changed"));
-    } catch {
-      setError("Voom couldn't save that draft. Please retry.");
+    } catch (reason) {
+      setError(reason instanceof EditorScheduleError ? reason.message : "Voom couldn't save that draft. Please retry.");
     } finally {
       setBusy(false);
     }
   }
 
   async function markStatus(action: "approve" | "reject") {
+    if (action === "approve" && !requireSavedReview()) return;
     if (!id) {
       setError("Save the draft before approving or rejecting it.");
       return;
@@ -224,6 +268,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   }
 
   async function sendApprovedCampaign() {
+    if (!requireSavedReview()) return;
     if (!id) {
       setError("Save and approve the campaign before sending it.");
       return;
@@ -254,6 +299,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   }
 
   async function sendApprovedCampaignToAudience() {
+    if (!requireSavedReview()) return;
     if (!id) {
       setError("Save and approve the campaign before sending it.");
       return;
@@ -308,6 +354,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
           )}
         </div>
 
+        {dirty && <p role="status" className="mb-3.5 text-sm text-amber">{saveInstruction}</p>}
         {message && <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{message}</div>}
         {error && <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
 
@@ -397,7 +444,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
             <div>
               <div className="text-[13px] font-semibold">Preview</div>
               <div className="text-[12px] text-text-3">
-                The exact email the next send produces — same renderer, sender identity and quality checks as production.
+                Uses the send renderer. Previewing does not save changes, approve content or send email.
               </div>
             </div>
             <Btn
@@ -405,9 +452,9 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
               size="sm"
               disabled={!id}
               title={!id ? "Save the draft first, then preview." : undefined}
-              onClick={() => (previewOpen && previewData ? setPreviewOpen(false) : void loadPreview())}
+              onClick={() => (previewOpen && previewData && previewIsCurrent ? setPreviewOpen(false) : void loadPreview())}
             >
-              <Icon name="eye" size={13} /> {previewOpen && previewData ? "Hide preview" : "Preview email"}
+              <Icon name="eye" size={13} /> {previewOpen && previewData && previewIsCurrent ? "Hide preview" : "Preview email"}
             </Btn>
           </div>
           {previewOpen && (
@@ -415,10 +462,11 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
               {!id && <p className="text-xs text-text-3">Save the draft first to preview.</p>}
               {previewError && <p role="alert" className="text-xs text-red">{previewError}</p>}
               {!previewError && !previewData && <p className="text-xs text-text-3">Building the preview…</p>}
+              {previewData && <p role="status" className="mb-2 text-xs text-text-2">{previewNote}</p>}
               {previewData && (
                 <EmailPreview
                   data={previewData}
-                  recipientNote="Unsaved edits are previewed as-is. Save to make this the campaign's content."
+                  recipientNote={previewNote}
                 />
               )}
             </div>
@@ -427,7 +475,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
 
         <div className="flex flex-wrap gap-2.5">
           <div className="min-w-[180px] flex-1">
-            <Field label="Proposed date">
+            <Field label="Proposed date" hint={`Business time · ${timeZone}`}>
               <Input type="date" value={sendDate} onChange={(e) => setSendDate(e.target.value)} />
             </Field>
           </div>
@@ -522,7 +570,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
             recipientMode === "audience" ? (
               <Btn
                 variant="outline"
-                disabled={busy || sendBusy || !id || !delivery?.canSend}
+                disabled={dirty || busy || sendBusy || !id || !delivery?.canSend}
                 onClick={() => void sendApprovedCampaignToAudience()}
                 title={
                   delivery?.audience && delivery.audience.overLimitCount > 0
@@ -537,7 +585,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
             ) : (
               <Btn
                 variant="outline"
-                disabled={busy || sendBusy || !id || !recipientContact.trim() || !delivery?.canSend}
+                disabled={dirty || busy || sendBusy || !id || !recipientContact.trim() || !delivery?.canSend}
                 onClick={() => void sendApprovedCampaign()}
                 title={!delivery?.provider.configured ? "Resend is not configured on the server yet" : undefined}
               >
@@ -545,7 +593,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
               </Btn>
             )
           ) : (
-            <Btn variant="outline" disabled={busy} onClick={() => void markStatus("approve")}>
+            <Btn variant="outline" disabled={dirty || busy || sendBusy} onClick={() => void markStatus("approve")}>
               Approve for send
             </Btn>
           )}
@@ -580,23 +628,15 @@ function deliveryLabel(status: CampaignDeliveryState) {
   return "Ready";
 }
 
-function toDateInput(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function toTimeInput(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function composeSendAt(date: string, time: string): string | null {
-  if (!date) return null;
-  const value = new Date(time ? `${date}T${time}` : `${date}T00:00`);
-  if (Number.isNaN(value.getTime())) return null;
-  return value.toISOString();
+// Map expected HTTP validation failures to controlled copy. Never render an
+// arbitrary save response body, parser exception or transport error.
+function emailSaveError(status: number): string {
+  switch (status) {
+    case 400: return "Check the campaign details before saving.";
+    case 401: return "Please log in again.";
+    case 404: return "That campaign or audience could not be found. Refresh and try again.";
+    case 409: return "This campaign cannot be edited here. Refresh and try again.";
+    case 422: return "Choose a valid future send time in your business timezone.";
+    default: return "Voom couldn't save that draft. Please retry.";
+  }
 }

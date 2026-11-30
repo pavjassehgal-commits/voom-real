@@ -10,11 +10,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect("/login");
   }
 
-  const claims = data.claims as { email?: string };
+  const claims = data.claims as { sub: string; email?: string };
   const [profile, business] = await Promise.all([getProfileRecord(), getBusinessRecord()]);
 
   return (
     <Providers
+      initialOwnerId={claims.sub}
       initialDisplayName={profile?.display_name ?? null}
       initialEmail={claims.email ?? null}
       initialBusiness={business}

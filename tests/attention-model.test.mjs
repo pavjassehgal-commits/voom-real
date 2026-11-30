@@ -317,7 +317,8 @@ test('every surface reads the one model; pendingApprovalCount stays as a compati
   assert.match(route, /pendingApprovalCount = attention \? attention\.counts\.approvals : null/);
   assert.match(route, /pendingApprovalCount, attention\b/);
   assert.match(source('lib/voom/operating-data.ts'), /const attention = attentionFromReads\(snapshot, actions\)/);
-  assert.match(source('components/voom/shell/Topbar.tsx'), /workflowCounts = \{ attention: counts\.needsYou, approvals: counts\.approvals \}/);
+  assert.match(source('components/voom/shell/Topbar.tsx'), /workflowCountStore\.subscribe\(ownerId, listener\)/);
+  assert.match(source('lib/voom/workflow-counts.ts'), /value = \{ attention: counts\.needsYou, approvals: counts\.approvals \}/);
   assert.match(source('components/voom/modals/NotificationsModal.tsx'), /fetch\("\/api\/voom\/workflow\?view=badges"/);
   assert.match(source('components/voom/operating/PlanWorkspace.tsx'), /buildAttention\(\{/);
   assert.match(source('components/voom/operating/ApprovalsWorkspace.tsx'), /approvalsSummary\(\{ cards: items, planItems: attentionPlanItems \}\)/);

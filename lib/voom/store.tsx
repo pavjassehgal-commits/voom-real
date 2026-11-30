@@ -35,6 +35,7 @@ import { brandFromBusiness, deriveHandle, type Brand } from "./brand-state";
 import { AUTOMATION_MODE_EVENT, storedAutomationMode } from "./automation";
 import { canUseAutomationMode } from "@/lib/billing/plans";
 import { coloursAfterLogo, coloursAfterLogoRemoved, coloursAfterWebsite, withAddedAsset, withAssetText, withoutAsset, type BrandAsset, type BrandAssetText, type BrandPalette } from "@/lib/brand/assets";
+import { accountTimezone } from "./timezone";
 import { DEFAULT_FREQ } from "./onboardingData";
 import { applyThemeToDocument, initialTheme, persistTheme, readStoredTheme, subscribeToTheme, themeSnapshot, type ThemeValue } from "./theme";
 
@@ -141,6 +142,8 @@ export function getInitials(name: string, email: string | null | undefined): str
 }
 
 interface VoomState {
+  ownerId: string | null;
+  timeZone: string;
   displayName: string;
   email: string;
   sideOpen: boolean;
@@ -185,6 +188,8 @@ function initialState(init: { displayName: string | null; email: string | null; 
   // is remembered in localStorage and applied by the pre-paint script in
   // app/layout.tsx). Billing-plan display stays separate from automation state.
   return {
+    ownerId: init.business?.owner_user_id ?? null,
+    timeZone: accountTimezone(init.business?.timezone),
     displayName: init.displayName?.trim() ?? "",
     email: init.email ?? "",
     sideOpen: false,

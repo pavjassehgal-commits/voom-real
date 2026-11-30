@@ -5,6 +5,9 @@ import { Btn, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitive
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { TikTokPostSheet } from "@/components/voom/modals/TikTokPostSheet";
 import { TIKTOK_PRIVACY_LABELS, isTikTokPrivacy } from "@/lib/tiktok/publishing";
+import { useModal } from "@/lib/voom/modal";
+import { useVoomState } from "@/lib/voom/store";
+import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { YouTubeVideoUpload } from "./YouTubeVideoUpload";
 
 /**
@@ -49,15 +52,9 @@ interface SocialDraft {
   asset: { displayName: string; mimeType: string; previewUrl?: string | null } | null;
 }
 
-function toLocalInput(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onChanged?: () => void }) {
+  const { close } = useModal();
+  const { timeZone } = useVoomState();
   const [draft, setDraft] = useState<SocialDraft | null>(null);
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
@@ -83,14 +80,14 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       setCaption(body.draft.caption);
       setDescription(body.draft.description ?? "");
       setScript((body.draft.script ?? []).join("\n"));
-      setSchedule(toLocalInput(body.draft.scheduledAt));
+      setSchedule(editorScheduleInput(body.draft.scheduledAt, timeZone));
       setMadeForKids(body.draft.madeForKids === null || body.draft.madeForKids === undefined ? "" : String(body.draft.madeForKids));
       setPrivacy(body.draft.privacy ?? "");
       setSynthetic(typeof body.draft.containsSyntheticMedia === "boolean" ? String(body.draft.containsSyntheticMedia) : "");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't load that content.");
     }
-  }, [draftId]);
+  }, [draftId, timeZone]);
 
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
@@ -115,7 +112,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
               }
             : {}),
           script: script.split("\n").map((line) => line.trim()).filter(Boolean),
-          scheduledAt: schedule ? new Date(schedule).toISOString() : null,
+          scheduledAt: editorScheduleInstant(schedule, timeZone, draft.scheduledAt),
           contentVersion: draft.contentVersion,
           ...(decision ? { decision } : {}),
         }),
@@ -156,7 +153,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   if (!draft) {
     return (
       <ModalShell wide maxWidth={640}>
-        <ModalHead title="Content" sub="Loading…" onClose={() => window.history.back()} />
+        <ModalHead title="Content" sub="Loading…" onClose={close} />
         <ModalBody>
           {error
             ? <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>
@@ -196,7 +193,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       <ModalHead
         title={draft.typeLabel}
         sub="Planned inside Voom · approval is never publication"
-        onClose={() => window.history.back()}
+        onClose={close}
       />
       <ModalBody>
         <div role="status" className="mb-3.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber">
@@ -305,11 +302,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
         {draft.channel !== "tiktok" && <Field
           label="Schedule (optional)"
-          hint={draft.channel === "youtube"
-            ? "When the YouTube queue worker uploads this video. Times use your device clock."
-            : draft.channel === "tiktok"
-              ? "When the TikTok queue worker publishes this video. Times use your device clock."
-              : "When this should go out once publishing is available. Times use your device clock."}
+          hint={`Business time · ${timeZone}`}
         >
           <Input type="datetime-local" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
         </Field>}
