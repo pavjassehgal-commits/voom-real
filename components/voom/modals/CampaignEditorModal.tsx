@@ -9,6 +9,7 @@ import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
 import { EmailPreview, type PreviewData } from "./EmailPreview";
+import { E1SendStatus } from "@/components/voom/campaigns/E1SendStatus";
 
 type RecipientMode = "single" | "audience";
 
@@ -49,6 +50,10 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   const [provenance, setProvenance] = useState<CampaignRecord["approval_provenance"]>(campaign?.approval_provenance ?? null);
   const [reviewPreview, setReviewPreview] = useState<PreviewData | null>(null);
   const [reviewToken, setReviewToken] = useState<ReviewedToken | null>(null);
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
+  // E1: the exact approval this editor displays. Send names it; a different
+  // current approval (e.g. re-approved in another tab) is refused.
+  const [approvalId, setApprovalId] = useState<string | null>(campaign?.approval_id ?? null);
   const [reviewError, setReviewError] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => campaign ? snapshotOf(campaign) : "");
@@ -188,9 +193,11 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       setId(data.campaign.id);
       setStatus(data.campaign.status);
       setProvenance(data.campaign.approval_provenance ?? null);
+      setApprovalId(data.campaign.approval_id ?? null);
       setSavedSnapshot(snapshotOf(data.campaign));
       setReviewToken(null);
       setReviewPreview(null);
+      setReviewSummary(null);
       setRecipientMode(data.campaign.audience_id ? "audience" : "single");
       setAudienceId(data.campaign.audience_id ?? null);
       if (data.campaign.status !== "approved") setDelivery(null);
@@ -219,16 +226,19 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
     setReviewError("");
     setReviewPreview(null);
     setReviewToken(null);
+    setReviewSummary(null);
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}/preview`, { cache: "no-store" });
-      const body = await response.json() as { preview?: PreviewData; approval?: ReviewedToken | null; approvalError?: string; error?: string };
-      if (!response.ok || !body.preview) {
-        setReviewError(body.error ?? "Voom couldn't build the review preview.");
+      const body = await response.json() as { preview?: PreviewData | null; approval?: ReviewedToken | null; review?: ReviewSummary; approvalError?: string; error?: string };
+      if (!body.preview || !body.approval || !body.review) {
+        setReviewError(body.approvalError ?? body.error ?? "This email can't be approved yet. Fix the items above and review again.");
         return;
       }
+      // Preview, audience and token come from ONE saved snapshot; they are
+      // only ever shown and used together.
       setReviewPreview(body.preview);
-      if (body.approval) setReviewToken(body.approval);
-      else setReviewError(body.approvalError ?? "This email can't be approved yet. Fix the items above and review again.");
+      setReviewSummary(body.review);
+      setReviewToken(body.approval);
     } catch {
       setReviewError("Voom couldn't build the review preview. Please retry.");
     } finally {
@@ -257,13 +267,15 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       const data = await response.json() as { campaign?: CampaignRecord; message?: string; error?: string; code?: string };
       if (!response.ok || !data.campaign) {
         setError(data.error ?? "Voom couldn't update that campaign. Please retry.");
-        if (data.code === "review_stale") { setReviewToken(null); setReviewPreview(null); }
+        if (data.code === "review_stale") { setReviewToken(null); setReviewPreview(null); setReviewSummary(null); }
         return;
       }
       setStatus(data.campaign.status);
       setProvenance(data.campaign.approval_provenance ?? null);
+      setApprovalId(data.campaign.approval_id ?? null);
       setReviewToken(null);
       setReviewPreview(null);
+      setReviewSummary(null);
       setMessage(data.message ?? (action === "approve" ? "Campaign approved. Nothing has been sent." : "Campaign marked not approved."));
       window.dispatchEvent(new Event("voom:data-changed"));
       await loadDelivery();
@@ -286,15 +298,18 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}/delivery`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact: recipientContact, contactName: recipientName }),
+        body: JSON.stringify({ contact: recipientContact, contactName: recipientName, expectedApprovalId: approvalId }),
       });
       const data = await response.json() as { delivery?: CampaignDeliveryView; message?: string; error?: string };
       if (data.delivery) setDelivery(data.delivery);
-      if (!response.ok) {
+      // Only a provider acceptance is success; an unknown outcome (202) is
+      // reported as unknown, never as accepted.
+      if (!response.ok || data.error) {
         setError(data.error ?? "Voom couldn't send that campaign safely.");
+        if (response.ok) window.dispatchEvent(new Event("voom:data-changed"));
         return;
       }
-      setMessage(data.message ?? "Email accepted by the provider.");
+      setMessage(data.message ?? "Accepted by the provider.");
       window.dispatchEvent(new Event("voom:data-changed"));
       await loadDelivery();
     } catch {
@@ -320,13 +335,14 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(id)}/delivery`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audienceSend: true }),
+        body: JSON.stringify({ audienceSend: true, expectedApprovalId: approvalId }),
       });
       const data = await response.json() as { delivery?: CampaignDeliveryView; results?: AudienceSendResults; message?: string; error?: string };
       if (data.delivery) setDelivery(data.delivery);
       setLastResults(data.results ?? null);
-      if (!response.ok) {
+      if (!response.ok || data.error) {
         setError(data.error ?? "Voom couldn't send that campaign safely.");
+        if (response.ok) window.dispatchEvent(new Event("voom:data-changed"));
         return;
       }
       setMessage(data.message ?? "The audience send finished.");
@@ -340,6 +356,13 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   }
 
   const deliveryState = delivery?.state ?? (status === "approved" ? "ready" : null);
+  // E1: controls follow CURRENT send eligibility, not the stored status alone.
+  const e1 = delivery?.e1 ?? null;
+  const approvalElsewhere = Boolean(e1 && e1.eligibility === "eligible" && e1.approvalId !== approvalId);
+  const sendable = status === "approved" && provenance === "owner_versioned" && Boolean(approvalId)
+    && e1?.eligibility === "eligible" && !approvalElsewhere;
+  const needsReview = status !== "approved" || provenance === "legacy_unversioned"
+    || (e1 !== null && e1.eligibility !== "eligible" && e1.eligibility !== "not_approved");
   const selectClass = "h-[46px] w-full rounded-xl border border-line bg-surface-2 px-3.5 text-[14.5px] text-text outline-none focus:border-brand focus:bg-surface focus:ring-4 focus:ring-[var(--brand-soft)]";
 
   return (
@@ -498,7 +521,18 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
           </Card>
         )}
 
-        {(status !== "approved" || provenance === "legacy_unversioned") && id && (reviewPreview || reviewError || reviewBusy) && (
+        {status === "approved" && id && (
+          <div className="mb-3.5">
+            <E1SendStatus campaignId={id} delivery={delivery} onDelivery={setDelivery} onReview={needsReview ? () => void startReview() : undefined} />
+            {approvalElsewhere && (
+              <p role="alert" className="mt-2 text-[12.5px] text-amber">
+                This email was approved again in another window. Close and reopen it to see the version that is approved now before sending.
+              </p>
+            )}
+          </div>
+        )}
+
+        {needsReview && id && (reviewPreview || reviewError || reviewBusy) && (
           <Card className="mb-3.5 border-brand p-3.5">
             <div className="text-[13px] font-semibold">Review this exact version</div>
             <p className="mt-1 text-[12px] text-text-3">
@@ -507,6 +541,13 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
             </p>
             {reviewBusy && <p className="mt-2 text-xs text-text-3">Building the review preview…</p>}
             {reviewError && <p role="alert" className="mt-2 text-xs text-red">{reviewError}</p>}
+            {reviewSummary && (
+              <p className="mt-2 text-[12.5px] text-text-2" data-e1-review-audience>
+                Approving saved version {reviewSummary.contentVersion} · sends to {reviewSummary.audience.mode === "audience"
+                  ? <>the audience <b>{reviewSummary.audience.name ?? "(unnamed)"}</b></>
+                  : <>a single recipient you enter</>}
+              </p>
+            )}
             {reviewPreview && <div className="mt-3"><EmailPreview data={reviewPreview} recipientNote="Saved version under review." /></div>}
           </Card>
         )}
@@ -554,13 +595,17 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
             )}
             {delivery && delivery.sendsSummary.total > 0 && (
               <p className="mt-2 text-[12.5px] text-text-2">
-                Recorded sends: {delivery.sendsSummary.accepted} accepted · {delivery.sendsSummary.delivered} delivered · {delivery.sendsSummary.failed} failed · {delivery.sendsSummary.sending} in progress. Successful recipients are never resent.
+                Recorded sends: {delivery.sendsSummary.accepted} accepted · {delivery.sendsSummary.delivered} delivered · {delivery.sendsSummary.failed} failed
+                {delivery.e1
+                  ? <> · {delivery.e1.counts.unknown} outcome unknown · {delivery.e1.counts.dispatching} in progress</>
+                  : <> · {delivery.sendsSummary.sending} in progress or unknown</>}
+                . Recipients with any recorded send are never resent automatically.
               </p>
             )}
             {lastResults && (
               <div className="mt-2.5 rounded-xl border border-line p-2.5">
                 <p className="text-[12.5px] font-semibold text-text-2">
-                  Last run: {lastResults.accepted} accepted · {lastResults.failed} failed · {lastResults.skipped} skipped{lastResults.overLimit > 0 ? ` · ${lastResults.overLimit} over the per-send limit of ${lastResults.cap}` : ""}
+                  Last run: {lastResults.accepted} accepted · {lastResults.unknown ?? 0} outcome unknown · {lastResults.failed} refused or not started · {lastResults.skipped} skipped{lastResults.overLimit > 0 ? ` · ${lastResults.overLimit} over the per-send limit of ${lastResults.cap}` : ""}
                 </p>
                 <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto font-mono text-[11.5px] text-text-3">
                   {lastResults.recipients.map((r, index) => (
@@ -591,7 +636,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
           Cancel
         </Btn>
         <div className="flex flex-wrap gap-2.5">
-          {status === "approved" && provenance !== "legacy_unversioned" ? (
+          {sendable ? (
             recipientMode === "audience" ? (
               <Btn
                 variant="outline"
@@ -614,10 +659,10 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
                 onClick={() => void sendApprovedCampaign()}
                 title={!delivery?.provider.configured ? "Resend is not configured on the server yet" : undefined}
               >
-                <Icon name="send" size={14} /> {sendBusy ? "Sending…" : delivery?.send?.internal_status === "failed" ? "Check send status" : "Send approved email"}
+                <Icon name="send" size={14} /> {sendBusy ? "Sending…" : "Send approved email"}
               </Btn>
             )
-          ) : (
+          ) : !needsReview ? null : (
             reviewToken ? (
               <Btn variant="outline" disabled={busy || dirty} onClick={() => void markStatus("approve")}>
                 Approve this exact version
@@ -648,7 +693,7 @@ function statusLabel(status: CampaignStatus) {
 }
 
 function deliveryTone(status: CampaignDeliveryState) {
-  return status === "delivered" ? "t-green" : status === "accepted" ? "t-blue" : status === "failed" ? "t-red" : status === "sending" ? "t-amber" : "t-grey";
+  return status === "delivered" ? "t-green" : status === "accepted" ? "t-blue" : status === "failed" ? "t-red" : status === "sending" || status === "unknown" ? "t-amber" : "t-grey";
 }
 
 function deliveryLabel(status: CampaignDeliveryState) {
@@ -656,6 +701,7 @@ function deliveryLabel(status: CampaignDeliveryState) {
   if (status === "accepted") return "Accepted by provider";
   if (status === "failed") return "Failed";
   if (status === "sending") return "Sending";
+  if (status === "unknown") return "Outcome unknown — not confirmed sent";
   return "Ready";
 }
 
@@ -684,6 +730,13 @@ interface ReviewedToken {
   contentVersion: number;
   renderEpoch: number;
   renderSha256: string;
+  materialSha256: string;
+}
+
+interface ReviewSummary {
+  contentVersion: number;
+  audience: { mode: "audience"; id: string; name: string | null } | { mode: "single" };
+  proposedSendAt: string | null;
 }
 
 /** Fields whose change requires a new approval (proposed time is informational). */

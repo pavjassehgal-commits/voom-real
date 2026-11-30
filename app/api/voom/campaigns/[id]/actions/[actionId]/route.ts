@@ -19,6 +19,7 @@ const reviewedToken = z.object({
   contentVersion: z.number().int().min(1),
   renderEpoch: z.number().int().min(1),
   renderSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  materialSha256: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
 const decisionSchema = z.object({
   action: z.enum(["approve", "reject"]),

@@ -19,6 +19,7 @@ import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
 import { EmailPreview, type PreviewData } from "./EmailPreview";
+import { E1SendStatus } from "@/components/voom/campaigns/E1SendStatus";
 
 /**
  * The campaign workspace: MARA's approach, then ONE timeline containing every
@@ -37,7 +38,7 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
   const [error, setError] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   // E1: an email action is approved only after reviewing its exact version.
-  const [emailReview, setEmailReview] = useState<{ action: CampaignActionView; preview: PreviewData; token: EmailReviewToken | null; note: string } | null>(null);
+  const [emailReview, setEmailReview] = useState<{ action: CampaignActionView; preview: PreviewData | null; token: EmailReviewToken | null; review: EmailReviewSummary | null; note: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -79,12 +80,20 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
     setError("");
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(childId)}/preview`, { cache: "no-store" });
-      const body = await response.json() as { preview?: PreviewData; approval?: EmailReviewToken | null; approvalError?: string; error?: string };
-      if (!response.ok || !body.preview) {
-        setError(body.error ?? "Voom couldn't build the review preview.");
+      const body = await response.json() as { preview?: PreviewData | null; approval?: EmailReviewToken | null; review?: EmailReviewSummary; approvalError?: string; error?: string };
+      if (body.error && !body.approvalError) {
+        setError(body.error);
         return;
       }
-      setEmailReview({ action, preview: body.preview, token: body.approval ?? null, note: body.approval ? "" : body.approvalError ?? "This email can't be approved yet." });
+      // One snapshot: the preview, its audience and its token always belong
+      // together; without a token nothing can be approved from this card.
+      setEmailReview({
+        action,
+        preview: body.preview ?? null,
+        token: body.approval && body.preview ? body.approval : null,
+        review: body.review ?? null,
+        note: body.approval && body.preview ? "" : body.approvalError ?? "This email can't be approved yet.",
+      });
     } catch {
       setError("Voom couldn't build the review preview.");
     } finally {
@@ -169,7 +178,14 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
               Recipients get exactly this version, with their own unsubscribe link. Editing it later, or changing your branding or sender, requires a new review. Approving never sends anything.
             </p>
             {emailReview.note && <p role="alert" className="mt-2 text-xs text-red">{emailReview.note}</p>}
-            <div className="mt-3"><EmailPreview data={emailReview.preview} recipientNote="Saved version under review." /></div>
+            {emailReview.review && (
+              <p className="mt-2 text-[12.5px] text-text-2" data-e1-review-audience>
+                Approving version {emailReview.review.contentVersion} · sends to {emailReview.review.audience.mode === "audience"
+                  ? <>the audience <b>{emailReview.review.audience.name ?? "(unnamed)"}</b></>
+                  : <>a single recipient you enter</>}
+              </p>
+            )}
+            {emailReview.preview && <div className="mt-3"><EmailPreview data={emailReview.preview} recipientNote="Saved version under review." /></div>}
             <div className="mt-3 flex flex-wrap gap-2">
               <Btn variant="outline" onClick={() => setEmailReview(null)}>Close review</Btn>
               <Btn
@@ -366,7 +382,7 @@ function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerat
         {panel === "details" && (
           <div className="mt-3">
             {action.email
-              ? <EmailDetails action={action} timeZone={timeZone} onChanged={onChanged} />
+              ? <EmailDetails action={action} timeZone={timeZone} onChanged={onChanged} onReview={() => onDecide(action, "approve")} />
               : action.social
                 ? <SocialDetails key={`${action.id}:${action.updated_at}`} action={action} timeZone={timeZone} />
                 : <InstagramDetails key={`${action.id}:${action.updated_at}:${action.instagram?.format ?? ""}`} campaignId={campaignId} action={action} timeZone={timeZone} onChanged={onChanged} />}
@@ -735,7 +751,7 @@ function SocialDetails({ action, timeZone }: { action: CampaignActionView; timeZ
   );
 }
 
-function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionView; timeZone: string; onChanged: () => void }) {
+function EmailDetails({ action, timeZone, onChanged, onReview }: { action: CampaignActionView; timeZone: string; onChanged: () => void; onReview: () => void }) {
   const email = action.email;
   const childId = email?.childCampaignId;
   const [delivery, setDelivery] = useState<CampaignDeliveryView | null>(null);
@@ -785,12 +801,15 @@ function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionV
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(childId)}/delivery`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact: contact.trim(), contactName: name.trim() }),
+        // E1: name the exact approval of the email displayed here.
+        body: JSON.stringify({ contact: contact.trim(), contactName: name.trim(), expectedApprovalId: email?.approvalId }),
       });
-      const data = await response.json() as { delivery?: CampaignDeliveryView; message?: string; error?: string };
+      const data = await response.json() as { delivery?: CampaignDeliveryView; message?: string; error?: string; code?: string };
       if (data.delivery) setDelivery(data.delivery);
-      if (!response.ok) setErr(data.error ?? "The email couldn't be sent.");
-      else { setNote(data.message ?? "Email accepted by the provider."); onChanged(); window.dispatchEvent(new Event("voom:data-changed")); }
+      // Only a provider acceptance is a success; unknown (202) is an error-tone report.
+      if (data.error || !response.ok) setErr(data.error ?? "The email couldn't be sent.");
+      else setNote(data.message ?? "Accepted by the provider.");
+      if (data.code === "approval_changed" || response.ok) { onChanged(); window.dispatchEvent(new Event("voom:data-changed")); }
       await refreshDelivery();
     } catch {
       setErr("The email couldn't be sent safely.");
@@ -805,12 +824,13 @@ function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionV
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(childId)}/delivery`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audienceSend: true }),
+        body: JSON.stringify({ audienceSend: true, expectedApprovalId: email?.approvalId }),
       });
-      const data = await response.json() as { delivery?: CampaignDeliveryView; message?: string; error?: string };
+      const data = await response.json() as { delivery?: CampaignDeliveryView; message?: string; error?: string; code?: string };
       if (data.delivery) setDelivery(data.delivery);
-      if (!response.ok) setErr(data.error ?? "The audience send couldn't run.");
-      else { setNote(data.message ?? "The audience send finished."); onChanged(); window.dispatchEvent(new Event("voom:data-changed")); }
+      if (data.error || !response.ok) setErr(data.error ?? "The audience send couldn't run.");
+      else setNote(data.message ?? "The audience send finished.");
+      if (data.code === "approval_changed" || response.ok) { onChanged(); window.dispatchEvent(new Event("voom:data-changed")); }
       await refreshDelivery();
     } catch {
       setErr("The audience send couldn't run safely.");
@@ -821,6 +841,11 @@ function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionV
 
   if (!email) return null;
   const sendState = delivery?.state;
+  // E1: Send is offered only for the displayed owner-versioned approval while
+  // it is CURRENTLY send-eligible (stale branding/sender/audience pauses it).
+  const e1 = delivery?.e1 ?? null;
+  const sendable = email.canSendExplicitly && Boolean(email.approvalId)
+    && e1?.eligibility === "eligible" && e1.approvalId === email.approvalId;
 
   return (
     <div className="space-y-2.5 rounded-xl border border-line bg-surface-2 p-3">
@@ -828,7 +853,7 @@ function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionV
         <Tag tone={email.childStatus === "approved" ? "t-green" : email.childStatus === "rejected" ? "t-red" : "t-amber"}>
           {email.childStatus === "approved" ? "Approved" : email.childStatus === "rejected" ? "Rejected" : "Draft"}
         </Tag>
-        {sendState && <Tag tone={sendState === "delivered" ? "t-green" : sendState === "failed" ? "t-red" : "t-blue"}>{deliveryStateLabel(sendState)}</Tag>}
+        {sendState && <Tag tone={sendState === "delivered" ? "t-green" : sendState === "failed" ? "t-red" : sendState === "unknown" ? "t-amber" : "t-blue"}>{deliveryStateLabel(sendState)}</Tag>}
       </div>
       <Field label="Subject"><Input value={email.subject ?? ""} readOnly /></Field>
       {email.previewText ? <Field label="Preview text"><Input value={email.previewText} readOnly /></Field> : null}
@@ -841,7 +866,22 @@ function EmailDetails({ action, timeZone, onChanged }: { action: CampaignActionV
         Proposed send time: {new Date(action.scheduled_for).toLocaleString("en-AE", { timeZone, dateStyle: "medium", timeStyle: "short" })}
       </p>
 
-      {email.canSendExplicitly && (
+      {childId && email.childStatus === "approved" && (
+        <E1SendStatus
+          campaignId={childId}
+          delivery={delivery}
+          onDelivery={setDelivery}
+          onReview={email.approvalProvenance === "legacy_unversioned" || (e1 && e1.eligibility !== "eligible") ? onReview : undefined}
+        />
+      )}
+      {email.childStatus === "approved" && email.approvalProvenance === "legacy_unversioned" && !e1 && (
+        <p className="text-[12px] text-amber">This email was approved before exact-version tracking. Review and approve it again before sending.</p>
+      )}
+      {e1 && e1.eligibility === "eligible" && email.approvalId && e1.approvalId !== email.approvalId && (
+        <p role="alert" className="text-[12px] text-amber">This email was approved again elsewhere. Reload the campaign to see the version that is approved now before sending.</p>
+      )}
+
+      {sendable && (
         <div className="rounded-xl border border-line bg-bg p-3">
           <p className="mb-2 text-[12.5px] font-semibold text-text-2">Send this approved email</p>
           {delivery?.audience ? (
@@ -901,6 +941,7 @@ function deliveryStateLabel(state: string) {
   if (state === "delivered") return "Delivered";
   if (state === "accepted") return "Accepted";
   if (state === "sending") return "Sending";
+  if (state === "unknown") return "Outcome unknown";
   if (state === "failed") return "Failed";
   return "Ready to send";
 }
@@ -915,4 +956,11 @@ interface EmailReviewToken {
   contentVersion: number;
   renderEpoch: number;
   renderSha256: string;
+  materialSha256: string;
+}
+
+interface EmailReviewSummary {
+  contentVersion: number;
+  audience: { mode: "audience"; id: string; name: string | null } | { mode: "single" };
+  proposedSendAt: string | null;
 }

@@ -1,17 +1,18 @@
 import { prepareEmailPreview } from "@/lib/email/branded";
 import { getCampaign } from "@/lib/mara/internal-data";
 import { prepareApprovalPreview } from "@/lib/voom/campaign-email-e1";
-import type { CampaignRecord } from "@/lib/voom/types";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
 import { z } from "zod";
 
 /**
- * GET /api/voom/campaigns/:id/preview — the EXACT email the next send would
- * produce: same deterministic renderer, same sender identity resolution,
- * same quality guard as production sending. What the owner sees in the
- * preview is what the recipient gets.
+ * GET /api/voom/campaigns/:id/preview — the SAVED email exactly as it would be
+ * approved and sent. E1: content, audience, version, render epoch and
+ * fingerprint come from ONE database snapshot; the preview shown is that one
+ * canonical render (no second, separately rendered preview whose metadata
+ * could describe a different moment), plus the token approval must echo back.
+ * Only each recipient's own unsubscribe link differs at send time.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -23,40 +24,33 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
+    // Ownership is confirmed through the owner's own session first.
     const db = await createClient();
     const campaign = await getCampaign(db, user.id, id);
     if (!campaign) return Response.json({ error: "That campaign was not found." }, { status: 404 });
+    if (campaign.kind !== "email") {
+      return Response.json({ error: "Only email campaigns have an email review preview." }, { status: 404 });
+    }
 
-    const admin = createAdminClient();
-    const preview = await prepareEmailPreview(admin, user.id, {
-      subject: campaign.subject?.trim() || campaign.name,
-      previewText: campaign.preview_text ?? null,
-      body: campaign.content,
-      cta: "Learn more",
-      ctaUrl: campaign.cta_url ?? null,
-      campaignObjective: campaign.objective ?? null,
-      campaignName: campaign.name,
-      firstName: "Ada",
-    });
-
-    // E1: the SAVED version, rendered canonically, plus the token approval
-    // must echo back. The displayed body is the approved template itself
-    // (no personalization); only the recipient's own unsubscribe link differs.
-    const approval = await prepareApprovalPreview(admin, user.id, campaign as unknown as CampaignRecord);
+    const approval = await prepareApprovalPreview(createAdminClient(), user.id, id);
     if (!approval.ok) {
       return Response.json({
-        preview,
+        preview: null,
         approval: null,
         approvalError: approval.error,
-        recipient: "A sample recipient — the real send addresses the selected contact or audience.",
-      }, { status: approval.status === 404 ? 404 : 200 });
+        qualityFailures: approval.qualityFailures ?? [],
+      }, { status: approval.status === 404 ? 404 : approval.status === 409 ? 409 : 200, headers: { "Cache-Control": "no-store" } });
     }
     return Response.json({
-      preview: { ...preview, subject: approval.template.subject, html: approval.displayHtml, text: approval.displayText },
+      preview: approval.preview,
       approval: approval.token,
+      review: approval.review,
       eligibility: approval.state.eligibility,
-      recipient: "Each recipient receives exactly this email with their own unsubscribe link.",
-    });
+      approvalId: approval.state.approval_id,
+      recipient: approval.review.audience.mode === "audience"
+        ? `Sends to the audience "${approval.review.audience.name ?? "(unnamed)"}" — each eligible contact receives exactly this email with their own unsubscribe link.`
+        : "Sends to the single recipient you enter — they receive exactly this email with their own unsubscribe link.",
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Voom couldn't build that preview. Please retry." }, { status: 503 });
   }

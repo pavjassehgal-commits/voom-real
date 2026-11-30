@@ -9,7 +9,7 @@ test("manual send route is approval-gated, provider-backed, and double-send safe
   assert.match(route, /export async function POST/);
   // E1: exact-version send eligibility, immutable per-recipient envelopes,
   // one idempotency key per envelope (double-send safe), no automatic retry.
-  assert.match(route, /assertSendEligible\(admin, user\.id, campaign\.id\)/);
+  assert.match(route, /assertSendEligible\(admin, user\.id, campaign\.id, parsed\.data\.expectedApprovalId\)/);
   assert.match(route, /createAdminClient\(/);
   assert.match(route, /sendCampaignEmailToRecipient\(admin, user\.id, campaign, eligible\.approvalId/);
   assert.doesNotMatch(route, /rpc\("claim_campaign_send"|createCampaignSendAttemptKey|sendEmailCampaign/);

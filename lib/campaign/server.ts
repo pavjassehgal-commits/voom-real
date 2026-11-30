@@ -1,6 +1,5 @@
 import "server-only";
 import { approveReviewedCampaignEmail, type ReviewedToken } from "@/lib/voom/campaign-email-e1";
-import type { CampaignRecord } from "@/lib/voom/types";
 
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -890,7 +889,7 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
 
   const [childrenResult, sendsResult, draftsResult, queueResult, assetsResult, productionResult, youtubeQueueResult, tiktokQueueResult] = await Promise.all([
     emailIds.length
-      ? db.from("voom_campaigns").select("id,status,subject,preview_text,content,audience_id").eq("owner_user_id", ownerId).in("id", emailIds)
+      ? db.from("voom_campaigns").select("id,status,subject,preview_text,content,audience_id,approval_id,approval_provenance").eq("owner_user_id", ownerId).in("id", emailIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
     emailIds.length
       ? db.from("campaign_sends").select("campaign_id,internal_status,updated_at").eq("owner_user_id", ownerId).in("campaign_id", emailIds)
@@ -1015,7 +1014,15 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
         sendTimeNote: content?.sendTimeNote ?? null,
         childCampaignId: action.email_campaign_id,
         childStatus,
-        canSendExplicitly: childStatus === "approved" && (sendStatus === null || sendStatus === "skipped"),
+        // E1: the exact approval this displayed email carries; a Send names it.
+        approvalId: child?.approval_id != null ? String(child.approval_id) : null,
+        approvalProvenance: child?.approval_provenance === "owner_versioned" || child?.approval_provenance === "legacy_unversioned"
+          ? child.approval_provenance
+          : null,
+        // A legacy (unversioned) approval is history only: re-review first.
+        // Render-dependency staleness is checked live by the delivery panel.
+        canSendExplicitly: childStatus === "approved" && child?.approval_provenance === "owner_versioned"
+          && (sendStatus === null || sendStatus === "skipped"),
       };
       return base;
     }
@@ -1371,7 +1378,12 @@ export async function decideCampaignAction(
   if (error) throw new Error("campaign_action_unavailable");
   const action = row as CampaignActionRecord | null;
   if (!action) return { ok: false, blockers: ["That campaign action was not found."] };
-  if (action.status === "skipped" || action.status === "executed") return { ok: false, blockers: ["This action was already handled. Review its current state."] };
+  // An email action rejected earlier (stored as skipped) can be explicitly
+  // re-approved after reviewing its exact version; the database then syncs it.
+  const emailReapproval = action.channel === "email" && decision === "approve" && action.status === "skipped";
+  if (action.status === "executed" || (action.status === "skipped" && !emailReapproval)) {
+    return { ok: false, blockers: ["This action was already handled. Review its current state."] };
+  }
 
   if (isSocialVideoChannel(action.channel)) {
     // ── Multi-Social Core: TikTok / YouTube action decisions ──────────────
@@ -1395,11 +1407,9 @@ export async function decideCampaignAction(
       // E1: approve ONLY the exact email version the owner reviewed.
       if (!reviewed) return { ok: false, blockers: ["Open the email preview and approve the exact version you reviewed."] };
       if (!action.email_campaign_id) return { ok: false, blockers: ["That campaign email was not found."] };
-      const { data: child, error: childError } = await admin.from("voom_campaigns")
-        .select("id,owner_user_id,kind,name,objective,subject,preview_text,content,cta_url,audience_id,status")
-        .eq("owner_user_id", ownerId).eq("id", action.email_campaign_id).maybeSingle();
-      if (childError || !child) return { ok: false, blockers: ["That campaign email was not found."] };
-      const approved = await approveReviewedCampaignEmail(admin, ownerId, child as unknown as CampaignRecord, reviewed, null);
+      // The database snapshot (not a separately read row) is what gets rendered
+      // and compared with the reviewed token.
+      const approved = await approveReviewedCampaignEmail(admin, ownerId, action.email_campaign_id, reviewed, null);
       if (!approved.ok) return { ok: false, blockers: [approved.error] };
     } else {
       const { error: rpcError } = await admin.rpc("set_campaign_action_email_approval", {
@@ -1611,9 +1621,11 @@ export async function editCampaignActionContent(
   patch.contentSource = "edited";
   patch.safetyBlockers = evaluateContentSafety(action, patch, scheduledFor ?? action.scheduled_for);
 
-  // E1: an email edit always requires a fresh owner review (the database also
-  // clears the approval on any material change); social edits are unchanged.
-  return writeActionContent(admin, ownerId, action, patch, null, isEmail);
+  // E1: review state is NOT reset here. For email the database decides: a
+  // material change bumps the version, clears the campaign approval and moves
+  // an approved action back to needs_approval; a planned-time-only edit keeps
+  // the approval; proposed and rejected (skipped) actions keep their state.
+  return writeActionContent(admin, ownerId, action, patch, null, false);
 }
 
 export interface RegenerateCampaignActionInput {

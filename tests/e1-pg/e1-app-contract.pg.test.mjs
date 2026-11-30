@@ -11,6 +11,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connect, createDatabase, dropDatabase } from "./harness.mjs";
+import { adapter } from "./pg-adapter.mjs";
 
 const enabled = Boolean(process.env.E1_PG_URL);
 const DB = `e1_app_${process.pid}`;
@@ -22,68 +23,6 @@ const ENV = {
   EMAIL_UNSUBSCRIBE_SECRET: "e1_pg_secret",
   NEXT_PUBLIC_SITE_URL: "https://app.voom.example",
 };
-
-/** Minimal supabase-js stand-in: rpc() with named args, from().select().eq(). */
-function adapter(client) {
-  const retCache = new Map();
-  async function isComposite(fn) {
-    if (!retCache.has(fn)) {
-      const { rows } = await client.query(
-        "select t.typtype = 'c' c from pg_proc p join pg_type t on t.oid = p.prorettype join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=$1 limit 1",
-        [fn],
-      );
-      if (!rows[0]) throw new Error(`unknown function ${fn}`);
-      retCache.set(fn, rows[0].c);
-    }
-    return retCache.get(fn);
-  }
-  const run = async (name, args) => {
-    const keys = Object.keys(args ?? {});
-    const named = keys.map((k, i) => `${k} => $${i + 1}`).join(", ");
-    const values = keys.map((k) => {
-      const v = args[k];
-      return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
-    });
-    try {
-      const sql = (await isComposite(name))
-        ? `select to_jsonb(t) r from public.${name}(${named}) t`
-        : `select to_jsonb(public.${name}(${named})) r`;
-      const { rows } = await client.query(sql, values);
-      return { data: rows[0]?.r ?? null, error: null };
-    } catch (error) {
-      return { data: null, error: { message: error.message, code: error.code } };
-    }
-  };
-  return {
-    rpc(name, args) {
-      const p = run(name, args);
-      return { then: (res, rej) => p.then(res, rej), single: () => p };
-    },
-    from(table) {
-      const filters = [];
-      let cols = "*";
-      const q = {
-        select(c) { cols = c ?? "*"; return q; },
-        eq(c, v) { filters.push([c, v]); return q; },
-        order() { return q; },
-        limit() { return q; },
-        async exec() {
-          const where = filters.map(([c], i) => `${c} = $${i + 1}`).join(" and ");
-          const list = cols === "*" ? "*" : cols.split(",").map((c) => c.trim()).join(", ");
-          try {
-            const { rows } = await client.query(`select ${list} from public.${table}${where ? ` where ${where}` : ""}`, filters.map(([, v]) => v));
-            return { data: rows, error: null };
-          } catch (error) {
-            return { data: null, error: { message: error.message } };
-          }
-        },
-        async maybeSingle() { const r = await q.exec(); return { data: r.data?.[0] ?? null, error: r.error }; },
-        then(res, rej) { return q.exec().then(res, rej); },
-      };
-      return q;
-    },
-  };
-}
 
 describe("E1 app ↔ database contract (real PostgreSQL)", { skip: !enabled && "E1_PG_URL not set" }, () => {
   let url;
@@ -123,26 +62,29 @@ describe("E1 app ↔ database contract (real PostgreSQL)", { skip: !enabled && "
     const campaign = (await su.query("select * from public.voom_campaigns where id=$1", [created.id])).rows[0];
 
     // Unapproved → not send eligible.
-    const notYet = await e1.assertSendEligible(admin, OWNER, campaign.id);
+    const notYet = await e1.assertSendEligible(admin, OWNER, campaign.id, null);
     assert.equal(notYet.ok, false);
 
-    const preview = await e1.prepareApprovalPreview(admin, OWNER, campaign, deps);
+    const preview = await e1.prepareApprovalPreview(admin, OWNER, campaign.id, deps);
     assert.equal(preview.ok, true, preview.error);
 
     // A material edit after review makes the reviewed token stale.
     await internal.updateCampaign(admin, OWNER, campaign.id, { content: "Hi there, our NEW menu is here." });
     const edited = (await su.query("select * from public.voom_campaigns where id=$1", [campaign.id])).rows[0];
-    const stale = await e1.approveReviewedCampaignEmail(admin, OWNER, edited, preview.token, null, deps);
+    const stale = await e1.approveReviewedCampaignEmail(admin, OWNER, campaign.id, preview.token, null, deps);
     assert.deepEqual([stale.ok, stale.code], [false, "review_stale"]);
 
-    const fresh = await e1.prepareApprovalPreview(admin, OWNER, edited, deps);
-    const approved = await e1.approveReviewedCampaignEmail(admin, OWNER, edited, fresh.token, "req-1", deps);
+    const fresh = await e1.prepareApprovalPreview(admin, OWNER, campaign.id, deps);
+    assert.equal(fresh.preview.subject, "New menu");
+    assert.ok(fresh.preview.html.includes("NEW menu"), "the preview renders the saved snapshot");
+    assert.deepEqual(fresh.review.audience, { mode: "single" });
+    const approved = await e1.approveReviewedCampaignEmail(admin, OWNER, campaign.id, fresh.token, "req-1", deps);
     assert.equal(approved.ok, true, approved.error);
     // Planned-time edit keeps approval.
     const timed = await internal.updateCampaign(admin, OWNER, campaign.id, { proposed_send_at: new Date(Date.now() + 2 * 86400000).toISOString() });
     assert.equal(timed.status, "approved");
 
-    const eligible = await e1.assertSendEligible(admin, OWNER, campaign.id);
+    const eligible = await e1.assertSendEligible(admin, OWNER, campaign.id, approved.approvalId);
     assert.equal(eligible.ok, true);
 
     // Recipient 1: provider accepts.
@@ -158,7 +100,7 @@ describe("E1 app ↔ database contract (real PostgreSQL)", { skip: !enabled && "
 
     // Same recipient again: never resent.
     const again = await e1.sendCampaignEmailToRecipient(admin, OWNER, edited, eligible.approvalId, { contact: "one@cust.test", contactName: null, audienceSend: false, consentSource: "t" }, { ...deps, transport: { fetch: acceptingFetch, apiKey: "k" } });
-    assert.equal(again.status, "existing");
+    assert.equal(again.status, "already_accepted");
     assert.equal(sent.length, 1);
 
     // Recipient 2: provider 500 → unknown, kept; no automatic retry.
@@ -169,7 +111,7 @@ describe("E1 app ↔ database contract (real PostgreSQL)", { skip: !enabled && "
     const bodyFirst = sent.at(-1).body;
 
     // Owner Resolve: same bytes, same key; provider now returns the id.
-    const resolved = await e1.resolveUnknownEnvelope(admin, OWNER, r2.envelopeId, { ...deps, transport: { fetch: acceptingFetch, apiKey: "k" } });
+    const resolved = await e1.resolveUnknownEnvelope(admin, OWNER, campaign.id, r2.envelopeId, { ...deps, transport: { fetch: acceptingFetch, apiKey: "k" } });
     assert.equal(resolved.status, "accepted", resolved.detail);
     assert.equal(sent.at(-1).key, keyFirst);
     assert.equal(sent.at(-1).body, bodyFirst);
@@ -185,7 +127,7 @@ describe("E1 app ↔ database contract (real PostgreSQL)", { skip: !enabled && "
 
     // A branding change after approval: eligibility drops; sending is refused.
     await su.query("update public.businesses set brand_name='Synra Bistro' where owner_user_id=$1", [OWNER]);
-    const afterBrand = await e1.assertSendEligible(admin, OWNER, campaign.id);
+    const afterBrand = await e1.assertSendEligible(admin, OWNER, campaign.id, approved.approvalId);
     assert.deepEqual([afterBrand.ok, afterBrand.eligibility], [false, "approval_stale_dependencies"]);
   });
 

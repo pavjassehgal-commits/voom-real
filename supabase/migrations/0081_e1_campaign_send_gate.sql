@@ -15,7 +15,8 @@
 --   * email_e1_cutover.gate_at       → recorded once; re-running keeps it.
 --
 -- Lifecycle email flows, transactional email and non-email campaign actions
--- are untouched. Idempotent: safe to re-run.
+-- are untouched. Idempotent: safe to re-run, including after 0082 (the A2
+-- wrappers are kept; only the gate row and grants are re-asserted).
 
 begin;
 
@@ -49,6 +50,16 @@ begin
 end;
 $$;
 
+-- Re-application safety: once 0082 (A2) has enforced, its ordered reject
+-- wrappers own these names. Re-running A1 must NOT restore the A1 bodies (which
+-- take the legacy lock order), so they are only installed before enforcement.
+do $e1_a1$
+begin
+  if exists (select 1 from public.email_e1_cutover where id and enforced_at is not null) then
+    raise notice 'e1 A1: enforcement already applied; keeping the A2 approval wrappers';
+    return;
+  end if;
+  execute $fn$
 create or replace function public.set_voom_campaign_approval(
   p_owner_user_id uuid,
   p_campaign_id uuid,
@@ -83,7 +94,8 @@ begin
   return v_campaign;
 end;
 $$;
-
+  $fn$;
+  execute $fn$
 create or replace function public.set_campaign_action_email_approval(
   p_owner_user_id uuid,
   p_action_id uuid,
@@ -125,6 +137,9 @@ begin
   return v_action;
 end;
 $$;
+  $fn$;
+end
+$e1_a1$;
 
 revoke all on function public.claim_campaign_send(uuid, uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.set_voom_campaign_approval(uuid, uuid, text) from public, anon, authenticated;

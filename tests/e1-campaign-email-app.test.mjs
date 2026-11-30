@@ -187,7 +187,10 @@ test("no legacy campaign dispatch or unversioned approval path remains in the ap
   assert.doesNotMatch(internal, /export async function approveCampaign/);
   assert.match(server, /action\.autopilotSafe && action\.channel !== "email"/);
   assert.match(server, /safe && input\.channel !== "email"/);
-  assert.match(server, /writeActionContent\(admin, ownerId, action, patch, null, isEmail\)/);
+  // P2-2: email edits do not force a review reset in the app; the database
+  // decides (material change → invalidate; planned time → keep). Behaviour is
+  // proven on real PostgreSQL in tests/e1-pg/e1-remediation.pg.test.mjs.
+  assert.doesNotMatch(server, /writeActionContent\(admin, ownerId, action, patch, null, isEmail\)/);
   assert.match(actionRoute, /reviewed: reviewedToken\.optional\(\)/);
 });
 
@@ -198,4 +201,41 @@ test("E1 orchestration never retries an ambiguous send or mints a second key", a
   assert.doesNotMatch(src, /randomUUID|idempotencyKey:\s*`/);
   assert.match(src, /p_kind: kind/);
   assert.doesNotMatch(src, /setTimeout|retry\(/i);
+});
+
+// ─── Remediation (independent audit) ────────────────────────────────────────
+
+test("P1-2: every send request must name the displayed approval; recipient lists are never accepted", async () => {
+  const { deliveryPayload } = await import("../lib/voom/campaign-delivery-payload.ts");
+  const approval = "22222222-2222-4222-8222-222222222222";
+  assert.equal(deliveryPayload.safeParse({ contact: "a@b.test" }).success, false, "single send without an approval id");
+  assert.equal(deliveryPayload.safeParse({ audienceSend: true }).success, false, "audience send without an approval id");
+  assert.equal(deliveryPayload.safeParse({ audienceSend: true, expectedApprovalId: null }).success, false);
+  assert.equal(deliveryPayload.safeParse({ audienceSend: true, expectedApprovalId: "not-a-uuid" }).success, false);
+  assert.equal(deliveryPayload.safeParse({ contact: "a@b.test", expectedApprovalId: approval }).success, true);
+  assert.equal(deliveryPayload.safeParse({ audienceSend: true, expectedApprovalId: approval }).success, true);
+  assert.equal(deliveryPayload.safeParse({ audienceSend: true, expectedApprovalId: approval, recipients: ["x@y.test"] }).success, false);
+  assert.equal(deliveryPayload.safeParse({ resolveEnvelopeId: approval }).success, true);
+});
+
+test("P1-1: the review preview metadata comes from the SAME render as the approved template", async () => {
+  const dispatch = await import("../lib/email/branded/dispatch.ts");
+  const admin = fakeAdmin(tables);
+  const input = { admin, ownerId: OWNER, subject: "Hello", previewText: "Pre", body: "Hi, new menu.", cta: "Learn more", ctaUrl: "https://synra.example/menu", campaignObjective: "announce", campaignName: "Menu" };
+  const r = await dispatch.renderCampaignApprovalTemplate(input, { providerDomains: new Map(), siteUrl: ENV.NEXT_PUBLIC_SITE_URL });
+  assert.equal(r.ok, true, r.message);
+  assert.ok(r.template.fromHeader.includes(r.meta.fromAddress));
+  assert.ok(r.template.fromHeader.startsWith(r.meta.fromName));
+  assert.ok(r.meta.layout && r.meta.layoutReason);
+  const previewRoute = await read("app/api/voom/campaigns/[id]/preview/route.ts");
+  const getHandler = previewRoute.slice(previewRoute.indexOf("export async function GET"), previewRoute.indexOf("export async function POST"));
+  assert.doesNotMatch(getHandler, /prepareEmailPreview\(/, "GET must not mix a second, separately rendered preview");
+  assert.match(getHandler, /prepareApprovalPreview\(createAdminClient\(\), user\.id, id\)/);
+});
+
+test("P2-4: audience results count unknown separately and never as accepted or failed", async () => {
+  const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
+  assert.match(route, /status: "unknown", detail: result\.detail/);
+  assert.match(route, /accepted, unknown, failed, skipped/);
+  assert.doesNotMatch(route, /failed: failed \+ unknown/);
 });

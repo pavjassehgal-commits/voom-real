@@ -116,12 +116,39 @@ for an application rollback.
 7. Pre-transport `not_sent` results (hash mismatch, closed window, missing key)
    after the dispatching mark are recorded as `unknown` (conservative).
 
+## Remediation of the independent audit (Codex review of 56785da)
+
+| Finding | Fix | Regression (real PG unless noted) |
+| --- | --- | --- |
+| P1 atomic reviewed snapshot | `campaign_email_review_state` returns content, audience, version, epoch and material hash from ONE statement; the preview renders only that snapshot, re-reads it and refuses (409) if anything moved; the token carries `materialSha256`; approval re-verifies it under the campaign lock; the GET preview no longer mixes a second render; the review card shows the audience being approved. | Audience A → B race; A-review never approves B; v1 render as v2 refused in app and DB |
+| P1 Send bound to the displayed approval | Every single/audience send must carry `expectedApprovalId` (schema in `lib/voom/campaign-delivery-payload.ts`); the route refuses a different current approval (`approval_changed`); the claim compares it atomically and refuses NULL. | Two tabs (X shown, Y re-approved → refused, nothing sent); claim waits for a concurrent re-approval then fails |
+| P2 NULL / invalid expectations | `approve_campaign_email_v2` validates version, epoch, manifest shape, hashes, sender mode, unsubscribe base, renderer version before locking (`approval_expected_values_invalid`). | 15 malformed cases, including the NULL/NULL case the candidate approved |
+| P2 planned-time / workflow states | Timeline email edits no longer force a review reset; the database invalidates only material changes. | Planned-time edit keeps approval; proposed and rejected stay as they were |
+| P2 timeline sync after re-approval | `e1_sync_email_actions_approved` (incl. previously skipped, never executed) also runs on idempotent re-approval; a rejected email action can be explicitly re-approved after review. | Reject → re-approve → action approved; executed untouched |
+| P2 unknown ≠ accepted | New statuses `already_accepted` / `in_progress`; unknown → HTTP 202 with error tone; audience results count `unknown` separately; delivery state `unknown`. | Repeat send of an unknown outcome reports unknown; offline result-count test |
+| P2 controls follow eligibility | `campaign_email_delivery_state` + `applyE1DeliveryTruth`: Send only while currently eligible for the displayed approval; stale dependencies / legacy → "Review for approval"; fails closed. | Branding change pauses Send; legacy never sendable |
+| P2 A1 idempotent after A2 | 0081 installs its approval bodies only while `enforced_at` is NULL. | A1 → A2 → A1 keeps A2 wrappers, gate time and audit path |
+| P2 CI workflow | Node 24.19.0, `npm ci` (locked), `pg` outside the repo, `E1_PG_REQUIRED=1` (no silent skip), all real-PG suites plus the focused campaign/approval/email regressions. | Not run on GitHub (no push authorized) |
+
+Each regression fails against 56785da; the defects were also reproduced on
+an export of 56785da with the candidate's own API (scratch probe, not
+committed).
+
+Resolve UI: implemented (`components/voom/campaigns/E1SendStatus.tsx`) in the
+editor and the timeline — lists unknown/refused recipients (masked) and offers
+"Resolve (same message, no duplicate)" only while the immutable replay window
+is open. Legacy timeline Send: no longer offered for a legacy (unversioned)
+approval or while send eligibility is not current; the panel offers
+"Review for approval" instead.
+
 ## Known limitations / follow-ups
 
 - The GitHub Actions workflow has not run (no push authorized); all real-PG
   results are from a local PostgreSQL 17.6 (`embedded-postgres`).
-- The Resolve action is implemented server-side (`resolveEnvelopeId`) but has
-  no UI control yet.
-- The timeline delivery panel still offers Send for a legacy-approved child
-  email; the server refuses with the re-review message.
+- The approval manifest's HTML/text is produced by the trusted service-role
+  application; the database binds it to the version, epoch and snapshot
+  fingerprint but cannot re-render it.
 - Stale `dispatching` sweeps run lazily on campaign delivery reads.
+- The timeline shows the email body from the timeline view; Send there is
+  bound to that view's approval id, and a newer approval elsewhere asks the
+  owner to reload instead of sending.

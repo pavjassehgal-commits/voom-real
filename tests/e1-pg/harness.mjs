@@ -17,6 +17,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
 export const migrationsDir = path.join(repoRoot, "supabase", "migrations");
 
+// CI sets E1_PG_REQUIRED so a missing database fails the run instead of
+// silently skipping every real-PostgreSQL test.
+if (process.env.E1_PG_REQUIRED === "1" && !process.env.E1_PG_URL) {
+  throw new Error("E1_PG_REQUIRED is set but E1_PG_URL is missing.");
+}
+
 function loadPg() {
   // `pg` is deliberately not a repository dependency. CI installs it with
   // `npm install --no-save`; locally E1_PG_DRIVER points at a scratch install.

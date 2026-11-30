@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { deliveryPayload } from "@/lib/voom/campaign-delivery-payload";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCampaign } from "@/lib/mara/internal-data";
 import {
@@ -8,7 +8,9 @@ import {
   readCampaignDelivery,
 } from "@/lib/voom/campaign-delivery";
 import {
+  applyE1DeliveryTruth,
   assertSendEligible,
+  readE1DeliveryState,
   resolveUnknownEnvelope,
   sendCampaignEmailToRecipient,
   sweepStaleDispatch,
@@ -16,30 +18,12 @@ import {
 import { planAudienceSend } from "@/lib/voom/audience-send-plan";
 import { resolveAudienceChannelEligibility } from "@/lib/contacts/server-data";
 import { getCurrentUser } from "@/lib/voom/server-data";
-import type { AudienceSendResultEntry, AudienceSendResults, CampaignRecord } from "@/lib/voom/types";
+import type { AudienceSendResultEntry, AudienceSendResults, CampaignDeliveryView, CampaignRecord } from "@/lib/voom/types";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const singleRecipientPayload = z.object({
-  contact: z.string().trim().min(1).max(320),
-  contactName: z.string().trim().max(200).optional().or(z.literal("")),
-}).strict();
-
-// Explicit confirmation to send to the campaign's linked audience. The
-// audience is re-resolved server-side at send time — a client-supplied
-// recipient list is never accepted (both branches stay strict).
-const audienceSendPayload = z.object({
-  audienceSend: z.literal(true),
-}).strict();
-
-// Owner-initiated Resolve of one unknown/refused envelope (same bytes, same key).
-const resolvePayload = z.object({
-  resolveEnvelopeId: z.string().regex(UUID_RE),
-}).strict();
-
-const deliveryPayload = z.union([singleRecipientPayload, audienceSendPayload, resolvePayload]);
 
 export const runtime = "nodejs";
 // AI calls / sequential provider sends can exceed the platform default timeout.
@@ -61,7 +45,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     } catch {
       // Read-only view still renders; the sweep runs again on the next read.
     }
-    return Response.json({ delivery: await readCampaignDelivery(db, user.id, campaign) }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ delivery: await deliveryView(db, user.id, campaign) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Campaign delivery status is temporarily unavailable." }, { status: 503 });
   }
@@ -98,16 +82,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // Owner-initiated Resolve of an unknown outcome: same bytes, same key,
     // only before the immutable replay deadline. Never a new envelope.
     if ("resolveEnvelopeId" in parsed.data) {
-      const result = await resolveUnknownEnvelope(admin, user.id, parsed.data.resolveEnvelopeId);
-      const latest = await readCampaignDelivery(db, user.id, campaign);
-      return Response.json(result.status === "accepted"
-        ? { message: result.detail, delivery: latest }
-        : { error: result.detail, delivery: latest }, { status: result.status === "accepted" ? 200 : 409 });
+      const result = await resolveUnknownEnvelope(admin, user.id, campaign.id, parsed.data.resolveEnvelopeId);
+      const latest = await deliveryView(db, user.id, campaign);
+      return Response.json(result.status === "accepted" || result.status === "already_accepted"
+        ? { message: result.detail, outcome: result.status, delivery: latest }
+        : { error: result.detail, outcome: result.status, delivery: latest },
+      { status: result.status === "accepted" || result.status === "already_accepted" ? 200 : result.status === "unknown" ? 202 : 409 });
     }
 
     // Explicit, version-bound approval is always required before any send.
-    const eligible = await assertSendEligible(admin, user.id, campaign.id);
-    if (!eligible.ok) return Response.json({ error: eligible.error, eligibility: eligible.eligibility }, { status: eligible.status });
+    const eligible = await assertSendEligible(admin, user.id, campaign.id, parsed.data.expectedApprovalId);
+    if (!eligible.ok) {
+      return Response.json({
+        error: eligible.error,
+        eligibility: eligible.eligibility,
+        code: eligible.eligibility === "approval_changed" ? "approval_changed" : undefined,
+        delivery: await deliveryView(db, user.id, campaign),
+      }, { status: eligible.status });
+    }
 
     const provider = getCampaignProviderAvailability(campaign.kind);
     if (!provider.configured) {
@@ -128,7 +120,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const contact = normalizeCampaignContact(parsed.data.contact);
     if (!isValidEmailContact(contact)) return Response.json({ error: "Enter a valid recipient email address." }, { status: 400 });
 
-    const delivery = await readCampaignDelivery(db, user.id, campaign);
+    const delivery = await deliveryView(db, user.id, campaign);
     if (!delivery.schemaReady) {
       return Response.json({ error: "Campaign delivery is not available until the delivery migration is applied.", delivery }, { status: 503 });
     }
@@ -142,14 +134,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       audienceSend: false,
       consentSource: "voom-campaign-manual-send",
     });
-    const latest = await readCampaignDelivery(db, user.id, campaign);
-    const status = result.status === "accepted" ? 200
-      : result.status === "existing" ? 200
-      : result.status === "unknown" ? 202
+    const latest = await deliveryView(db, user.id, campaign);
+    // Only a provider acceptance is a success message. `unknown` (202) and
+    // `in_progress` are reported as such — never as accepted or sent.
+    const status = result.status === "accepted" || result.status === "already_accepted" ? 200
+      : result.status === "unknown" || result.status === "in_progress" ? 202
       : result.status === "failed_safely" ? 503
       : 409;
     return Response.json(
-      result.status === "accepted" || result.status === "existing"
+      result.status === "accepted" || result.status === "already_accepted"
         ? { message: result.detail, outcome: result.status, delivery: latest }
         : { error: result.detail, outcome: result.status, delivery: latest },
       { status },
@@ -157,6 +150,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   } catch {
     return Response.json({ error: "Voom couldn't send that campaign safely. Nothing was simulated." }, { status: 503 });
   }
+}
+
+/** The delivery view plus E1 truth (see applyE1DeliveryTruth). */
+async function deliveryView(db: SupabaseClient, ownerId: string, campaign: CampaignRecord): Promise<CampaignDeliveryView> {
+  const base = await readCampaignDelivery(db, ownerId, campaign);
+  if (campaign.kind !== "email") return { ...base, e1: null };
+  let e1: CampaignDeliveryView["e1"] = null;
+  try {
+    e1 = await readE1DeliveryState(createAdminClient(), ownerId, campaign.id);
+  } catch {
+    e1 = null;
+  }
+  return applyE1DeliveryTruth(base, e1, campaign);
 }
 
 /**
@@ -180,7 +186,7 @@ async function sendToLinkedAudience(db: SupabaseClient, admin: SupabaseClient, o
     return Response.json({ error: "Only email campaigns can be delivered. SMS marketing is retired in Voom." }, { status: 410 });
   }
   const audienceId = campaign.audience_id as string;
-  const delivery = await readCampaignDelivery(db, ownerId, campaign);
+  const delivery = await deliveryView(db, ownerId, campaign);
   if (!delivery.schemaReady) {
     return Response.json({ error: "Campaign delivery is not available until the delivery migration is applied.", delivery }, { status: 503 });
   }
@@ -195,7 +201,7 @@ async function sendToLinkedAudience(db: SupabaseClient, admin: SupabaseClient, o
 
   const eligible = eligibility.data.eligible;
   if (eligible.length === 0) {
-    const latest = await readCampaignDelivery(db, ownerId, campaign);
+    const latest = await deliveryView(db, ownerId, campaign);
     return Response.json({
       error: `No contacts in "${eligibility.data.audience.name}" are eligible for this ${campaign.kind} right now — subscribed status plus a valid destination is required. Nothing was initiated.`,
       delivery: latest,
@@ -204,8 +210,8 @@ async function sendToLinkedAudience(db: SupabaseClient, admin: SupabaseClient, o
 
   const plan = planAudienceSend(eligible, BULK_SEND_CAP);
   if (!plan.ok) {
-    const latest = await readCampaignDelivery(db, ownerId, campaign);
-    const results: AudienceSendResults = { attempted: 0, accepted: 0, failed: 0, skipped: plan.total, overLimit: plan.overLimit, cap: plan.cap, recipients: [] };
+    const latest = await deliveryView(db, ownerId, campaign);
+    const results: AudienceSendResults = { attempted: 0, accepted: 0, unknown: 0, failed: 0, skipped: plan.total, overLimit: plan.overLimit, cap: plan.cap, recipients: [] };
     return Response.json({
       error: `"${eligibility.data.audience.name}" has ${plan.total} eligible destinations — over the limit of ${plan.cap} per send. The entire send was refused and no recipient was contacted. Narrow the audience to ${plan.cap} or fewer eligible destinations and try again.`,
       results,
@@ -228,9 +234,9 @@ async function sendToLinkedAudience(db: SupabaseClient, admin: SupabaseClient, o
     if (result.status === "accepted") {
       accepted += 1;
       recipients.push({ destination: target.masked, status: "accepted", detail: result.detail });
-    } else if (result.status === "unknown") {
+    } else if (result.status === "unknown" || result.status === "in_progress") {
       unknown += 1;
-      recipients.push({ destination: target.masked, status: "failed", detail: result.detail });
+      recipients.push({ destination: target.masked, status: "unknown", detail: result.detail });
     } else if (result.status === "provider_refused" || result.status === "failed_safely") {
       failed += 1;
       recipients.push({ destination: target.masked, status: "failed", detail: result.detail });
@@ -240,12 +246,15 @@ async function sendToLinkedAudience(db: SupabaseClient, admin: SupabaseClient, o
     }
   }
 
-  const results: AudienceSendResults = { attempted: plan.batch.length, accepted, failed: failed + unknown, skipped, overLimit: 0, cap: BULK_SEND_CAP, recipients };
-  const latest = await readCampaignDelivery(db, ownerId, campaign);
+  const results: AudienceSendResults = { attempted: plan.batch.length, accepted, unknown, failed, skipped, overLimit: 0, cap: BULK_SEND_CAP, recipients };
+  const latest = await deliveryView(db, ownerId, campaign);
   const summary = `Resend run finished for "${eligibility.data.audience.name}": ${accepted} accepted, ${failed} refused or not started, ${unknown} with an unknown outcome (kept for review, never retried automatically), ${skipped} skipped.`;
   const message = `${summary} Accepted means the provider took the message; Delivered is only ever set by a verified provider callback.`;
+  // Success wording only when every attempted recipient was accepted or
+  // skipped; any unknown or refused outcome is reported as needing review.
+  const clean = unknown === 0 && failed === 0;
   const allFailed = plan.batch.length > 0 && accepted === 0 && skipped === 0;
-  return Response.json(allFailed ? { error: message, results, delivery: latest } : { message, results, delivery: latest }, { status: allFailed ? 502 : 200 });
+  return Response.json(clean ? { message, results, delivery: latest } : { error: message, results, delivery: latest, needsReview: unknown > 0 }, { status: unknown > 0 ? 202 : allFailed ? 502 : 200 });
 }
 
 function isValidEmailContact(contact: string) {

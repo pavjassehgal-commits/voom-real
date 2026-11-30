@@ -73,7 +73,7 @@ test("campaign reads return the linked audience id", async () => {
   // One shared column list (which includes audience_id) is used by every
   // campaign select/insert/update, so no read can silently drop it. Campaigns v3
   // (migration 0045) adds channels + creation_method to that same shared list.
-  assert.match(data, /const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,content_version,approval_provenance,created_at,updated_at";/);
+  assert.match(data, /const CAMPAIGN_COLUMNS = "id,kind,is_automated,parent_campaign_id,name,objective,audience,audience_id,subject,preview_text,content,cta_url,proposed_send_at,status,goal,start_at,end_at,offer_details,campaign_notes,generated_summary,channels,creation_method,approved_at,content_version,approval_id,approval_provenance,created_at,updated_at";/);
   const selects = data.match(/select\(CAMPAIGN_COLUMNS\)/g) ?? [];
   assert.ok(selects.length >= 2, `expected all campaign reads to use CAMPAIGN_COLUMNS, got ${selects.length}`);
   // No voom_campaigns read may bypass the shared column list.
@@ -85,13 +85,18 @@ test("campaign reads return the linked audience id", async () => {
 
 test("the send route distinguishes single-recipient and audience sends strictly", async () => {
   const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
+  // The request shapes live in a shared module so they can be tested directly.
+  const payload = await read("lib/voom/campaign-delivery-payload.ts");
+  assert.match(route, /import \{ deliveryPayload \} from "@\/lib\/voom\/campaign-delivery-payload"/);
+  assert.match(route, /deliveryPayload\.safeParse\(body\)/);
   // Explicit confirmation payload: the client can only say "send to the
   // linked audience" — it can never supply the recipient list itself.
-  assert.match(route, /audienceSend: z\.literal\(true\)/);
+  assert.match(payload, /audienceSend: z\.literal\(true\),\n  expectedApprovalId,/);
   // E1 adds one more strict branch: owner Resolve of a single envelope id.
-  assert.match(route, /z\.union\(\[singleRecipientPayload, audienceSendPayload, resolvePayload\]\)/);
-  const strictSchemas = route.match(/\}\)\.strict\(\)/g) ?? [];
-  assert.ok(strictSchemas.length >= 2, "both send payload branches must be strict");
+  assert.match(payload, /z\.union\(\[singleRecipientPayload, audienceSendPayload, resolvePayload\]\)/);
+  const strictSchemas = payload.match(/\}\)\.strict\(\)/g) ?? [];
+  assert.ok(strictSchemas.length >= 3, "every payload branch must be strict");
+  assert.doesNotMatch(payload, /recipients: z\.|contacts: z\.|destinations: z\./);
   assert.doesNotMatch(route, /recipients: z\.|contacts: z\.|destinations: z\./);
   // Audience campaigns reject single-recipient bodies and vice versa.
   assert.match(route, /campaign\.audience_id[\s\S]{0,400}?"audienceSend" in parsed\.data/);
@@ -103,9 +108,10 @@ test("explicit approval is still required before any audience send", async () =>
   const route = await read("app/api/voom/campaigns/[id]/delivery/route.ts");
   // E1: the gate is the database's exact-version send eligibility, checked
   // before either send mode branches off (and again inside every claim).
-  assert.match(route, /const eligible = await assertSendEligible\(admin, user\.id, campaign\.id\)/);
-  assert.match(route, /if \(!eligible\.ok\) return Response\.json/);
-  const gateIndex = route.indexOf("assertSendEligible(admin, user.id, campaign.id)");
+  // E1 remediation: the gate is bound to the approval the owner was shown.
+  assert.match(route, /const eligible = await assertSendEligible\(admin, user\.id, campaign\.id, parsed\.data\.expectedApprovalId\)/);
+  assert.match(route, /if \(!eligible\.ok\) \{\n      return Response\.json/);
+  const gateIndex = route.indexOf("assertSendEligible(admin, user.id, campaign.id, parsed.data.expectedApprovalId)");
   const audienceIndex = route.indexOf("campaign.audience_id)");
   assert.ok(gateIndex > -1 && audienceIndex > -1 && gateIndex < audienceIndex, "approval gate must precede the audience branch");
 });
@@ -231,7 +237,8 @@ test("the editor offers single-recipient or audience mode with a live eligibilit
 
 test("the editor sends only an explicit confirmation — never a recipient list", async () => {
   const modal = await read("components/voom/modals/CampaignEditorModal.tsx");
-  assert.match(modal, /body: JSON\.stringify\(\{ audienceSend: true \}\)/);
+  // E1 remediation: the confirmation names the approval this editor displays.
+  assert.match(modal, /body: JSON\.stringify\(\{ audienceSend: true, expectedApprovalId: approvalId \}\)/);
   assert.match(modal, /audienceId: recipientMode === "audience" \? audienceId : null/);
   // No bulk/recipient-list wording or payload leaks into the editor.
   assert.doesNotMatch(modal, /bulk/i);

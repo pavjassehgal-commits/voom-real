@@ -523,6 +523,9 @@ export interface CampaignActionView extends CampaignActionRecord {
     sendTimeNote: string | null;
     childCampaignId: string;
     childStatus: "draft" | "approved" | "rejected";
+    /** E1: approval of the displayed version (Send must name it). */
+    approvalId: string | null;
+    approvalProvenance: "owner_versioned" | "legacy_unversioned" | null;
     canSendExplicitly: boolean;
   } | null;
   /** Instagram deliverable, present for Instagram actions. */

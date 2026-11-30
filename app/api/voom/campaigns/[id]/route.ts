@@ -1,6 +1,5 @@
 import { getCampaign, rejectCampaign, updateCampaign } from "@/lib/mara/internal-data";
 import { approveReviewedCampaignEmail } from "@/lib/voom/campaign-email-e1";
-import type { CampaignRecord } from "@/lib/voom/types";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { readAutomatedCampaign } from "@/lib/campaign/server";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -34,6 +33,7 @@ const reviewedToken = z.object({
   contentVersion: z.number().int().min(1),
   renderEpoch: z.number().int().min(1),
   renderSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  materialSha256: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
 const statusAction = z.union([
   z.object({ action: z.literal("approve"), reviewed: reviewedToken }).strict(),
@@ -148,7 +148,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const admin = createAdminClient();
     if (parsed.data.action === "approve") {
-      const result = await approveReviewedCampaignEmail(admin, user.id, existing as unknown as CampaignRecord, parsed.data.reviewed, null);
+      const result = await approveReviewedCampaignEmail(admin, user.id, id, parsed.data.reviewed, null);
       if (!result.ok) return Response.json({ error: result.error, code: result.code }, { status: result.status });
       const campaign = await getCampaign(db, user.id, id);
       return Response.json({ campaign, message: "This exact version is approved. It is ready for an explicit send. Nothing has been sent." });

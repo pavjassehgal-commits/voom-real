@@ -690,6 +690,20 @@ begin
 end;
 $$;
 
+-- Timeline sync after an explicit owner approval of this exact email: every
+-- linked email action that has not executed becomes approved, INCLUDING one
+-- that a previous rejection of this email skipped (an email action's stored
+-- 'skipped' only ever comes from rejecting its email). Called with L1/L2 held.
+create or replace function public.e1_sync_email_actions_approved(p_owner uuid, p_campaign uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.voom_campaign_actions
+  set status = 'approved'
+  where owner_user_id = p_owner and email_campaign_id = p_campaign
+    and channel = 'email' and status not in ('executed', 'approved');
+end;
+$$;
+
 create or replace function public.approve_campaign_email_v2(
   p_owner_user_id uuid,
   p_campaign_id uuid,
@@ -707,6 +721,21 @@ declare
   v_html text := p_manifest ->> 'html_template';
   v_text text := p_manifest ->> 'text_template';
 begin
+  -- Expected values are validated HERE, independently of any HTTP layer: a
+  -- NULL or malformed expectation must never compare as "unknown" and pass.
+  if p_owner_user_id is null or p_campaign_id is null
+     or p_expected_version is null or p_expected_version < 1
+     or p_expected_epoch is null or p_expected_epoch < 1
+     or p_manifest is null or pg_catalog.jsonb_typeof(p_manifest) <> 'object'
+     or coalesce(p_manifest ->> 'material_sha256', '') !~ '^[0-9a-f]{64}$'
+     or coalesce(p_manifest ->> 'render_sha256', '') !~ '^[0-9a-f]{64}$'
+     or nullif(pg_catalog.btrim(coalesce(p_manifest ->> 'subject', '')), '') is null
+     or nullif(pg_catalog.btrim(coalesce(p_manifest ->> 'from_header', '')), '') is null
+     or coalesce(p_manifest ->> 'sender_mode', '') not in ('business_verified', 'voom_fallback')
+     or coalesce(p_manifest ->> 'unsubscribe_base', '') !~ '^https?://[^[:space:]]+$'
+     or nullif(pg_catalog.btrim(coalesce(p_manifest ->> 'renderer_version', '')), '') is null then
+    raise exception 'approval_expected_values_invalid' using errcode = 'P0001';
+  end if;
   perform public.e1_lock_campaign(p_campaign_id, true);
   select * into v_campaign from public.voom_campaigns
   where id = p_campaign_id and owner_user_id = p_owner_user_id
@@ -739,6 +768,7 @@ begin
       and content_version = v_campaign.content_version and render_epoch = v_epoch
       and render_sha256 = p_manifest ->> 'render_sha256';
     if found then
+      perform public.e1_sync_email_actions_approved(p_owner_user_id, p_campaign_id);
       return v_approval;
     end if;
   end if;
@@ -762,10 +792,7 @@ begin
       approval_provenance = 'owner_versioned'
   where id = p_campaign_id and owner_user_id = p_owner_user_id;
 
-  update public.voom_campaign_actions
-  set status = 'approved'
-  where owner_user_id = p_owner_user_id and email_campaign_id = p_campaign_id
-    and channel = 'email' and status not in ('skipped', 'executed', 'approved');
+  perform public.e1_sync_email_actions_approved(p_owner_user_id, p_campaign_id);
 
   perform public.e1_audit(p_owner_user_id, p_campaign_id, null, null, 'approved', v_campaign.content_version, 'owner',
     jsonb_build_object('approval_id', v_approval.id, 'render_epoch', v_epoch, 'render_sha256', v_approval.render_sha256));
@@ -813,28 +840,93 @@ begin
 end;
 $$;
 
--- Read-only review state for the app: the database's own version, epoch and
--- material hash, so the application never re-implements them.
+-- Read-only review state for the app: the database's own version, epoch,
+-- material hash AND the saved campaign fields they describe, all read in ONE
+-- statement (one snapshot). The app renders the review preview from exactly
+-- this snapshot, so the version, fingerprint, content and audience an owner
+-- reviews can never come from different moments.
 create or replace function public.campaign_email_review_state(p_owner_user_id uuid, p_campaign_id uuid)
-returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare v_campaign public.voom_campaigns; v_epoch bigint;
-begin
-  select * into v_campaign from public.voom_campaigns where id = p_campaign_id and owner_user_id = p_owner_user_id;
-  if not found or v_campaign.kind <> 'email' then
-    return jsonb_build_object('found', false);
-  end if;
-  select epoch into v_epoch from public.voom_email_render_epochs where owner_user_id = p_owner_user_id;
-  return jsonb_build_object(
-    'found', true,
-    'content_version', v_campaign.content_version,
-    'render_epoch', coalesce(v_epoch, 1),
-    'material_sha256', public.e1_campaign_material_sha256(v_campaign),
-    'status', v_campaign.status,
-    'approval_id', v_campaign.approval_id,
-    'approval_provenance', v_campaign.approval_provenance,
-    'eligibility', public.campaign_email_send_eligibility(p_owner_user_id, p_campaign_id)
-  );
-end;
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select jsonb_build_object(
+      'found', true,
+      'content_version', c.content_version,
+      'render_epoch', coalesce(ep.epoch, 1),
+      'material_sha256', public.e1_campaign_material_sha256(c),
+      'status', c.status,
+      'approval_id', c.approval_id,
+      'approval_provenance', c.approval_provenance,
+      'approved_content_version', ap.content_version,
+      'approved_render_epoch', ap.render_epoch,
+      'eligibility', case
+        when c.status <> 'approved' then 'not_approved'
+        when c.approval_provenance = 'legacy_unversioned' then 'legacy_approval_needs_review'
+        when ap.id is null or ap.content_version <> c.content_version then 'approval_stale_version'
+        when coalesce(ep.epoch, 1) <> ap.render_epoch then 'approval_stale_dependencies'
+        else 'eligible'
+      end,
+      'snapshot', jsonb_build_object(
+        'name', c.name,
+        'objective', c.objective,
+        'subject', c.subject,
+        'preview_text', c.preview_text,
+        'content', c.content,
+        'cta_url', c.cta_url,
+        'audience_id', c.audience_id,
+        'audience_name', au.name,
+        'proposed_send_at', c.proposed_send_at
+      )
+    )
+    from public.voom_campaigns c
+    left join public.voom_email_render_epochs ep on ep.owner_user_id = c.owner_user_id
+    left join public.campaign_email_approvals ap on ap.id = c.approval_id and ap.owner_user_id = c.owner_user_id
+    left join public.audiences au on au.id = c.audience_id and au.owner_id = c.owner_user_id
+    where c.id = p_campaign_id and c.owner_user_id = p_owner_user_id and c.kind = 'email'
+  ), jsonb_build_object('found', false))
+$$;
+
+-- Read-only per-envelope delivery truth for the owner UI: counts by envelope
+-- state and the (bounded) list of envelopes whose outcome is not accepted, with
+-- whether the owner can still Resolve them (same bytes, same key) before the
+-- immutable replay deadline. Recipient addresses are returned to the server
+-- only; the application masks them before anything reaches a browser.
+create or replace function public.campaign_email_delivery_state(p_owner_user_id uuid, p_campaign_id uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  with cur as (
+    select e.id, e.to_address, e.approval_id, e.created_at, st.state, st.delivery_status,
+           st.replay_deadline, st.blocked_reason
+    from public.campaign_sends s
+    join public.campaign_send_envelopes e on e.id = s.current_envelope_id and e.owner_user_id = s.owner_user_id
+    join public.campaign_envelope_states st on st.envelope_id = e.id
+    where s.owner_user_id = p_owner_user_id and s.campaign_id = p_campaign_id
+  )
+  select jsonb_build_object(
+    'counts', jsonb_build_object(
+      'created', (select count(*) from cur where state = 'created'),
+      'dispatching', (select count(*) from cur where state = 'dispatching'),
+      'accepted', (select count(*) from cur where state = 'accepted'),
+      'delivered', (select count(*) from cur where state = 'accepted' and delivery_status = 'delivered'),
+      'unknown', (select count(*) from cur where state = 'unknown'),
+      'provider_refused', (select count(*) from cur where state = 'provider_refused'),
+      'blocked', (select count(*) from cur where state in ('blocked', 'blocked_dependency'))
+    ),
+    'unresolved', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'envelope_id', u.id,
+        'to_address', u.to_address,
+        'state', u.state,
+        'replay_deadline', u.replay_deadline,
+        'replay_open', u.state in ('unknown', 'provider_refused')
+          and u.replay_deadline is not null and u.replay_deadline > now() + interval '5 seconds'
+      ) order by u.created_at)
+      from (select * from cur where state in ('unknown', 'provider_refused', 'dispatching') order by created_at limit 50) u
+    ), '[]'::jsonb),
+    'legacy_unresolved', (
+      select count(*) from public.campaign_sends s
+      where s.owner_user_id = p_owner_user_id and s.campaign_id = p_campaign_id
+        and s.current_envelope_id is null and s.e1_legacy_state in ('legacy_unresolved', 'legacy_inflight')
+    )
+  )
 $$;
 
 -- ─── 9. Claim, transport and outcomes ──────────────────────────────────────
@@ -867,6 +959,10 @@ declare
   v_body_text text;
   v_placeholder constant text := '{{voom_unsubscribe_url}}';
 begin
+  if p_owner_user_id is null or p_campaign_id is null or p_expected_approval_id is null then
+    -- A send must name the exact approval the owner saw; never "whatever is current".
+    raise exception 'claim_expected_approval_required' using errcode = 'P0001';
+  end if;
   perform public.e1_lock_campaign(p_campaign_id, false);
   select * into v_campaign from public.voom_campaigns
   where id = p_campaign_id and owner_user_id = p_owner_user_id
@@ -1553,7 +1649,8 @@ begin
     'public.e1_campaign_before_insert()', 'public.e1_campaign_before_update()', 'public.e1_campaign_after_write()',
     'public.e1_email_action_status_guard()', 'public.e1_epoch_row_change()', 'public.e1_epoch_business_change()',
     'public.e1_epoch_audience_change()', 'public.e1_refuse_mutation()', 'public.e1_attempt_guard()',
-    'public.e1_envelope_state_guard()', 'public.e1_envelope_state_insert_guard()'
+    'public.e1_envelope_state_guard()', 'public.e1_envelope_state_insert_guard()',
+    'public.e1_sync_email_actions_approved(uuid, uuid)'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
@@ -1564,6 +1661,7 @@ begin
     'public.reject_campaign_email_v2(uuid, uuid)',
     'public.campaign_email_send_eligibility(uuid, uuid)',
     'public.campaign_email_review_state(uuid, uuid)',
+    'public.campaign_email_delivery_state(uuid, uuid)',
     'public.claim_campaign_send_v2(uuid, uuid, uuid, text, text, text, text, boolean)',
     'public.begin_campaign_send_transport(uuid, uuid, text, text, text, boolean)',
     'public.record_campaign_send_outcome_v2(uuid, uuid, integer, text, integer, text, text)',

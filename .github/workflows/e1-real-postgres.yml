@@ -10,6 +10,20 @@ on:
     paths:
       - "supabase/migrations/**"
       - "tests/e1-pg/**"
+      - "tests/e1-campaign-email-app.test.mjs"
+      - "lib/voom/campaign-email-e1.ts"
+      - "lib/voom/campaign-delivery.ts"
+      - "lib/voom/types.ts"
+      - "lib/email/**"
+      - "lib/campaign/**"
+      - "lib/mara/internal-data.ts"
+      - "app/api/voom/campaigns/**"
+      - "app/api/webhooks/resend/**"
+      - "components/voom/modals/CampaignEditorModal.tsx"
+      - "components/voom/modals/AutomatedCampaignModal.tsx"
+      - "components/voom/campaigns/**"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/e1-real-postgres.yml"
   workflow_dispatch:
 
@@ -40,15 +54,39 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "24.19.0"
+          cache: npm
+      # The app-contract tests import the real application modules, so the
+      # locked application dependencies are installed exactly (no resolution).
+      - name: Install locked application dependencies
+        run: npm ci --no-audit --no-fund
+      # `pg` is deliberately not an application dependency; it is installed
+      # outside the repository so the lockfile and bundle are unchanged.
       - name: Install the pg driver outside the repository
         run: |
           mkdir -p "$RUNNER_TEMP/e1pg"
           cd "$RUNNER_TEMP/e1pg"
           npm init -y >/dev/null
           npm install --no-audit --no-fund pg@8.13.1
-      - name: Real PostgreSQL E1 suite
+      - name: Real PostgreSQL E1 suites (database + app↔database contract)
         env:
           E1_PG_URL: postgres://postgres:e1-ci-only@127.0.0.1:5432/postgres
           E1_PG_DRIVER: ${{ runner.temp }}/e1pg/node_modules/pg
+          E1_PG_REQUIRED: "1"
         run: node --test --test-reporter=spec --test-concurrency=1 --test-timeout=300000 tests/e1-pg/*.pg.test.mjs
+      - name: Focused E1 application and campaign/approval regression suites
+        run: >-
+          node --test --test-reporter=spec --test-concurrency=1
+          tests/e1-campaign-email-app.test.mjs
+          tests/approval-state-lockdown.test.mjs
+          tests/audience-campaign-endpoints.test.mjs
+          tests/automated-campaigns.test.mjs
+          tests/automated-campaigns-pglite.test.mjs
+          tests/campaigns-v3-pglite.test.mjs
+          tests/campaigns-v3-unified-channels.test.mjs
+          tests/email-sms-delivery-endpoints.test.mjs
+          tests/email-sms-truthfulness.test.mjs
+          tests/email-sms-provider-security.test.mjs
+          tests/branded-email-engine.test.mjs
+          tests/email-automation-flows-pglite.test.mjs
+          tests/email-automation-production-hardening.test.mjs

@@ -227,6 +227,8 @@ export interface CampaignRecord {
   content_version?: number;
   /** E1: whether the approval names an exact reviewed version. */
   approval_provenance?: "owner_versioned" | "legacy_unversioned" | null;
+  /** E1: the exact approval a Send must name (refused if it is no longer current). */
+  approval_id?: string | null;
   // Automated Campaigns (migration 0033) — null/absent for legacy campaigns.
   is_automated?: boolean | null;
   goal?: import("@/lib/campaign/types").CampaignGoal | null;
@@ -282,7 +284,8 @@ export interface CampaignSendRecord {
   updated_at: string;
 }
 
-export type CampaignDeliveryState = "ready" | "sending" | "accepted" | "delivered" | "failed";
+/** `unknown` (E1): the provider outcome is not known — never shown as sent. */
+export type CampaignDeliveryState = "ready" | "sending" | "unknown" | "accepted" | "delivered" | "failed";
 
 export interface CampaignProviderAvailability {
   provider: "resend" | "retired";
@@ -306,7 +309,8 @@ export interface CampaignSendSummary {
 /** Truthful outcome for one audience send attempt. Destination is masked. */
 export interface AudienceSendResultEntry {
   destination: string;
-  status: "accepted" | "failed" | "skipped";
+  /** `unknown` is never counted or shown as accepted (E1). */
+  status: "accepted" | "unknown" | "failed" | "skipped";
   detail?: string;
 }
 
@@ -315,6 +319,8 @@ export interface AudienceSendResultEntry {
 export interface AudienceSendResults {
   attempted: number;
   accepted: number;
+  /** Provider outcome unknown: kept for review, never retried automatically. */
+  unknown: number;
   failed: number;
   /** Already sent/in flight (never resent), opted out, or not claimable. */
   skipped: number;
@@ -337,4 +343,17 @@ export interface CampaignDeliveryView {
   canSend: boolean;
   note: string;
   schemaReady: boolean;
+  /** E1 send truth (eligibility, bound approval, per-envelope states). */
+  e1?: CampaignE1DeliveryView | null;
+}
+
+export interface CampaignE1DeliveryView {
+  eligibility: string;
+  approvalId: string | null;
+  contentVersion: number;
+  provenance: "owner_versioned" | "legacy_unversioned" | null;
+  eligibilityMessage: string | null;
+  counts: { created: number; dispatching: number; accepted: number; delivered: number; unknown: number; provider_refused: number; blocked: number };
+  legacyUnresolved: number;
+  unresolved: Array<{ envelopeId: string; destination: string; state: "unknown" | "provider_refused" | "dispatching"; replayOpen: boolean; replayDeadline: string | null }>;
 }

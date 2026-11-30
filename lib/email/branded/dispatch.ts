@@ -449,8 +449,17 @@ export interface CampaignApprovalTemplate {
   rendererVersion: string;
 }
 
+/** Display-only facts of the SAME render (never a second render). */
+export interface CampaignApprovalRenderMeta {
+  fromName: string;
+  fromAddress: string;
+  layout: string;
+  layoutReason: string;
+  designSource: "compiled" | "proposed";
+}
+
 export type CampaignApprovalTemplateResult =
-  | { ok: true; template: CampaignApprovalTemplate }
+  | { ok: true; template: CampaignApprovalTemplate; meta: CampaignApprovalRenderMeta }
   | { ok: false; code: string; message: string; qualityFailures?: QualityFailure[] };
 
 /**
@@ -493,6 +502,13 @@ export async function renderCampaignApprovalTemplate(
       senderMode: payload.senderMode,
       unsubscribeBase,
       rendererVersion: CAMPAIGN_EMAIL_RENDERER_VERSION,
+    },
+    meta: {
+      fromName: payload.fromName,
+      fromAddress: payload.fromAddress,
+      layout: payload.design.layout,
+      layoutReason: payload.layoutReason,
+      designSource: payload.designSource,
     },
   };
 }
