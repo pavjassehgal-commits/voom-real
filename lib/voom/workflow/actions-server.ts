@@ -195,7 +195,7 @@ export async function reschedulePlanItem(draftId: string, date: string, time: st
   if (!draft) return { ok: false, error: "That plan item was not found." };
   const { data: business } = await ctx.admin.from("businesses").select("timezone").eq("owner_user_id", ctx.userId).maybeSingle();
   const timeZone = accountTimezone((business as { timezone?: string | null } | null)?.timezone);
-  const guard = checkSchedule({ date, time, now: new Date(), timeZone });
+  const guard = checkSchedule({ date, time, now: new Date(), timeZone, original: typeof draft.proposed_publish_at === "string" ? draft.proposed_publish_at : null });
   if (!guard.ok) return { ok: false, error: guard.error };
   if (typeof contentVersion !== "number" || Number(draft.content_version) !== contentVersion) return { ok: false, error: "This item changed. Review its latest version before changing the schedule." };
   if (draft.status === "approved") {

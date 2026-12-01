@@ -8,6 +8,7 @@ import { TIKTOK_PRIVACY_LABELS, isTikTokPrivacy } from "@/lib/tiktok/publishing"
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
 import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
+import { TikTokVideoUpload } from "./TikTokVideoUpload";
 import { YouTubeVideoUpload } from "./YouTubeVideoUpload";
 
 /**
@@ -216,6 +217,19 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
           <Tag tone={draft.status === "approved" ? "t-blue" : "t-amber"}>{draft.publishStateLabel}</Tag>
           {draft.asset ? <Tag tone="t-green">Video attached: {draft.asset.displayName}</Tag> : <Tag tone="t-grey">No video attached yet</Tag>}
         </div>
+
+        {draft.channel === "tiktok" && <Field label="Upload TikTok video" hint="Your private video is saved independently of unsaved text. Nothing is approved or published by uploading.">
+          <TikTokVideoUpload key={draftId} draftId={draftId} disabled={busy} onBusy={setUploading} onAttached={value => {
+            const updated = value as SocialDraft;
+            if (updated.id !== draftId) return;
+            setDraft(updated); setError(""); setNotice("Video saved privately. Review and confirm separately.");
+            onChanged?.(); window.dispatchEvent(new Event("voom:data-changed"));
+          }} />
+          {draft.asset?.previewUrl && <video key={draft.asset.previewUrl} src={draft.asset.previewUrl} controls playsInline preload="metadata"
+            aria-label="TikTok video preview" className="mt-3 max-h-72 w-full rounded-xl bg-black"
+            onError={() => setError("Preview could not play. Refresh the private link or export H.264 MP4. Your stored video is unchanged.")} />}
+          {draft.asset && <button type="button" disabled={busy || uploading} onClick={() => void refreshVideoPreview()} className="mt-2 text-sm underline">Refresh private preview</button>}
+        </Field>}
 
         {draft.channel === "youtube" && <Field label="Upload video"
           hint="Resumable private MP4 upload. Shorts must be square or vertical, up to three minutes. Validated replacement requires fresh approval; unsaved text edits stay here. Uploading alone does not stop existing approved work. No AI credits are used.">

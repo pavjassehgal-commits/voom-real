@@ -164,7 +164,7 @@ export async function getPostDraftForIngestion(
   ownerId: string,
   draftId: string,
   stage: IngestionStage = "draft_read",
-): Promise<PostView | { id: string; kind: "youtube_video" | "youtube_short"; contentVersion: number } | null> {
+): Promise<PostView | { id: string; kind: "youtube_video" | "youtube_short" | "tiktok_video"; contentVersion: number } | null> {
   const { data: draft, error: draftError } = await admin.from("mara_drafts").select(DRAFT_COLUMNS)
     .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
   if (draftError) throw new IngestionFailure("db_failure", stage);
@@ -173,7 +173,7 @@ export async function getPostDraftForIngestion(
   const { data: asset, error: assetError } = await admin.from(POST_ASSET_TABLE).select(ASSET_COLUMNS)
     .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
   if (assetError) throw new IngestionFailure("db_failure", stage);
-  if (draft.kind === "youtube_video" || draft.kind === "youtube_short") {
+  if (draft.kind === "youtube_video" || draft.kind === "youtube_short" || draft.kind === "tiktok_video") {
     return { id: String(draft.id), kind: draft.kind, contentVersion: Number(draft.content_version) };
   }
   return toPostView(admin, ownerId, draft as Record<string, unknown>, (asset as Record<string, unknown> | null) ?? null);
@@ -696,8 +696,8 @@ export async function putPostAsset(
         return typeof previous?.storage_path === "string" ? previous.storage_path : null;
       },
       upsert: async (assetRow) => {
-        if (draftRow.kind === "youtube_video" || draftRow.kind === "youtube_short") {
-          const { data, error } = await admin.rpc("attach_youtube_uploaded_video", {
+        if (draftRow.kind === "youtube_video" || draftRow.kind === "youtube_short" || draftRow.kind === "tiktok_video") {
+          const { data, error } = await admin.rpc(draftRow.kind === "tiktok_video" ? "attach_tiktok_uploaded_video" : "attach_youtube_uploaded_video", {
             p_owner: ownerId, p_draft: draftId, p_version: input.contentVersion,
             p_path: assetRow.storage_path, p_name: assetRow.display_name, p_bytes: assetRow.byte_size,
           });

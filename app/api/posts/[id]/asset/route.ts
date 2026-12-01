@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { allowedAssetKindsFor, isPostDraftKind, isPostOrigin, postAssetKindForMime, type PostAssetKind, type PostOrigin } from "@/lib/post/core";
-import { POST_ASSET_MAX_BYTES, YOUTUBE_UPLOAD_MAX_BYTES, describeAllowedKinds, detectPostAsset, safePostAssetName } from "@/lib/post/asset";
+import { POST_ASSET_MAX_BYTES, YOUTUBE_UPLOAD_MAX_BYTES, TIKTOK_MANUAL_UPLOAD_MAX_BYTES, describeAllowedKinds, detectPostAsset, safePostAssetName } from "@/lib/post/asset";
 import {
   deletePostAsset,
   getPostDraftForIngestion,
@@ -121,9 +121,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   logIngestionStage("draft_read", { requestId, fileSize: file.size, kind: detected.kind, mimeType: detected.mimeType, extension: detected.extension });
   const youtube = post.kind === "youtube_video" || post.kind === "youtube_short";
-  if (!isPostDraftKind(post.kind) && !youtube) return ingestionError("invalid_file", "That content type is not available.", 400, requestId);
-  if (youtube) {
-    if (file.size > YOUTUBE_UPLOAD_MAX_BYTES) return ingestionError("file_too_large", "Choose one YouTube MP4 up to 4 MB.", 413, requestId);
+  const tiktok = post.kind === "tiktok_video";
+  const nativeVideo = youtube || tiktok;
+  if (!isPostDraftKind(post.kind) && !nativeVideo) return ingestionError("invalid_file", "That content type is not available.", 400, requestId);
+  if (nativeVideo) {
+    const uploadLimit = tiktok ? TIKTOK_MANUAL_UPLOAD_MAX_BYTES : YOUTUBE_UPLOAD_MAX_BYTES;
+    if (file.size > uploadLimit) return ingestionError("file_too_large", "Choose one MP4 up to 4 MB.", 413, requestId);
     const video = detected.mimeType === "video/mp4" && /\.mp4$/i.test(file.name) ? inspectVideoBytes(bytes) : null;
     if (!video) return ingestionError("invalid_video", "Choose a valid MP4 video with a video track and duration.", 400, requestId);
     if (post.kind === "youtube_short" && (video.width > video.height || video.durationSeconds > 180)) {
@@ -131,8 +134,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     const draft = await getSocialDraft(admin, user.id, id).catch(() => null);
     if (!draft) return ingestionError("db_failure", "Voom couldn't confirm that draft.", 503, requestId);
-    if (["uploading", "provider_processing", "published"].includes(draft.queueStatus ?? "")) {
-      return ingestionError("action_required", "YouTube is already processing this post. Its video cannot be replaced.", 409, requestId);
+    if (["posting", "uploading", "provider_processing", "published"].includes(draft.queueStatus ?? "")) {
+      return ingestionError("action_required", "The provider is already processing this post. Its video cannot be replaced.", 409, requestId);
     }
   }
 
@@ -141,7 +144,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const origin: PostOrigin = rawOrigin === "existing_content" || post.kind === "reel" ? "existing_content" : "own_asset";
   if (!isPostOrigin(origin)) return ingestionError("invalid_file", "Choose a valid source for this file.", 400, requestId);
 
-  const allowed: PostAssetKind[] = youtube ? ["video"] : allowedAssetKindsFor(post.kind);
+  const allowed: PostAssetKind[] = nativeVideo ? ["video"] : allowedAssetKindsFor(post.kind);
   const assetKind = postAssetKindForMime(detected.mimeType);
   if (!assetKind || !allowed.includes(assetKind)) {
     const label = post.kind === "reel" ? "Reel" : post.kind === "story" ? "Instagram Story" : "Instagram Post";
@@ -161,7 +164,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       extension: detected.extension,
       displayName: safePostAssetName(file.name),
       origin,
-      ...(youtube ? { contentVersion: post.contentVersion } : {}),
+      ...(nativeVideo ? { contentVersion: post.contentVersion } : {}),
     }, diagnostic);
     await verifyPostAssetStored(admin, user.id, id, stored.storagePath, diagnostic);
   } catch (reason) {
@@ -169,7 +172,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // The helper logs its precise stage. This fallback log also covers an
     // unexpected SDK failure without serializing the caught error.
     logIngestionStage(failure.stage, { ...diagnostic, code: failure.code });
-    if (youtube && failure.stage !== "storage_upload") return youtubeAttachmentUnconfirmed(requestId);
+    if (nativeVideo && failure.stage !== "storage_upload") return youtubeAttachmentUnconfirmed(requestId);
     return ingestionFailureResponse(failure, requestId, statusForIngestionCode(failure.code));
   }
 
@@ -181,18 +184,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // A late-arriving visual can complete an already-approved, already-scheduled
   // post, so the auto-publish queue is re-synced here too.
-  if (!youtube) await syncPostToCalendar(admin, user.id, id).catch(() => null);
+  if (!nativeVideo) await syncPostToCalendar(admin, user.id, id).catch(() => null);
 
   try {
     const updated = await getPostDraftForIngestion(admin, user.id, id, "stored");
     if (!updated) {
       const failure = new IngestionFailure("ownership_failure", "stored");
       logIngestionStage("stored", { ...diagnostic, code: failure.code });
-      if (youtube) return youtubeAttachmentUnconfirmed(requestId);
+      if (nativeVideo) return youtubeAttachmentUnconfirmed(requestId);
       return ingestionFailureResponse(failure, requestId);
     }
     logIngestionStage("stored", diagnostic);
-    if (youtube) {
+    if (nativeVideo) {
       const draft = await getSocialDraft(admin, user.id, id);
       if (!draft) throw new IngestionFailure("db_failure", "stored");
       return Response.json({ draft, requestId, message: "Your MP4 is stored privately in Voom. Review and approve it separately; nothing was queued or published." },
@@ -208,7 +211,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   } catch (reason) {
     const failure = failureFor(reason, "stored");
     logIngestionStage(failure.stage, { ...diagnostic, code: failure.code });
-    if (youtube) return youtubeAttachmentUnconfirmed(requestId);
+    if (nativeVideo) return youtubeAttachmentUnconfirmed(requestId);
     return ingestionFailureResponse(failure, requestId);
   }
 }
@@ -222,6 +225,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const admin = createAdminClient();
   try {
     const draft = await getPostDraftForIngestion(admin, user.id, id);
+    if (draft?.kind === "tiktok_video") return ingestionError("action_required", "Replace the video through its TikTok editor. Nothing was removed.", 409, requestId);
     if (draft?.kind === "youtube_video" || draft?.kind === "youtube_short") {
       return ingestionError("action_required", "Use Upload video to replace this YouTube video's media safely.", 409, requestId);
     }

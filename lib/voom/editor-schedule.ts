@@ -1,4 +1,4 @@
-import { formatLocalTimeInput, isoToLocalDate, localToUtcIso } from "./timezone";
+import { formatLocalTimeInput, isoToLocalDate, offsetMs } from "./timezone.ts";
 
 export class EditorScheduleError extends Error {}
 
@@ -19,9 +19,18 @@ export function editorScheduleInstant(value: string, timeZone: string, original:
   if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== date) {
     throw new EditorScheduleError("Choose a valid calendar date.");
   }
-  const instant = localToUtcIso(date, Number(hour) * 60 + Number(minute), timeZone);
-  if (editorScheduleInput(instant, timeZone) !== value) {
+  // Try every offset surrounding the local date. This catches ordinary and
+  // half-hour transitions, and skipped days, without assuming a device zone.
+  const target = Date.parse(`${date}T${hour}:${minute}:00Z`);
+  const offsets = new Set<number>();
+  for (let hours = -36; hours <= 36; hours += 6) offsets.add(offsetMs(new Date(target + hours * 3_600_000), timeZone));
+  const candidates = [...new Set([...offsets].map(offset => new Date(target - offset).toISOString()))]
+    .filter(instant => editorScheduleInput(instant, timeZone) === value);
+  if (candidates.length === 0) {
     throw new EditorScheduleError("That time does not exist in your business timezone because the clocks change. Choose another time.");
   }
-  return instant;
+  if (candidates.length > 1) {
+    throw new EditorScheduleError("That time occurs twice in your business timezone because the clocks change. Choose a time outside the repeated hour. An unchanged saved time keeps its original occurrence.");
+  }
+  return candidates[0];
 }

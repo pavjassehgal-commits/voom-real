@@ -44,7 +44,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
   const [done, setDone] = useState<{ at: string } | null>(null);
 
   const failing = checks.filter((check) => !check.ok);
-  const scheduleCheck = when === "pick" && local ? checkSchedule({ date: local.slice(0, 10), time: local.slice(11, 16), timeZone: draft.timeZone ?? DEFAULT_TIMEZONE }) : null;
+  const scheduleCheck = when === "pick" && local ? checkSchedule({ date: local.slice(0, 10), time: local.slice(11, 16), timeZone: draft.timeZone ?? DEFAULT_TIMEZONE, original: draft.scheduledAt }) : null;
   const iso = scheduleCheck?.ok ? scheduleCheck.publishAt : null;
   const goesLive = iso ? formatWhen(iso, draft.timeZone ?? DEFAULT_TIMEZONE) : null;
   const isInstagram = draft.editor === "post";

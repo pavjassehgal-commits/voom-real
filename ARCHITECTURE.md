@@ -289,3 +289,14 @@ saved entries. `lib/voom/attention.ts` supplies one deduplicated summary;
 reads into it. These modules make no publishing or approval decisions. Release A
 preserves Production's refresh callbacks and navigation policy; the experimental
 refresh/Plan-loader architecture is excluded. See `docs/job-a-release-a.md`.
+
+
+## Wave 0 local candidate (30 November 2026)
+
+`lib/voom/plan-attention-read.ts` orders one Marketing Plan page's reads of the
+existing workflow GET and atomically supplies its snapshot/attention counts.
+It does not add a Plan workspace endpoint, shared router controller or cross-tab
+protocol. `TikTokVideoUpload` uses the existing private ingestion service and the
+new service-role-only 0083 attachment RPC; the existing publishing/consent path is
+unchanged. The migration is prepared locally, not applied to a hosted database.
+See `docs/wave-0-completion.md` for cutover, rollback and verification limits.

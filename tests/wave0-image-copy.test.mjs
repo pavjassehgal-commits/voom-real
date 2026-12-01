@@ -46,3 +46,9 @@ test('refused credits and provider failure cannot change the caption', async()=>
   assert.equal((await generate({preserveCopy:true})).status,503);
   assert.equal(doubles.state.assetPuts,0);assert.equal(doubles.draftCopyWrites().length,0);
 });
+
+test('regenerating an approved post retains its exact approved title and caption',async()=>{
+  doubles.reset({plan:'pro',postOverrides:{visual:{},status:'approved',internalState:'approved',title:'Owner approved title',content:'Owner approved caption ✓'}});
+  const response=await generate({preserveCopy:true});assert.equal(response.status,200);assert.equal(doubles.draftCopyWrites().length,0);
+  const body=await response.json();assert.equal(body.post.title,'Owner approved title');assert.equal(body.post.content,'Owner approved caption ✓');
+});

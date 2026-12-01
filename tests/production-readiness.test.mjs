@@ -133,7 +133,7 @@ test("the post editor guards on the client too — never just HTML min attribute
   const editor = await read("components/voom/modals/PostEditorModal.tsx");
   assert.match(editor, /minScheduleDate\(new Date\(\), businessTimeZone\)/);
   assert.match(editor, /minScheduleTime\(date, new Date\(\), businessTimeZone\)/);
-  assert.match(editor, /checkSchedule\(\{ date, time, timeZone: businessTimeZone \}\)/);
+  assert.match(editor, /checkSchedule\(\{ date, time, timeZone: businessTimeZone, original: post\?\.scheduledAt \}\)/);
   // The stored instant comes from the guard, not a browser-local Date.
   assert.doesNotMatch(editor, /new Date\`\$\{date\}T\$\{time|new Date\(\`\$\{date\}/);
   // Schedule fields are read in the business timezone.

@@ -515,3 +515,12 @@ publishing, database, billing or email E1 changes are part of this split.
 - Why: concrete customer-flow failures remain in Production; email E1 and Release B refresh architecture are separate paused work.
 - Trade-off: owner changes cause a full navigation, closing old-account editors and clearing their local state instead of exposing or writing that state under another account. Saved drafts remain owner-scoped. Image regeneration retains saved copy; initial Create with MARA remains unchanged.
 - Validation: focused handler/cache/provider-fake regressions plus existing safety suites, typecheck/lint and full comparison against untouched Production. Browser staging requires separate approval.
+
+
+## 2026-11-30 — Wave 0 acceptance corrections
+
+- Decision: preserve original instants through the existing schedule guard; reject new DST gaps and repeated-hour values with explicit instructions rather than guessing an occurrence. Saved unchanged folds retain their exact UTC instant. LinkedIn uses business time.
+- Decision: keep request ordering local to Marketing Plan, reading snapshot and shared attention together through the existing workflow GET. Treat stale server props and mutation/poll payloads as refresh signals, never authoritative replacement data. No Release B controller or endpoint is imported.
+- Decision: add the narrow 0083 service-role-only TikTok attachment RPC because application checks cannot safely exclude concurrent claims. Do not replace existing publishing/approval functions, raise upload limits or add AI video. Prepare rollback; apply nowhere hosted.
+- Trade-offs: new repeated-hour selections require a different unambiguous time; manual uploads remain capped at 4 MiB. Browser startup and independent PostgreSQL sessions were unavailable locally and remain explicit review/staging gates.
+- Validation: see docs/wave-0-completion.md. Existing safety assertions stay; migration allow-lists add 0083, and all prior migrations/queue/publishing/email/billing bytes are checked against Production.

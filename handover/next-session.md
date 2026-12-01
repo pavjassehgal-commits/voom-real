@@ -1,3 +1,12 @@
+## Wave 0 acceptance corrections — 30 November 2026 (local only)
+
+Continue only on `fix/wave-0-user-flow`. See `docs/wave-0-completion.md` for
+scheduling/DST policy, Plan read ordering, manual TikTok ingestion and validation.
+Migration 0083 is prepared locally with rollback; **not applied to hosted data**.
+0081/0082 remain reserved for paused E1 and are not part of Wave 0.
+Independent review, isolated two-session PostgreSQL races and protected browser
+QA remain release gates. No push, PR, deployment or hosted writes authorized.
+
 ## Wave 0 — 30 November 2026 (local only)
 
 User-flow stabilization is the active priority; content quality is next. Email E1 development/staging is paused.
@@ -412,3 +421,18 @@ repeat, Gurnoor running the git lines, the AI tool resolving conflicts and readi
    (one row per file or rule, with what the other side wanted and why). Preview a merge first
    with `git merge-tree --write-tree --name-only HEAD origin/main` (read-only; lists the
    conflicting files). The 2026-11-05 merge took about two hours this way.
+
+## Wave 0 interrupted-run recovery — 1 December 2026 (local only)
+
+Recovered the existing 53-file patch on `fix/wave-0-user-flow` at `b014c299`;
+no implementation was repeated. Final saved full-suite evidence: 2,794 passed,
+32 failed, 42 skipped; the baseline has the same 32 failure names and recorded
+error signatures. Focused evidence: 376/376 passed; typecheck has no errors;
+lint has 0 errors/16 existing warnings. Recovery boundary checks: 2/2 passed;
+whitespace passed. See `docs/wave-0-completion.md` for exact log paths.
+Baseline `f588ec15164b08ce866f9fc662842602da3909fe` and E1
+`b006f46eb816efc9931b60c65c05d5e96f9298c0` remain clean and unchanged.
+0083 and rollback are local; prior records say unapplied, without a new hosted
+ledger query. Independent review, browser QA and two-session PostgreSQL races
+remain open. Local commit only is authorized; no push, merge, deploy or hosted
+migration. Identify the recovery commit with `git log -1` on this branch.

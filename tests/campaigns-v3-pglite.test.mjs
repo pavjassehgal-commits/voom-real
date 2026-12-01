@@ -256,7 +256,8 @@ test("0045 backfills existing Campaigns v2 rows and leaves every one of them rea
   // ── Migrate ──
   const applied = await applyPending();
   assert.ok(applied.includes(MIGRATION_0045), "0045 is applied to the legacy database");
-  assert.equal(applied[applied.length - 1], "0080_approval_safety.sql", "0080 approval safety is the newest checked-in migration");
+  assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
+  assert.equal(applied[applied.length - 1], "0083_tiktok_manual_video_attachment.sql", "0083 manual attachment is the newest checked-in migration");
 
   const q = async (sql, params = []) => (await legacy.query(sql, params)).rows;
 

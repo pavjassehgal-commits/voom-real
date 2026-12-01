@@ -167,14 +167,14 @@ test('Wave 0 retains Release A navigation and refresh boundaries without Release
   const { execFileSync } = await import('node:child_process');
   const baseline = '29c367c9aebeca4821ddcdd116a095a4571e9a59';
   const unchanged = [
-    'app/api/plan/route.ts', 'app/app/(shell)/layout.tsx',
+    'app/app/(shell)/layout.tsx',
     'components/voom/shell/Sidebar.tsx', 'components/voom/shell/BottomBar.tsx', 'components/voom/shell/nav.ts',
-    'components/voom/operating/PlanItemCard.tsx', 'components/voom/operating/ApprovalsBoard.tsx',
     'components/voom/modals/CreateContentModal.tsx',
   ];
   const cwd = new URL('..', import.meta.url);
   for (const file of unchanged) assert.equal(source(file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd, encoding: 'utf8' }), file);
-  // Wave 0 intentionally changes editor handlers and the auth boundary; their
+  // Wave 0 intentionally changes editor/schedule handlers, Plan attention reads
+  // and the auth boundary. Behavioral tests cover these changes; their
   // behavior is covered by customer-editor-safety and wave0-attention-account.
   // Router refresh remains owned by the original shell layout.
   assert.match(source('components/voom/operating/ApprovalsWorkspace.tsx'), /onDecision=\{\(\) => router\.refresh\(\)\}/);

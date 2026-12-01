@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/voom/icons";
 import { replenishPlanDescription } from "@/lib/voom/automation";
@@ -18,6 +18,7 @@ import { CreateContentModal } from "@/components/voom/modals/CreateContentModal"
 import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/workflow/presentation";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
 
 /**
@@ -25,6 +26,9 @@ import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "
  * for the current controlled workflow testing, but normal production users
  * never see it unless NEXT_PUBLIC_ENABLE_PLANNING_PREVIEW=1 is set.
  */
+const EMPTY_DECISIONS: AttentionDecision[] = [];
+const EMPTY_PLAN_FACTS: AttentionPlanItem[] = [];
+
 const SHOW_PLANNING_PREVIEW = process.env.NEXT_PUBLIC_ENABLE_PLANNING_PREVIEW === "1";
 
 /** The truthful readiness of one channel's provider connection, read server-side. */
@@ -50,12 +54,14 @@ export interface ChannelReadiness {
  */
 export function PlanWorkspace({
   initial,
+  ownerId = "",
   uncoveredDates = [],
   channelReadiness = [],
-  attentionDecisions = [],
-  attentionOutsideHorizon = [],
+  attentionDecisions = EMPTY_DECISIONS,
+  attentionOutsideHorizon = EMPTY_PLAN_FACTS,
 }: {
   initial: WorkflowSnapshot;
+  ownerId?: string;
   /** Open/failed decision cards (no content), from the shared attention read. */
   attentionDecisions?: AttentionDecision[];
   /** Current workflow items outside this 7-day view, so counts match every other surface. */
@@ -65,7 +71,26 @@ export function PlanWorkspace({
   /** Existing connection truth per selected social channel (never assumed). */
   channelReadiness?: ChannelReadiness[];
 }) {
-  const [snapshot, setSnapshot] = useState(initial);
+  const [workspace, setWorkspace] = useState<{ ownerId: string; snapshot: WorkflowSnapshot; counts: PlanAttention["counts"] | null }>({ ownerId, snapshot: initial, counts: null });
+  const snapshot = workspace.ownerId === ownerId ? workspace.snapshot : initial;
+  const [attentionPending, setAttentionPending] = useState(false);
+  const [attentionError, setAttentionError] = useState("");
+  const reader = useMemo(() => createPlanAttentionReader(ownerId, data => setWorkspace({ ...data, ownerId }), (pending, message) => {
+    setAttentionPending(pending); setAttentionError(message);
+  }, fetch), [ownerId]);
+  const previousProps = useRef({ initial, attentionDecisions, attentionOutsideHorizon });
+  useEffect(() => { reader.activate(); return () => reader.dispose(); }, [reader]);
+  useEffect(() => {
+    const previous = previousProps.current;
+    previousProps.current = { initial, attentionDecisions, attentionOutsideHorizon };
+    // A late RSC render is a signal to READ again, never a payload to apply.
+    if (previous.initial !== initial || previous.attentionDecisions !== attentionDecisions || previous.attentionOutsideHorizon !== attentionOutsideHorizon) void reader.refresh();
+  }, [initial, attentionDecisions, attentionOutsideHorizon, reader]);
+  useEffect(() => {
+    const changed = () => { void reader.refresh(); };
+    window.addEventListener("voom:data-changed", changed);
+    return () => window.removeEventListener("voom:data-changed", changed);
+  }, [reader]);
   const [cadence, setCadence] = useState<Cadence>(initial.cadence);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -74,13 +99,14 @@ export function PlanWorkspace({
   const [spendNotice, setSpendNotice] = useState("");
   const [outcome, setOutcome] = useState<PlanReplenishOutcome | null>(null);
 
-  const refresh = useCallback((next: WorkflowSnapshot) => setSnapshot(next), []);
+  const refresh = useCallback((_next?: WorkflowSnapshot, passive = false) => { void reader.refresh(passive); }, [reader]);
 
   async function build(next: Cadence) {
+    reader.invalidate();
     setBusy(true); setError(""); setSpendNotice(""); setOutcome(null);
     try {
       const response = await fetch("/api/plan", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cadence: next }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next }),
       });
       const body = await response.json() as {
         snapshot?: WorkflowSnapshot;
@@ -88,26 +114,28 @@ export function PlanWorkspace({
         error?: string;
         mediaSpendNotice?: string | null;
       };
+      if (!reader.alive()) return;
       const authoritativeOutcome = body.outcome ?? {
         state: "failed", added: 0, horizonStart: null, horizonEnd: null, addedChannelFormats: [],
       } satisfies PlanReplenishOutcome;
       setOutcome(authoritativeOutcome);
       if (response.ok && body.snapshot && authoritativeOutcome.state !== "failed") {
-        setSnapshot(body.snapshot);
+        refresh();
         setCadence(body.snapshot.cadence);
         setSpendNotice(body.mediaSpendNotice ?? "");
         window.dispatchEvent(new Event("voom:data-changed"));
       } else if (authoritativeOutcome.state === "failed") {
         // A partially saved run returns the authoritative snapshot: show the
         // items that were kept alongside the truthful error.
-        if (body.snapshot) setSnapshot(body.snapshot);
+        if (body.snapshot) refresh();
         setError(body.error ?? "Your existing plan hasn't been changed. Try again.");
       }
     } catch {
+      if (!reader.alive()) return;
       setOutcome({ state: "failed", added: 0, horizonStart: null, horizonEnd: null, addedChannelFormats: [] });
       setError("Your existing plan hasn't been changed. Try again.");
     } finally {
-      setBusy(false);
+      if (reader.alive()) { setBusy(false); void reader.refresh(); }
     }
   }
 
@@ -125,9 +153,10 @@ export function PlanWorkspace({
       decisions: attentionDecisions,
     });
   }, [snapshot.items, attentionDecisions, attentionOutsideHorizon]);
-  const waitingOnYou = attentionModel.counts.approvals;
-  const needAttention = attentionModel.counts.problems;
-  const mediaWaits = attentionModel.counts.mediaWaits;
+  const counts = (workspace.ownerId === ownerId ? workspace.counts : null) ?? attentionModel.counts;
+  const waitingOnYou = counts.approvals;
+  const needAttention = counts.problems;
+  const mediaWaits = counts.mediaWaits;
   const horizonLabel = `${shortDate(snapshot.today)} – ${shortDate(addDays(snapshot.today, DEFAULT_HORIZON_DAYS - 1))}`;
   const uncoveredInHorizon = horizon.filter((day) => day.uncovered && day.date >= snapshot.today);
 
@@ -146,6 +175,8 @@ export function PlanWorkspace({
 
   return (
     <div className="min-w-0">
+      {attentionError && <p role="alert">{attentionError} <button type="button" onClick={() => void reader.refresh()} className="underline">Retry attention</button></p>}
+      {attentionPending && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
       <PageHeader
         title="Your next 7 days, planned."
         subtitle={snapshot.items.length
@@ -210,8 +241,8 @@ export function PlanWorkspace({
         <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatCard icon="cal" value={snapshot.items.length} label="Planned posts" tone="brand" />
           <StatCard icon="warn" value={uncoveredInHorizon.length} label="Days with no content" tone="coral" note={uncoveredInHorizon.length ? <span className="text-[var(--coral)]">Need your attention</span> : undefined} />
-          <StatCard icon="checkCircle" value={waitingOnYou} label="Waiting on you" tone="blue" note={mediaWaits ? <span className="font-normal text-text-2">{mediaWaits} waiting for media · no action needed</span> : undefined} />
-          <StatCard icon="bolt" value={needAttention} label="Need attention" tone={needAttention ? "coral" : "green"} />
+          <StatCard icon="checkCircle" value={attentionPending || attentionError ? "—" : waitingOnYou} label="Waiting on you" tone="blue" note={mediaWaits ? <span className="font-normal text-text-2">{mediaWaits} waiting for media · no action needed</span> : undefined} />
+          <StatCard icon="bolt" value={attentionPending || attentionError ? "—" : needAttention} label="Need attention" tone={needAttention ? "coral" : "green"} />
         </div>
       )}
 

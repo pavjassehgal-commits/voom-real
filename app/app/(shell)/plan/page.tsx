@@ -29,6 +29,8 @@ export default async function PlanPage() {
 
   return (
     <PlanWorkspace
+      key={data.user.id}
+      ownerId={data.user.id}
       initial={snapshot}
       uncoveredDates={(data.coordinator?.gaps ?? []).map((gap) => gap.date)}
       channelReadiness={readiness ?? []}

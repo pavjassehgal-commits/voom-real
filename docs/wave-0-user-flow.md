@@ -1,4 +1,6 @@
-# Wave 0 — customer user-flow stabilization
+# Wave 0 — initial checkpoint (b014c299)
+
+Acceptance gaps were subsequently found. See `wave-0-completion.md` for the follow-up implementation, migration requirement and current validation gates. The following records the initial checkpoint, not final acceptance.
 
 Base: Production `f588ec15164b08ce866f9fc662842602da3909fe`.
 Branch/worktree: `fix/wave-0-user-flow`, `.worktrees/wave-0-user-flow`.

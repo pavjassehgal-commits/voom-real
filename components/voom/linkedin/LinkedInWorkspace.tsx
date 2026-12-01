@@ -6,10 +6,14 @@ import type { LinkedInConnectionView } from "@/lib/linkedin/data";
 import { LINKEDIN_STATUS_LABELS } from "@/lib/linkedin/status";
 export { LINKEDIN_STATUS_LABELS } from "@/lib/linkedin/status";
 
+import { useVoomState } from "@/lib/voom/store";
+import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
+
 type Draft = {id:string;content:string;status:string;content_version:number;proposed_publish_at:string|null};
 type Queue = {draft_id:string;status:string;scheduled_at:string;provider_ref:string|null;failure_code:string|null;attempts:number};
 // No secrets, internal errors or user-provided HTML are rendered by this UI.
 export function LinkedInWorkspace() {
+  const { timeZone } = useVoomState();
   const [connection,setConnection] = useState<LinkedInConnectionView|null>(null);
   const [drafts,setDrafts] = useState<Draft[]>([]);
   const [queue,setQueue] = useState<Queue[]>([]);
@@ -54,7 +58,7 @@ export function LinkedInWorkspace() {
         // prefilled; expired suggestions become Post now with fresh consent.
         const time = draft.proposed_publish_at ? new Date(draft.proposed_publish_at) : null;
         if (time && time.getTime() > Date.now()) {
-          setSchedule(new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+          setSchedule(editorScheduleInput(draft.proposed_publish_at, timeZone));
         }
       } else if (draftId) setError("That draft is unavailable. Choose one of your own LinkedIn drafts below.");
       if (callback.has("linkedin_error")) setError(callback.get("linkedin_error")==="linkedin_already_linked"
@@ -63,7 +67,7 @@ export function LinkedInWorkspace() {
       else if(callback.get("linkedin")==="connected") setNotice("LinkedIn connected successfully. Nothing was published.");
     }).catch(()=>{if(active)setError("LinkedIn could not be loaded. Refresh to retry.");}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
-  },[load]);
+  },[load,timeZone]);
 
   async function act(action:()=>Promise<void>) {
     if(busy)return;
@@ -132,7 +136,7 @@ export function LinkedInWorkspace() {
             setNotice(result.message);setConfirmed(false);setSelected(null);setText("");await load();
           })}>Reject draft</button>}
         </div>
-        <label htmlFor="linkedin-schedule" className="block text-sm font-medium">Send time (leave empty for Post now)</label>
+        <label htmlFor="linkedin-schedule" className="block text-sm font-medium">Send time · {timeZone} (leave empty for Post now)</label>
         <input id="linkedin-schedule" type="datetime-local" className="my-2 w-full rounded-xl border border-line bg-surface p-3 text-text"
           value={schedule} disabled={busy||locked} onChange={event=>{setSchedule(event.target.value);setConfirmed(false);}} />
         <label className="my-3 flex items-start gap-3 text-sm">
@@ -144,7 +148,7 @@ export function LinkedInWorkspace() {
         <button className={BTN.primary} disabled={busy||Boolean(unavailable)||selected?.status==="rejected"} onClick={()=>act(async()=>{
           if(!selected||!connection?.id||!connection.memberSub)return;
           const result=await request(`drafts/${selected.id}`,"PATCH",{action:"approve",version:Number(selected.content_version),confirmed:true,
-            connectionId:connection.id,memberSub:connection.memberSub,scheduledAt:schedule?new Date(schedule).toISOString():null});
+            connectionId:connection.id,memberSub:connection.memberSub,scheduledAt:editorScheduleInstant(schedule, timeZone, selected.proposed_publish_at)});
           setNotice(result.message);setConfirmed(false);const updated=await load();setSelected(updated?.find(d=>d.id===selected.id)??null);
         })}>{busy?"Working…":schedule?"Approve and schedule":"Approve and post now"}</button>
         {unavailable&&<p className="mt-2 text-sm text-text-2" role="status">{unavailable}</p>}

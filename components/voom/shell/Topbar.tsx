@@ -170,6 +170,17 @@ function AppSearch() {
 
 export function Topbar() {
   const router = useRouter();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let queued = false;
+    const changed = () => {
+      if (timer) { queued = true; return; }
+      router.refresh();
+      timer = setTimeout(() => { timer = undefined; if (queued) { queued = false; router.refresh(); } }, 100);
+    };
+    window.addEventListener("voom:data-changed", changed);
+    return () => { clearTimeout(timer); window.removeEventListener("voom:data-changed", changed); };
+  }, [router]);
   const { theme, menuOpen, plan, displayName, email } = useVoomState();
   const { toggleSidebar, setTheme, toggleMenu, closeMenu } = useVoomActions();
   const { open } = useModal();

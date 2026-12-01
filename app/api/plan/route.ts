@@ -48,6 +48,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return Response.json({ error: "Please log in again." }, { status: 401 });
+  if (request.headers.has("X-VOOM-Owner") && request.headers.get("X-VOOM-Owner") !== user.id) return Response.json({ error: "Your account changed. Refresh before building a plan." }, { status: 409 });
   if (!(await consumeAiRateLimit(user.id, "plan_run"))) return rateLimitedResponse();
   const admin = createAdminClient();
 

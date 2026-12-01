@@ -8,6 +8,7 @@ const {createElement:h}=react;
 const {PlanWorkspace}=await importApp("components/voom/operating/PlanWorkspace.tsx");
 const {LinkedInWorkspace}=await importApp("components/voom/linkedin/LinkedInWorkspace.tsx");
 const {ModalProvider}=await importApp("lib/voom/modal.tsx");
+const {VoomProvider}=await importApp("lib/voom/store.tsx");
 const fixture=await importApp("tests/helpers/workspace-surfaces.tsx");
 const DRAFT="33333333-3333-4333-8333-333333333333";
 const item=fixture.planItem({draftId:DRAFT,channel:"linkedin",format:"text",channelLabel:"LinkedIn",contentType:"text",
@@ -25,7 +26,8 @@ const bundle=buildClientBundle(`
  import {PlanWorkspace} from './components/voom/operating/PlanWorkspace';
  import {LinkedInWorkspace} from './components/voom/linkedin/LinkedInWorkspace';
  import {ModalProvider} from './lib/voom/modal';
- hydrateRoot(document.getElementById('root'),window.__mode==='plan'?h(ModalProvider,null,h(PlanWorkspace,window.__props)):h(LinkedInWorkspace));
+ import {VoomProvider} from './lib/voom/store';
+ hydrateRoot(document.getElementById('root'),window.__mode==='plan'?h(ModalProvider,null,h(PlanWorkspace,window.__props)):h(VoomProvider,{initialBusiness:{timezone:"Asia/Dubai"}},h(LinkedInWorkspace)));
  window.__hydrated=true;
 `);
 function before(mode,connected=true){return `
@@ -40,7 +42,7 @@ function before(mode,connected=true){return `
  };
  `;}
 async function html(mode){return withClientBundle(await documentFrom(renderToString(h('main',{id:'root',className:'min-w-0 p-4'},
-  mode==='plan'?h(ModalProvider,null,h(PlanWorkspace,props)):h(LinkedInWorkspace)))),bundle);}
+  mode==='plan'?h(ModalProvider,null,h(PlanWorkspace,props)):h(VoomProvider,{initialBusiness:{timezone:"Asia/Dubai"}},h(LinkedInWorkspace))))),bundle);}
 
 test("Marketing Plan shows disconnected LinkedIn text and opens the same draft for explicit review",async()=>{
  const page=await html('plan');
@@ -80,7 +82,7 @@ test("LinkedIn draft deep link loads saved text and future time without implicit
  for(const [index,result] of results.entries()){
   assert.equal(result.evaluateError,null,JSON.stringify(result.consoleMessages));
   assert.equal(result.evaluate.initial.text,draft.content);assert.equal(result.evaluate.initial.consent,false);
-  assert.equal(result.evaluate.initial.disabled,true);assert.match(result.evaluate.initial.schedule,/2099-01-01/);
+  assert.equal(result.evaluate.initial.disabled,true);assert.equal(result.evaluate.initial.schedule,'2099-01-01T16:00');
   assert.equal(result.evaluate.enabledAfterConsent,index===0);assert.deepEqual(result.evaluate.writes,[]);
   if(index===1)assert.match(result.evaluate.body,/Connect or reconnect LinkedIn before approving/);
   assert.ok(result.documentScrollWidth<=result.innerWidth+1,JSON.stringify(result.overflowing));

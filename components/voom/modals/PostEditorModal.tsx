@@ -262,7 +262,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
 
   function validatedSchedule(): { body: string; ok: true } | { body: null; ok: false } {
     if (!date) return { ok: true, body: JSON.stringify(savePayload(null)) };
-    const check = checkSchedule({ date, time, timeZone: businessTimeZone });
+    const check = checkSchedule({ date, time, timeZone: businessTimeZone, original: post?.scheduledAt });
     if (!check.ok) {
       setError(check.error);
       return { ok: false, body: null };

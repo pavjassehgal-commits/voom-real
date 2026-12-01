@@ -16,7 +16,7 @@ test('badges use Release A needsYou and approvals, and a change during a read ge
   assert.equal(requests.length,1);
   requests[0].resolve(result('A',7,3)); await tick();
   assert.equal(requests.length,2);
-  assert.deepEqual(store.snapshot('A'),{attention:7,approvals:3});
+  assert.deepEqual(store.snapshot('A'),{attention:0,approvals:0},'pre-mutation response is not applied');
   requests[1].resolve(result('A',4,2)); await tick();
   assert.equal(requests.length,2);
   assert.deepEqual(store.snapshot('A'),{attention:4,approvals:2});

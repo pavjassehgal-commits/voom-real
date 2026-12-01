@@ -5,6 +5,7 @@ export const NO_WORKFLOW_COUNTS: WorkflowCounts = Object.freeze({ attention: 0, 
 export function createWorkflowCountStore(read: typeof fetch, timeoutMs = 15_000) {
   let owner: string | null = null;
   let generation = 0;
+  let mutationRevision = 0;
   let value = NO_WORKFLOW_COUNTS;
   let loaded = false;
   let pendingChange = false;
@@ -26,12 +27,14 @@ export function createWorkflowCountStore(read: typeof fetch, timeoutMs = 15_000)
 
   function refresh(afterChange = false): Promise<void> {
     if (!owner) return Promise.resolve();
+    if (afterChange) mutationRevision++;
     if (flight) {
       pendingChange ||= afterChange;
       return flight.promise;
     }
     const requestOwner = owner;
     const requestGeneration = generation;
+    const requestRevision = mutationRevision;
     const controller = new AbortController();
     const current = { controller, promise: Promise.resolve() };
     flight = current;
@@ -40,7 +43,7 @@ export function createWorkflowCountStore(read: typeof fetch, timeoutMs = 15_000)
       try {
         const response = await read("/api/voom/workflow?view=badges", { cache: "no-store", signal: controller.signal });
         const body = await response.json() as { ownerId?: string; attention?: { counts?: { needsYou: number; approvals: number } } };
-        if (generation !== requestGeneration || controller.signal.aborted) return;
+        if (generation !== requestGeneration || requestRevision !== mutationRevision || controller.signal.aborted) return;
         if (response.status === 401 || (response.ok && body.ownerId !== requestOwner)) {
           value = NO_WORKFLOW_COUNTS;
           emit();

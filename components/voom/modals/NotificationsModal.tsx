@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useVoomState } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
@@ -9,6 +10,7 @@ import { Btn, Tag } from "../ui/primitives";
 import type { AttentionEntry } from "@/lib/voom/attention";
 
 interface AttentionResponse {
+  ownerId?: string;
   attention?: { approvals: AttentionEntry[]; problems: AttentionEntry[]; mediaWaits: AttentionEntry[]; counts: { needsYou: number } };
   error?: string;
 }
@@ -21,28 +23,42 @@ interface AttentionResponse {
  */
 export function NotificationsModal() {
   const { close } = useModal();
+  const { ownerId } = useVoomState();
+  const generation = useRef(0);
+  const activeRead = useRef<AbortController | null>(null);
   const router = useRouter();
   const [model, setModel] = useState<{ needsYou: AttentionEntry[]; waiting: AttentionEntry[]; total: number } | null>(null);
   const [error, setError] = useState("");
 
+  const cancelRead = useCallback(() => { generation.current++; activeRead.current?.abort(); }, []);
+
   const load = useCallback(async () => {
+    const ticket = ++generation.current;
+    activeRead.current?.abort();
+    const controller = new AbortController(); activeRead.current = controller;
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    setModel(null); setError("");
     try {
-      const response = await fetch("/api/voom/workflow?view=badges", { cache: "no-store" });
+      const response = await fetch("/api/voom/workflow?view=badges", { cache: "no-store", signal: controller.signal });
       const body = await response.json() as AttentionResponse;
-      if (!response.ok || !body.attention) throw new Error(body.error ?? "Notifications couldn't load. Please retry.");
+      if (ticket !== generation.current || controller.signal.aborted) return;
+      if (!response.ok || !body.attention || !ownerId || body.ownerId !== ownerId) throw new Error(body.error ?? "Notifications couldn't load. Please retry.");
       // Problems first (something stopped), then decisions waiting on you.
       setModel({ needsYou: [...body.attention.problems, ...body.attention.approvals], waiting: body.attention.mediaWaits, total: body.attention.counts.needsYou });
       setError("");
     } catch (reason) {
+      if (ticket !== generation.current) return;
       setError(reason instanceof Error ? reason.message : "Notifications couldn't load. Please retry.");
       setModel(null);
-    }
-  }, []);
+    } finally { clearTimeout(timer); }
+  }, [ownerId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
+    const changed = () => { void load(); };
+    window.addEventListener("voom:data-changed", changed);
+    return () => { window.clearTimeout(timer); cancelRead(); window.removeEventListener("voom:data-changed", changed); };
+  }, [load, cancelRead]);
 
   function go(href: string) {
     close();

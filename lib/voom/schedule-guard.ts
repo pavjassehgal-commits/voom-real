@@ -15,7 +15,9 @@
  */
 
 import { SCHEDULE_LEAD_MS } from "./schedule-policy.ts";
-import { DEFAULT_TIMEZONE, localDate, localMinutes, localToUtcIso } from "./timezone.ts";
+import { DEFAULT_TIMEZONE, localDate, localMinutes, offsetMs } from "./timezone.ts";
+
+import { editorScheduleInstant, EditorScheduleError } from "./editor-schedule.ts";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -31,6 +33,8 @@ export interface ScheduleInput {
   timeZone?: string;
   /** Minimum minutes into the future for a same-day time. Default 1. */
   leadMinutes?: number;
+  /** Saved instant, used only when its displayed local input is unchanged. */
+  original?: string | null;
 }
 
 export type ScheduleResult =
@@ -54,6 +58,9 @@ export function minScheduleDate(now: Date = new Date(), timeZone: string = DEFAU
 export function minScheduleTime(date: string, now: Date = new Date(), timeZone: string = DEFAULT_TIMEZONE, leadMinutes = 1): string | undefined {
   if (!DATE_RE.test(date)) return undefined;
   if (date !== localDate(now, timeZone)) return undefined;
+  // A wall-clock minimum cannot order the two occurrences of a repeated
+  // hour. Let the absolute-instant guard enforce the floor on a fallback day.
+  if (offsetMs(new Date(now.getTime() + 86_400_000), timeZone) < offsetMs(now, timeZone)) return undefined;
   const minutes = localMinutes(now, timeZone) + leadMinutes;
   return `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
@@ -82,21 +89,26 @@ export function checkSchedule(input: ScheduleInput): ScheduleResult {
   if (!TIME_RE.test(time)) {
     return { ok: false, error: "Choose a time for this post.", field: "time" };
   }
-  if (date === today) {
-    const [hour, minute] = time.split(":").map(Number);
-    const chosen = hour * 60 + minute;
-    const floor = localMinutes(now, timeZone) + lead;
-    if (chosen < floor) {
-      return {
-        ok: false,
-        error: `That time has already passed today. Choose a later time — it is now ${formatClock(localMinutes(now, timeZone))} in your business timezone.`,
-        field: "time",
-      };
-    }
-  }
 
-  const [hour, minute] = time.split(":").map(Number);
-  return checkScheduleInstant(localToUtcIso(date, hour * 60 + minute, timeZone), now, timeZone, lead);
+  try {
+    const instant = editorScheduleInstant(`${date}T${time}`, timeZone, input.original ?? null);
+    if (date === today && !(input.original && instant === input.original)) {
+      const [hour, minute] = time.split(":").map(Number);
+      const chosen = hour * 60 + minute;
+      const floor = localMinutes(now, timeZone) + lead;
+      if (chosen < floor) {
+        return {
+          ok: false,
+          error: `That time has already passed today. Choose a later time — it is now ${formatClock(localMinutes(now, timeZone))} in your business timezone.`,
+          field: "time",
+        };
+      }
+    }
+    return checkScheduleInstant(instant!, now, timeZone, lead);
+  } catch (reason) {
+    if (!(reason instanceof EditorScheduleError)) throw reason;
+    return { ok: false, error: reason.message, field: "time" };
+  }
 }
 
 /** True when an absolute UTC instant is already before "now" (with tolerance). */

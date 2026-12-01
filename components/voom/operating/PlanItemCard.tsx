@@ -44,7 +44,7 @@ export function PlanItemCard(props: {
   item: WorkflowView;
   mode: WorkflowMode;
   timeZone: string;
-  onChanged: (snapshot: WorkflowSnapshot) => void;
+  onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
 }) {
   return props.item.channel === "instagram"
     ? <InstagramPlanItemCard {...props} />
@@ -83,7 +83,7 @@ function InstagramPlanItemCard({
   item: WorkflowView;
   mode: WorkflowMode;
   timeZone: string;
-  onChanged: (snapshot: WorkflowSnapshot) => void;
+  onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -124,7 +124,7 @@ function InstagramPlanItemCard({
       try {
         const response = await fetch("/api/plan", { cache: "no-store" });
         const body = await response.json() as { snapshot?: WorkflowSnapshot };
-        if (!cancelled && body.snapshot) onChanged(body.snapshot);
+        if (!cancelled && body.snapshot) onChanged(body.snapshot, true);
       } catch { /* transient — keep polling */ }
     }, 8000);
     return () => { cancelled = true; window.clearInterval(timer); };
@@ -269,7 +269,7 @@ function InstagramPlanItemCard({
 
         {rescheduling && <RescheduleForm
           timeZone={timeZone}
-          defaults={{ date: item.localDate || currentScheduleDate(), time: (item.publishAt ? formatLocalTimeInput(item.publishAt, timeZone) : "") || "18:30" }}
+          defaults={{ date: item.localDate || currentScheduleDate(new Date(), timeZone), time: (item.publishAt ? formatLocalTimeInput(item.publishAt, timeZone) : "") || "18:30" }}
           busy={busy !== null}
           onSubmit={(date, time) => { setRescheduling(false); return run("reschedule", () => reschedulePlanItem(item.draftId, date, time, item.contentVersion)); }}
           onCancel={() => setRescheduling(false)}
@@ -306,7 +306,7 @@ function ExplainLine({ icon, label, text }: { icon: string; label: string; text:
 
 function NativeSocialPlanItemCard({ item, onChanged }: {
   item: WorkflowView;
-  onChanged: (snapshot: WorkflowSnapshot) => void;
+  onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
 }) {
   const { open } = useModal();
   const identity = channelIdentity(item.channel);
@@ -327,7 +327,7 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
         await fetch(`/api/social-drafts/${item.draftId}/generation`, { cache: "no-store" });
         const response = await fetch("/api/plan", { cache: "no-store" });
         const body = await response.json() as { snapshot?: WorkflowSnapshot };
-        if (!cancelled && body.snapshot) onChanged(body.snapshot);
+        if (!cancelled && body.snapshot) onChanged(body.snapshot, true);
       } catch { /* durable media worker continues independently */ }
     }, 8000);
     return () => { cancelled = true; window.clearInterval(timer); };
@@ -443,7 +443,7 @@ function RescheduleForm({ timeZone, defaults, busy, onSubmit, onCancel }: {
   const minTime = minScheduleTime(date, new Date(), timeZone);
   return <div className="rounded-xl border border-line bg-surface-2 p-3.5">
     <div className="flex flex-wrap items-end gap-2">
-      <label className="text-[11.5px] font-semibold text-text-3">Date<Input type="date" className="mt-1 w-[148px]" value={date} min={currentScheduleDate()} onChange={(event) => setDate(event.currentTarget.value)} /></label>
+      <label className="text-[11.5px] font-semibold text-text-3">Date<Input type="date" className="mt-1 w-[148px]" value={date} min={currentScheduleDate(new Date(), timeZone)} onChange={(event) => setDate(event.currentTarget.value)} /></label>
       <label className="text-[11.5px] font-semibold text-text-3">Time<Input type="time" className="mt-1 w-[116px]" value={time} min={minTime} onChange={(event) => setTime(event.currentTarget.value)} /></label>
       <Btn variant="primary" size="sm" disabled={busy} onClick={() => {
         if (!date || !time) return setError("Choose a date and a time.");

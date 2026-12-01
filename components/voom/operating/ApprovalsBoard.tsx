@@ -418,7 +418,7 @@ function ApprovalCard({ item, busy, onDecision, confirmBlockedReason, timeZone }
   async function save() {
     setValidation("");
     if (contentApproval) {
-      const content = text.trim(); const checked = checkSchedule({ date: publishAt.slice(0, 10), time: publishAt.slice(11, 16), timeZone }); const scheduled = checked.ok ? checked.publishAt : null;
+      const content = text.trim(); const checked = checkSchedule({ date: publishAt.slice(0, 10), time: publishAt.slice(11, 16), timeZone, original: typeof item.new_value?.publishAt === "string" ? item.new_value.publishAt : null }); const scheduled = checked.ok ? checked.publishAt : null;
       if (!content) return setValidation("Caption cannot be empty.");
       if (!scheduled) return setValidation(checked.ok ? "Choose a future time." : checked.error);
       if (new Date(scheduled).getTime() <= Date.now() + 60_000) return setValidation("Choose a time that has not already passed.");

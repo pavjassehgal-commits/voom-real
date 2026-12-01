@@ -1,108 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import ts from 'typescript';
-import * as jsx from 'react/jsx-runtime';
 import { importApp, react, renderToStaticMarkup } from './helpers/rendered-surface.mjs';
 
 const schedule = await importApp('lib/voom/editor-schedule.ts');
-const timezone = await importApp('lib/voom/timezone.ts');
-const postCore = await importApp('lib/post/core.ts');
-const creditCosts = await importApp('lib/billing/credits.ts');
 const tiktokSettings = await importApp('lib/tiktok/post-settings.ts');
-const tiktokPublishing = await importApp('lib/tiktok/publishing.ts');
 const scheduleGuard = await importApp('lib/voom/schedule-guard.ts');
 const { checkScheduleInstant } = scheduleGuard;
 
 // Run the real component and event handlers with controlled hooks and I/O.
 // This deliberately does not claim DOM/browser coverage. Hook state, effect
 // dependencies and cleanup persist across renders; every network call is fake.
-function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
-  const slots = [], effects = [], cleanups = [];
-  let cursor = 0, closes = 0, backs = 0;
-  const same = (a,b) => a && b && a.length === b.length && a.every((v,i) => Object.is(v,b[i]));
-  const hooks = {
-    useRef(initial) { const i=cursor++; if (!(i in slots)) slots[i]={current:initial}; return slots[i]; },
-    useState(initial) {
-      const i = cursor++;
-      if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
-      return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
-    },
-    useCallback(fn, deps) {
-      const i = cursor++;
-      if (!slots[i] || !same(slots[i].deps,deps)) slots[i] = {fn,deps};
-      return slots[i].fn;
-    },
-    useMemo(fn,deps) {
-      const i=cursor++;
-      if (!slots[i] || !same(slots[i].deps,deps)) slots[i]={value:fn(),deps};
-      return slots[i].value;
-    },
-    useEffect(fn,deps) {
-      const i = cursor++;
-      if (!slots[i] || !same(slots[i],deps)) {
-        slots[i] = deps; effects.push(() => { cleanups[i]?.(); cleanups[i] = fn(); });
-      }
-    },
-  };
-  const components = new Map();
-  function stub(name) {
-    if (!components.has(name)) components.set(name, function Component() {});
-    return components.get(name);
-  }
-  const generic = new Proxy({}, {get: (_,name) => stub(name)});
-  const exports = {};
-  const source = ts.transpileModule(readFileSync(new URL('../' + file, import.meta.url),'utf8'), {
-    fileName: file, compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-  }).outputText;
-  vm.runInNewContext(source, {
-    exports, require(name) {
-      if (name === 'react') return hooks;
-      if (name === 'react/jsx-runtime') return jsx;
-      if (name.endsWith('/modal')) return {useModal:()=>({close:()=>closes++})};
-      if (name.endsWith('/store')) return {useVoomState:()=>({timeZone})};
-      if (name.endsWith('/editor-schedule')) return schedule;
-      if (name.endsWith('/timezone')) return timezone;
-      if (name.endsWith('/post/core')) return postCore;
-      if (name.endsWith('/billing/credits')) return creditCosts;
-      if (name.endsWith('/post-settings')) return tiktokSettings;
-      if (name.endsWith('/publishing')) return tiktokPublishing;
-      if (name.endsWith('/schedule-guard')) return {...scheduleGuard,isPastInstant:()=>false};
-      return generic;
-    }, fetch, Date, Intl, console, AbortController, Event, crypto:{randomUUID:()=>"11111111-1111-4111-8111-111111111111"},
-    window:{setTimeout,clearTimeout,dispatchEvent(){},history:{back(){backs++;}}},
-  });
-  const Component = Object.values(exports)[0];
-  let tree;
-  function render() { cursor=0; tree=Component(props); while(effects.length) effects.shift()(); return tree; }
-  function all(node) {
-    if (!arguments.length) node=tree;
-    if (Array.isArray(node)) return node.flatMap(n=>all(n));
-    if (!node || typeof node !== 'object' || !node.props) return [];
-    return [node,...all(node.props.children)];
-  }
-  function text(node) {
-    if (!arguments.length) node=tree;
-    if (Array.isArray(node)) return node.map(n=>text(n)).join('');
-    if (node === null || node === undefined || typeof node === 'boolean') return '';
-    return typeof node === 'object' ? text(node.props?.children) : String(node);
-  }
-  function button(label) { render(); return all().find(n=>n.type===stub('Btn') && text(n).trim()===label); }
-  function field(label) {
-    render(); const wrapper=all().find(n=>n.type===stub('Field') && n.props.label===label);
-    assert.ok(wrapper,'field '+label); return all(wrapper).find(n=>n.type===stub('Input') || n.type===stub('Textarea') || n.type==='select');
-  }
-  render();
-  return {render,all,text,button,field,
-    change(label,value) {field(label).props.onChange({target:{value}}); render();},
-    async click(label) { const b=button(label); assert.ok(b,'button '+label); if(!b.props.disabled) await b.props.onClick(); await new Promise(r=>setTimeout(r,10)); render(); },
-    async settle() { await new Promise(r=>setTimeout(r,10)); render(); },
-    close() { render(); all().find(n=>n.type===stub('ModalHead')).props.onClose(); },
-    unmount() {cleanups.forEach(fn=>fn?.());},
-    get closes(){return closes;}, get backs(){return backs;},
-  };
-}
+import { editor } from './helpers/editor-harness.mjs';
+
 const campaign = (overrides={}) => ({id:'email-1',kind:'email',name:'Newsletter',objective:'Update',audience:'Subscribers',audience_id:null,
   subject:'Saved subject',preview_text:'Saved preview',content:'Saved body',cta_url:'https://example.com',
   proposed_send_at:'2035-01-01T22:30:42.123Z',status:'draft',...overrides});

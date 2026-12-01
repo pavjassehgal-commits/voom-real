@@ -270,9 +270,9 @@ export async function getSocialDraft(
       ? await getTikTokQueueItemForDraft(admin, ownerId, draftId)
       : null;
   const view = toSocialDraftView(row, (asset as Record<string, unknown> | null) ?? null, queue);
-  // Only an authenticated owner's YouTube editor receives a short-lived
+  // Only an authenticated owner's native-video editor receives a short-lived
   // private preview. Never return a raw storage path or sign another owner.
-  if (channel === "youtube" && view.asset && asset?.status === "uploaded"
+  if ((channel === "youtube" || channel === "tiktok") && view.asset && asset?.status === "uploaded"
     && typeof asset.storage_path === "string" && asset.storage_path.startsWith(`${ownerId}/`)
     && !asset.storage_path.includes("..")) {
     const signed = await admin.storage.from(youtubeMediaBucket(asset.storage_path)).createSignedUrl(asset.storage_path, 900).catch(() => null);

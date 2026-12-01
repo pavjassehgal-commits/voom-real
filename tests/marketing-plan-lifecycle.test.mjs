@@ -186,5 +186,5 @@ test("a partially saved Replenish never claims the plan is unchanged", () => {
   assert.doesNotMatch(partial, /hasn't been changed/);
   assert.match(lifecycle.replenishFailureMessage({ created: 1 }), /^1 new recommendation was added/);
   assert.match(routeSource, /error: replenishFailureMessage\(run\)/);
-  assert.match(workspaceSource, /if \(body\.snapshot\) setSnapshot\(body\.snapshot\);/);
+  assert.match(workspaceSource, /if \(body\.snapshot\) refresh\(\);/);
 });

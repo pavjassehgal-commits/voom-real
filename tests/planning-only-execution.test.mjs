@@ -402,7 +402,8 @@ test("POST /api/plan authenticates, honours planning_only, and never takes an ow
   assert.match(route, /ownerId: user\.id/);
   assert.doesNotMatch(route, /body\.(ownerId|owner_id|owner|userId|user_id)/);
   assert.doesNotMatch(route, /ownerId\s*:\s*body/);
-  assert.doesNotMatch(route, /searchParams|headers\.get\(["']x-/i);
+  assert.doesNotMatch(route, /searchParams/i);
+  assert.match(route, /request\.headers\.get\("X-VOOM-Owner"\) !== user\.id/);
 
   // Only the exact "planning_only" value narrows the run; the default is full.
   assert.match(route, /body\.stage === "planning_only"/);
