@@ -1,3 +1,27 @@
+## Wave 0 final local acceptance — 2 December 2026
+
+Finalization commit on `fix/wave-0-user-flow`, parent `8a2295a94eb0284cfe285c87302e7083575c239c`. The final SHA is `git rev-parse HEAD` after this local commit.
+
+- Browser acceptance: **31/31 PASS**, verified from `/tmp/voom-wave0-browser-L0eZcb/report.json`; exact report preserved in `docs/evidence/wave0-browser-acceptance.json`. Zero CSP violations, external requests, unexpected requests or browser JavaScript errors. Real Chrome components/media run against isolated synthetic APIs, auth and navigation; this is not live Next/Supabase staging integration.
+- Native PostgreSQL 17.6: **12/12 PASS with independent sessions**, user-confirmed evidence reused. Not rerun or independently re-executed during finalization. SQL runner remains pinned to historical candidate `8a2295a` and refuses other HEADs; no SQL changes are in this finalization.
+- Application correction: unchanged pure asset helpers moved to `assets-client.ts`; VoomProvider imports that dependency-free module. The existing schema/cleanBrandAssets remain unchanged. Three new boundary/CSP regressions and three existing selected asset regressions passed; TypeScript, syntax, whitespace and browser preparation passed in the targeted correction turns. Full-suite baseline comparison is reused.
+- Harness: retain strict CSP/external blocking and unexpected-request rejection; correct only empty YouTube upload status and TikTok input readiness. Consent-reset, stale response, renewed review and exact version checks remain. Finalization changes only candidate metadata/source pinning so the browser runner also works after committing; it verifies the three tested application blob hashes plus unchanged baseline application/migration/helper sources.
+- Remaining gates: independent review of the final source; separately authorized protected-staging migration 0083 then 0084 with rollback/reapplication/grant checks; live Next/auth/storage/API integration acceptance using isolated accounts and blocked providers; explicit release approval before any Production cutover. No Production, E1, Release B, provider publishing, push, merge, deployment or hosted write was performed.
+
+This section supersedes the historical pending-browser/concurrency notes below. No browser, PostgreSQL or full-suite rerun during finalization.
+
+## Wave 0 final browser case readiness correction — 2 December 2026
+
+User's `/tmp/voom-wave0-browser-lTUM0Q/report.json`: 30/31 PASS; final consent case failed at upload helper's missing-element assertion before any upload or consent request. Modal shell is visible before asynchronous draft controls. Harness upload now waits for an enabled TikTok input, with a delayed-readiness preparation regression. Consent assertions remain; additionally require the first request's changed Comment setting and no automatic confirmation on reopening. No application change. Focused readiness/fixture/CSP bundle preparation, syntax and whitespace passed; actual browser cases not rerun here. Rerun the same clean-environment 31-case launcher. No full suite or hosted operation.
+
+## Wave 0 browser case 20 fixture correction — 2 December 2026
+
+`/tmp/voom-wave0-browser-oCFYe9/report.json` reports one unexpected bodyless GET to `/api/posts/33333333-3333-4333-8333-333333333333/video-upload`; no external requests or CSP violations. Source initiator is the YouTubeVideoUpload mount effect calling uploadStatus. The report omitted runtime initiator/origin details. Added only the synthetic YouTube draft's empty upload-session GET response (`upload:null`, existing default effective maxBytes), plus future unexpected-request URL/body/initiator diagnostics. Other upload methods, IDs, channels and query operations still fail closed. Focused fixture contract and negative cases, CSP bundle/fixture preparation, syntax and whitespace passed. Browser cases were not rerun here; existing first-19 PASS evidence is retained. No application/approval change, full suite or hosted operation in this correction.
+
+## Wave 0 Zod client CSP correction — 2 December 2026 (local only)
+
+Uncommitted correction on candidate `8a2295a`: `VoomProvider` now imports unchanged pure asset helpers from `lib/brand/assets-client.ts`; `assets.ts` retains its original schema/cleanBrandAssets and re-exports helpers. The 31-case QA client graph no longer includes Zod. New focused CSP/boundary tests: 3 passed; existing selected asset path/validation/editing tests: 3 passed. QA `--check` passes. These are preparation checks, not browser PASS evidence. Actual 31 Chrome cases still need the clean-environment Terminal launcher. CSP/network blocking remain unchanged. No full suite, provider activity, hosted writes, push, merge or deployment.
+
 ## Wave 0 final consent correction — 1 December 2026 (local only)
 
 Targeted correction after `186b449`: amend unapplied 0084 in place; no new

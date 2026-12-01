@@ -193,3 +193,15 @@ PostgreSQL concurrency. That concurrency gate, independent review, protected
 browser QA and separately authorized 0083/0084 staging cutover remain open.
 0084 was not applied hosted. No other migration or provider implementation was
 changed; Production, E1 and Release B were not modified. Local commit only.
+
+## Wave 0 final local acceptance — 2 December 2026
+
+Finalization commit on `fix/wave-0-user-flow`, parent `8a2295a94eb0284cfe285c87302e7083575c239c`. The final SHA is `git rev-parse HEAD` after this local commit.
+
+- Browser acceptance: **31/31 PASS**, verified from `/tmp/voom-wave0-browser-L0eZcb/report.json`; exact report preserved in `docs/evidence/wave0-browser-acceptance.json`. Zero CSP violations, external requests, unexpected requests or browser JavaScript errors. Real Chrome components/media run against isolated synthetic APIs, auth and navigation; this is not live Next/Supabase staging integration.
+- Native PostgreSQL 17.6: **12/12 PASS with independent sessions**, user-confirmed evidence reused. Not rerun or independently re-executed during finalization. SQL runner remains pinned to historical candidate `8a2295a` and refuses other HEADs; no SQL changes are in this finalization.
+- Application correction: unchanged pure asset helpers moved to `assets-client.ts`; VoomProvider imports that dependency-free module. The existing schema/cleanBrandAssets remain unchanged. Three new boundary/CSP regressions and three existing selected asset regressions passed; TypeScript, syntax, whitespace and browser preparation passed in the targeted correction turns. Full-suite baseline comparison is reused.
+- Harness: retain strict CSP/external blocking and unexpected-request rejection; correct only empty YouTube upload status and TikTok input readiness. Consent-reset, stale response, renewed review and exact version checks remain. Finalization changes only candidate metadata/source pinning so the browser runner also works after committing; it verifies the three tested application blob hashes plus unchanged baseline application/migration/helper sources.
+- Remaining gates: independent review of the final source; separately authorized protected-staging migration 0083 then 0084 with rollback/reapplication/grant checks; live Next/auth/storage/API integration acceptance using isolated accounts and blocked providers; explicit release approval before any Production cutover. No Production, E1, Release B, provider publishing, push, merge, deployment or hosted write was performed.
+
+This section supersedes the historical pending-browser/concurrency notes below. No browser, PostgreSQL or full-suite rerun during finalization.

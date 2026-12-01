@@ -535,3 +535,7 @@ publishing, database, billing or email E1 changes are part of this split.
 
 - Consent-only settings changes do not advance the content version. Amend unapplied 0084 to require the request's exact persisted confirmation, including fingerprint, settings and confirmation time/identity, under the draft lock. Validate queue fields against that confirmation before either mirror is written. Never reread a newer confirmation and present it as the older request's authorization.
 - Keep the RPC signature, grants, rollback, approval/attachment/worker behavior and all previous version/schedule guards. No additional migration or hosted operation. Focused PGlite ordering and fake-provider worker tests pass; independent-session PostgreSQL and browser QA remain separate gates.
+
+## 2026-12-02 — Keep provider asset edits outside the Zod graph
+
+Move existing pure asset helpers to `assets-client.ts`; point `VoomProvider` there and preserve the `assets.ts` validation API. This removes Zod’s eval-capability probe from the Wave 0 client bundle without changing schemas, global Zod configuration, CSP or network interception. No dependency upgrade or hosted operation.

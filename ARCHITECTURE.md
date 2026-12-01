@@ -310,3 +310,7 @@ new function is service-only and grants no approval. It is not applied hosted.
 The request carries its original confirmation, including fingerprint and
 confirmation time/identity. 0084 rejects a changed record or mismatched queue
 settings under the draft lock, even when the content version has not changed.
+
+## Wave 0 client asset boundary — 2 December 2026
+
+`lib/brand/assets-client.ts` holds dependency-free asset types, constants and editing/colour helpers. `VoomProvider` imports this module directly so its client graph does not initialize Zod. `lib/brand/assets.ts` retains the unchanged reference schema and `cleanBrandAssets`, and re-exports the helpers for existing callers. Other Brand page validation paths are outside this targeted Wave 0 correction.

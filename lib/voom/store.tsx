@@ -34,7 +34,7 @@ import { normalizeMediaSpendSettings, type MediaSpendSettings } from "@/lib/mara
 import { brandFromBusiness, deriveHandle, type Brand } from "./brand-state";
 import { AUTOMATION_MODE_EVENT, storedAutomationMode } from "./automation";
 import { canUseAutomationMode } from "@/lib/billing/plans";
-import { coloursAfterLogo, coloursAfterLogoRemoved, coloursAfterWebsite, withAddedAsset, withAssetText, withoutAsset, type BrandAsset, type BrandAssetText, type BrandPalette } from "@/lib/brand/assets";
+import { coloursAfterLogo, coloursAfterLogoRemoved, coloursAfterWebsite, withAddedAsset, withAssetText, withoutAsset, type BrandAsset, type BrandAssetText, type BrandPalette } from "@/lib/brand/assets-client";
 import { accountTimezone } from "./timezone";
 import { DEFAULT_FREQ } from "./onboardingData";
 import { applyThemeToDocument, initialTheme, persistTheme, readStoredTheme, subscribeToTheme, themeSnapshot, type ThemeValue } from "./theme";

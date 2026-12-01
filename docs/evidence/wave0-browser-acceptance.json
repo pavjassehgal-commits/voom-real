@@ -1,0 +1,746 @@
+{
+  "candidate": "8a2295a94eb0284cfe285c87302e7083575c239c",
+  "localCorrection": "Zod-free VoomProvider asset helpers (uncommitted)",
+  "nativeGate": "12/12 PostgreSQL 17.6, user-reported; not rerun",
+  "scope": "Actual Chrome DOM/media with real components and original six launch expressions. Next runtime, auth, server-prop refresh and APIs are isolated doubles; no live Next/Supabase integration.",
+  "results": [
+    {
+      "name": "Close: Create / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Create / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Create / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Plan / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Plan / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Plan / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Calendar / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Calendar / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Calendar / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Approvals / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Approvals / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Approvals / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Library / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Library / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Library / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Content details / loading",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Content details / error",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Close: Content details / loaded",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Instagram unsaved caption, failed save, saved-version approval",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "action": "save",
+            "concept": "Fixture post",
+            "caption": "Unsaved Instagram caption",
+            "cta": "",
+            "hashtags": [],
+            "format": "1:1",
+            "scheduledAt": null,
+            "brief": ""
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "action": "save",
+            "concept": "Fixture post",
+            "caption": "Unsaved Instagram caption",
+            "cta": "",
+            "hashtags": [],
+            "format": "1:1",
+            "scheduledAt": null,
+            "brief": ""
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "action": "approve",
+            "contentVersion": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "Social typed caption survives failed approval; exact caption/version on retry",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333/video-upload"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Exact typed YouTube caption",
+            "description": "Description",
+            "madeForKids": false,
+            "privacy": "unlisted",
+            "containsSyntheticMedia": false,
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": null,
+            "contentVersion": 1,
+            "decision": "approved"
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Exact typed YouTube caption",
+            "description": "Description",
+            "madeForKids": false,
+            "privacy": "unlisted",
+            "containsSyntheticMedia": false,
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": null,
+            "contentVersion": 1,
+            "decision": "approved"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dubai business midnight/year boundary on Los Angeles device",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333/video-upload"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Saved synthetic caption",
+            "description": "Description",
+            "madeForKids": false,
+            "privacy": "unlisted",
+            "containsSyntheticMedia": false,
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": "2098-12-31T20:00:00.000Z",
+            "contentVersion": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "DST gap",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "new DST fold",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Unchanged later DST occurrence preserves seconds/milliseconds",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "action": "save",
+            "concept": "Fixture post",
+            "caption": "Saved Instagram caption",
+            "cta": "",
+            "hashtags": [],
+            "format": "1:1",
+            "scheduledAt": "2035-11-04T06:30:42.123Z",
+            "brief": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "LinkedIn uses business timezone and explicit consent",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/linkedin/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/linkedin/drafts"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/integrations/linkedin/drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "action": "approve",
+            "version": 1,
+            "confirmed": true,
+            "connectionId": "synthetic-connection",
+            "memberSub": "synthetic-member",
+            "scheduledAt": "2099-01-01T10:30:00.000Z"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/linkedin/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/linkedin/drafts"
+        }
+      ]
+    },
+    {
+      "name": "Home/Plan/bell agree after refresh; late reads cannot restore stale counts",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        }
+      ]
+    },
+    {
+      "name": "Same-owner refresh retains dirty editor; owner change discards it",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/voom/workflow"
+        },
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        }
+      ]
+    },
+    {
+      "name": "Sign-out removes an open editor and old owner state",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "TikTok upload, retained typing, save, reopen and actual playback",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "POST",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333/asset"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Typed during attachment",
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": null,
+            "contentVersion": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "Ambiguous TikTok upload blocks duplicate POST and recovers stored video",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "POST",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333/asset"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    },
+    {
+      "name": "TikTok setting changes reset consent; stale response requires renewed review",
+      "status": "PASS",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/integrations/instagram/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "POST",
+          "path": "/api/posts/33333333-3333-4333-8333-333333333333/asset"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Saved synthetic caption",
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": null,
+            "contentVersion": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333/tiktok-post"
+        },
+        {
+          "method": "POST",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333/tiktok-post",
+          "body": {
+            "caption": "Saved synthetic caption",
+            "contentVersion": 2,
+            "privacy": "SELF_ONLY",
+            "allowComment": true,
+            "allowDuet": false,
+            "allowStitch": false,
+            "commercial": false,
+            "yourBrand": false,
+            "brandedContent": false,
+            "aiGenerated": false,
+            "scheduledAt": null,
+            "videoDurationSec": 1,
+            "consent": true
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333",
+          "body": {
+            "title": "Synthetic video",
+            "caption": "Newer synthetic caption",
+            "script": [
+              "Fixture beat"
+            ],
+            "scheduledAt": null,
+            "contentVersion": 3
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333/tiktok-post"
+        },
+        {
+          "method": "POST",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333/tiktok-post",
+          "body": {
+            "caption": "Newer synthetic caption",
+            "contentVersion": 3,
+            "privacy": "SELF_ONLY",
+            "allowComment": false,
+            "allowDuet": false,
+            "allowStitch": false,
+            "commercial": false,
+            "yourBrand": false,
+            "brandedContent": false,
+            "aiGenerated": false,
+            "scheduledAt": null,
+            "videoDurationSec": 1,
+            "consent": true
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/social-drafts/33333333-3333-4333-8333-333333333333"
+        }
+      ]
+    }
+  ],
+  "externalRequests": [],
+  "cspViolations": [],
+  "unexpectedRequests": [],
+  "browserErrors": []
+}
