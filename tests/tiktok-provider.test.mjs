@@ -90,6 +90,11 @@ function fakeConfig(extra = {}) {
 // ---------------------------------------------------------------------------
 
 const RPC_DEFS = {
+  sync_approved_tiktok_draft: {
+    params: [["p_owner", "uuid"], ["p_draft", "uuid"], ["p_version", "bigint"],
+      ["p_scheduled_at", "timestamptz"], ["p_title", "text"], ["p_fields", "jsonb"]],
+    returns: "scalar",
+  },
   save_tiktok_connection: {
     params: [
       ["p_owner_user_id", "uuid"], ["p_open_id", "text"], ["p_display_name", "text"],
@@ -2408,7 +2413,9 @@ test("the publisher boundary is real: the registry builds a live TikTok publishe
   assert.doesNotMatch(publisher, /TikTok publishing is not connected yet/i);
   const serverDrafts = await read("lib/social/server-drafts.ts");
   assert.match(serverDrafts, /syncSocialDraftToTikTokQueue/, "approval syncs into the durable queue");
-  assert.match(serverDrafts, /enqueueTikTokPublishItem/, "approved + scheduled enqueues");
+  assert.match(serverDrafts, /sync_approved_tiktok_draft/, "approved + scheduled synchronizes under the draft lock");
+  const sync = await read("supabase/migrations/0084_tiktok_approval_sync.sql");
+  assert.match(sync, /from public\.upsert_tiktok_publish_queue_item/, "the atomic mirror retains the existing durable queue boundary");
   assert.match(serverDrafts, /cancelTikTokPublishItem/, "un-approving cancels the queued item");
 });
 

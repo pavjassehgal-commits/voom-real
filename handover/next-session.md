@@ -1,5 +1,19 @@
 ## Wave 0 acceptance corrections — 30 November 2026 (local only)
 
+Latest update, 1 December: the post-recovery P2 TikTok synchronization race has
+a targeted local correction after `ddf1b18`. Migration 0084 and rollback are
+prepared only. Approved Calendar/queue mirrors now commit under the draft lock
+after verifying the saved content version and schedule. Final focused run:
+153 passed, 0 failed, 1 existing history-dependent skip (154 tests). TypeScript
+and whitespace pass; full-suite baseline comparison is reused, not rerun.
+The exact recovered service fails both attachment-first regression probes;
+the corrected service passes all 11 new probes (final race-only run, overlapping
+the focused run). Three relevant boundary probes also pass; total final distinct
+checks: 158 passed, 1 existing skip. PostgreSQL independent-session
+concurrency, browser QA and independent review/cutover remain open gates.
+No push, merge, deploy, hosted migration, provider call or paid AI usage.
+Identify the targeted local commit with `git log -1` on `fix/wave-0-user-flow`.
+
 Continue only on `fix/wave-0-user-flow`. See `docs/wave-0-completion.md` for
 scheduling/DST policy, Plan read ordering, manual TikTok ingestion and validation.
 Migration 0083 is prepared locally with rollback; **not applied to hosted data**.

@@ -854,7 +854,7 @@ test("migration 0046 backfills Instagram rows and keeps every channel on one cal
 
   const applied = await applyPending();
   assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-  assert.equal(applied[applied.length - 1], "0083_tiktok_manual_video_attachment.sql", "0083 manual attachment is the newest checked-in migration");
+  assert.equal(applied[applied.length - 1], "0084_tiktok_approval_sync.sql", "0084 approval synchronization is the newest checked-in migration");
   assert.ok(applied.includes("0072_coordinator_email_flow_authorization.sql"), "the coordinator email-flow guard follows the automation mode guard without rewriting installed migrations");
   assert.ok(applied.includes("0071_automation_mode_entitlement_guard.sql"), "the automation mode guard is retained");
   assert.ok(applied.includes("0070_plan_slot_generation_leases.sql"), "plan slot leases are retained");
@@ -1039,7 +1039,9 @@ test("the social drafts layer never executes: TikTok and YouTube only mirror the
   // durable queue (migration 0049) — the same boundary the publisher uses.
   // No TikTok call, no token, no upload exists in this layer.
   assert.match(serverDrafts, /syncSocialDraftToTikTokQueue/, "TikTok approval mirrors into the durable publish queue");
-  assert.match(serverDrafts, /enqueueTikTokPublishItem/, "the TikTok mirror is the queue RPC, nothing else");
+  assert.match(serverDrafts, /sync_approved_tiktok_draft/, "the TikTok mirrors use the approved-version transaction");
+  const tiktokSync = await read("supabase/migrations/0084_tiktok_approval_sync.sql");
+  assert.match(tiktokSync, /from public\.upsert_tiktok_publish_queue_item/, "the existing TikTok queue RPC remains the execution mirror");
   assert.match(serverDrafts, /cancelTikTokPublishItem/, "un-approving or unscheduling withdraws the TikTok queue row");
   // YouTube's ONLY execution touchpoint is the idempotent mirror into the
   // durable queue (migration 0047) — the same boundary the publisher uses.

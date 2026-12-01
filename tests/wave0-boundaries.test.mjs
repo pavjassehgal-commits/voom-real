@@ -4,8 +4,18 @@ test('Wave 0 leaves every existing migration, publishing worker, queue, billing 
  const paths=execFileSync('git',['ls-tree','-r','--name-only',baseline,'supabase/migrations','lib','app/api/cron'],{encoding:'utf8'}).trim().split('\n').filter(p=>p.startsWith('supabase/migrations/')||p.startsWith('app/api/cron/')||p.startsWith('lib/email/')||p.startsWith('lib/billing/')||/publish-(?:worker|flow|queue)/.test(p));
  assert.ok(paths.length>100);assert.equal(execFileSync('git',['diff','--exit-code',baseline,'--',...paths],{encoding:'utf8'}),'');
  const file='lib/social/server-drafts.ts',before=execFileSync('git',['show',baseline+':'+file],{encoding:'utf8'}),after=readFileSync(file,'utf8');
- const body=source=>ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true).statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='updateSocialDraft').getText();
- assert.equal(body(after),body(before),'social approval/update behavior stays byte-identical');
+ const body=(source,name)=>ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true).statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText();
+ // 0084 intentionally changes the mirrors after the approval write. Keep
+ // every preceding approval decision/write byte-identical, allowing only
+ // capture of the version returned by that write or the existing reschedule.
+ const approval=source=>body(source,'updateSocialDraft').split('  // Calendar mirror:')[0]
+   .replace('  let synchronizedVersion: number;\n','')
+   .replace('{ data: rescheduled, error: rescheduleError }','{ error: rescheduleError }')
+   .replace('    synchronizedVersion = Number(rescheduled?.content_version);\n','')
+   .replace('  synchronizedVersion = Number(written.content_version);\n','');
+ assert.equal(approval(after),approval(before),'social approval decisions and writes stay byte-identical except returned-version capture');
+ for(const name of ['cancelAndVerifyTikTokQueue','cancelAndVerifyYouTubeQueue','syncSocialDraftToYouTubeQueue'])
+   assert.equal(body(after,name),body(before,name),name+' remains byte-identical');
 });
 test('Plan build refuses a changed owner before rate limits, database, AI or workflow work',async()=>{
  let user='B',rateCalls=0;const exports={};const source=ts.transpileModule(readFileSync('app/api/plan/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;

@@ -82,3 +82,70 @@ cron, billing/email implementation and social approval function remain unchanged
 - Paused email E1 remains unresolved and outside this release. Release B and
   Production are unchanged. This is customer-flow stabilization, not a full
   email-safety or interface redesign release.
+
+## 1 December — targeted TikTok synchronization correction after ddf1b18
+
+The independent audit found that an approval could save, then lose its approval
+to a manual attachment, then resume its separate Calendar and queue writes.
+That recreated scheduled records for a now-unapproved draft. It established
+inconsistent records, not unauthorized publication.
+
+The approval service now passes its saved/rescheduled content version to the
+service-only `sync_approved_tiktok_draft` function in migration 0084. Under the
+owner-scoped draft lock and then the queue lock, the function checks approved
+status, exact current/approved versions and schedule. It commits Calendar and
+the existing queue upsert together, or writes neither. Revoked/rejected/stale
+approval, provider ownership and cancelled Autopilot work fail closed. A fresh
+explicit approval of a replaced video can still schedule the same queue row.
+No approval is created by the synchronization function. Existing migrations,
+approval/attachment/claim/worker RPCs and provider code remain unchanged.
+Eleven existing migration-manifest tests add 0084 to their allocation pins;
+the TikTok test bridge and TikTok/social source guards follow the new RPC into
+the existing upsert. The boundary guard compares the unchanged approval-decision
+and write section byte-for-byte, permitting only returned-version capture; it
+still compares native cancellation and YouTube synchronization byte-for-byte.
+
+Actual local validation:
+
+- New `wave0-tiktok-sync-race.test.mjs`: **11 passed** in the final race-only
+  run (`/tmp/voom-wave0-sync-final-race.tap`). Real service handlers and
+  repository SQL execute on PGlite, with a deterministic barrier immediately
+  after the saved approval. Both orderings cover existing/absent queue rows and
+  Calendar consistency. Additional probes cover cancellation/fresh reapproval,
+  stale versions, owner/schedule mismatch, provider ownership, paused-work
+  preservation, owner rescheduling, missing migration, atomic rollback and RPC
+  privileges/rollback/reapply.
+- Against the exact `ddf1b18` service loaded read-only from Git, both
+  attachment-first probes **fail as expected**, recreating Calendar. Source was
+  substituted only by a temporary test loader; no checkout files were replaced.
+  Evidence: `/tmp/voom-wave0-sync-before.tap`.
+- Requested focused run: **154 tests, 153 passed, 0 failed, 1 skipped**:
+  `wave0-tiktok-sync-race`, `wave0-tiktok-manual`, `tiktok-provider`,
+  `tiktok-publishing-compliance`, `native-approval-review`, `approval-integrity`
+  and `approval-pause-reschedule`. The existing skip requires unavailable Git
+  history with a `main` branch. Evidence: `/tmp/voom-wave0-sync-final.tap`.
+  That run includes the original 9 race probes; the final race-only run adds
+  reschedule and missing-migration probes. Across both runs, **155 distinct
+  tests passed, 1 skipped, no failures remain**.
+- Relevant source/boundary checks: `wave0-boundaries` **2 passed** and the named
+  `multi-social-core` social-drafts execution-boundary probe **1 passed**.
+  Evidence: `/tmp/voom-wave0-sync-{boundaries,social-boundary}.tap`. Including
+  these, **158 distinct tests passed, 1 skipped** across the final checks.
+- `npm run typecheck`: passed; `/tmp/voom-wave0-sync-final-typecheck.log`.
+  `git diff --check`: passed. The full suite was not repeated; the recovery's
+  existing baseline comparison above remains the full-suite evidence. Lint and
+  live browser checks were not run for this targeted task.
+- No local PostgreSQL server/client or Docker executable was found. These are
+  embedded PostgreSQL service/SQL ordering tests, **not independent-session
+  concurrency or proof of lock behavior**. No provider or external HTTP calls
+  are permitted in the new probes.
+
+Remaining staging gates: independent review; real PostgreSQL attachment/sync
+and claim races using independent sessions and barriers; existing browser QA.
+0084 is prepared with a capability-only rollback in `supabase/rollbacks/`, and
+has not been applied hosted. On a separately authorized staging cutover, apply
+0083/0084 before the corrected app and drain old application handlers: older
+code can still bypass the new synchronization function. Rolling back to the
+preceding application restores the reported race; retain staging restrictions
+and review that rollback before using it. Production, paused E1 and Release B
+were not modified. Nothing was pushed, merged, deployed or published.

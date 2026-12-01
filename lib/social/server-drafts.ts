@@ -48,7 +48,6 @@ import { accountTimezone, formatLocalTime, isoToLocalDate, relativeDayLabel } fr
 import { publishStateFromTikTokQueue, publishStateFromYouTubeQueue, type SocialPublishState } from "@/lib/social/publish-state";
 import {
   cancelTikTokPublishItem,
-  enqueueTikTokPublishItem,
   getTikTokQueueItemForDraft,
   getTikTokQueueItemsForDrafts,
   type TikTokQueueRow,
@@ -658,12 +657,14 @@ export async function updateSocialDraft(
     await cancelAndVerifyTikTokQueue(admin, ownerId, draftId);
   }
 
+  let synchronizedVersion: number;
   if (ownerReschedule) {
-    const { error: rescheduleError } = await admin.rpc("reschedule_reviewed_draft", {
+    const { data: rescheduled, error: rescheduleError } = await admin.rpc("reschedule_reviewed_draft", {
       p_owner_user_id: ownerId, p_draft_id: draftId, p_publish_at: scheduledAt, p_content_version: existing.contentVersion,
     });
     if (rescheduleError?.message.includes("approval_queue_cancelled")) throw new Error("approval_queue_cancelled");
     if (rescheduleError) throw new Error(rescheduleError.message.includes("approval_schedule_expired") ? "approval_schedule_expired" : "social_draft_changed");
+    synchronizedVersion = Number(rescheduled?.content_version);
   } else {
   let write = admin.from("mara_drafts").update({
     title,
@@ -676,6 +677,7 @@ export async function updateSocialDraft(
   const { data: written, error } = await write.select("status,content_version").maybeSingle();
   if (!error && !written && (explicitAuthorization || ownerReschedule || input.contentVersion !== undefined)) throw new Error("social_draft_changed");
   if (error || !written) throw new Error("social_draft_update_failed");
+  synchronizedVersion = Number(written.content_version);
     if (reapprove && written.status !== "approved") {
     // The edit moved the version (and the database withdrew the old
     // approval); this request's explicit approval covers exactly the version
@@ -694,7 +696,9 @@ export async function updateSocialDraft(
   // Calendar mirror: approved + scheduled shows on the one marketing
   // calendar; anything else removes the mirror.
   const calendarChannel = socialCalendarChannelFor(existing.kind);
-  if (calendarChannel) {
+  // TikTok's approved Calendar and queue mirrors commit together under the
+  // draft lock. Never recreate either from this request's earlier snapshot.
+  if (calendarChannel && (existing.channel !== "tiktok" || needsQueueCancellation)) {
     if (status === "approved" && scheduledAt) {
       const { error: calendarError } = await admin.from("content_calendar_items").upsert({
         owner_user_id: ownerId,
@@ -740,6 +744,7 @@ export async function updateSocialDraft(
       title,
       caption,
       tiktokPost,
+      contentVersion: synchronizedVersion,
     });
   }
 
@@ -819,7 +824,9 @@ export async function syncSocialDraftToYouTubeQueue(
 }
 
 /**
- * The ONE place a TikTok draft meets its durable queue row.
+ * The ONE place a TikTok draft meets its durable queue row. The database
+ * checks the saved approved version under the draft lock and commits its
+ * Calendar and queue mirrors in the same transaction (migration 0084).
  *
  * Rules (mirroring the YouTube sync, with TikTok's own truths):
  *   - approved + scheduled → idempotent upsert (ONE row per owner+draft;
@@ -850,6 +857,7 @@ export async function syncSocialDraftToTikTokQueue(
     title: string;
     caption: string;
     tiktokPost: TikTokPostConsent | null;
+    contentVersion: number;
   },
 ): Promise<void> {
   if (draft.status !== "approved" || !draft.scheduledAt) {
@@ -859,33 +867,15 @@ export async function syncSocialDraftToTikTokQueue(
 
   const fields = draft.tiktokPost ? tiktokPostFields(draft.tiktokPost.settings) : null;
 
-  const { data: asset, error: assetError } = await admin.from("post_draft_assets")
-    .select("id,status").eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
-  if (assetError) throw new Error("tiktok_asset_read_failed");
-  const waitingForMedia = !asset || asset.status !== "uploaded";
-
-  const { data: calendar, error: calendarError } = await admin.from("content_calendar_items")
-    .select("id").eq("owner_user_id", ownerId).eq("source_draft_id", draftId).maybeSingle();
-  if (calendarError) throw new Error("tiktok_calendar_read_failed");
-
-  const queued = await enqueueTikTokPublishItem(admin, {
-    ownerId,
-    draftId,
-    calendarItemId: calendar ? String(calendar.id) : null,
-    title: tiktokQueueTitle(draft.caption, draft.title),
-    privacyLevel: fields ? fields.privacyLevel : null,
-    disableComment: fields ? fields.disableComment : null,
-    disableDuet: fields ? fields.disableDuet : null,
-    disableStitch: fields ? fields.disableStitch : null,
-    brandContentToggle: fields ? fields.brandContentToggle : null,
-    brandOrganicToggle: fields ? fields.brandOrganicToggle : null,
-    isAigc: fields ? fields.isAigc : null,
-    scheduledAt: draft.scheduledAt,
-    waitingForMedia,
+  if (!Number.isSafeInteger(draft.contentVersion)) throw new Error("social_draft_changed");
+  const { data: synced, error } = await admin.rpc("sync_approved_tiktok_draft", {
+    p_owner: ownerId, p_draft: draftId, p_version: draft.contentVersion,
+    p_scheduled_at: draft.scheduledAt,
+    p_title: tiktokQueueTitle(draft.caption, draft.title),
+    p_fields: fields,
   });
-  if (!queued || queued.owner_user_id !== ownerId || queued.draft_id !== draftId) {
-    throw new Error("tiktok_publish_enqueue_failed");
-  }
+  if (error) throw new Error("tiktok_publish_enqueue_failed");
+  if (synced !== true) throw new Error("social_draft_changed");
 }
 
 /**

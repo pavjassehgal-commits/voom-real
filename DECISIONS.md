@@ -524,3 +524,9 @@ publishing, database, billing or email E1 changes are part of this split.
 - Decision: add the narrow 0083 service-role-only TikTok attachment RPC because application checks cannot safely exclude concurrent claims. Do not replace existing publishing/approval functions, raise upload limits or add AI video. Prepare rollback; apply nowhere hosted.
 - Trade-offs: new repeated-hour selections require a different unambiguous time; manual uploads remain capped at 4 MiB. Browser startup and independent PostgreSQL sessions were unavailable locally and remain explicit review/staging gates.
 - Validation: see docs/wave-0-completion.md. Existing safety assertions stay; migration allow-lists add 0083, and all prior migrations/queue/publishing/email/billing bytes are checked against Production.
+
+## 2026-12-01 — TikTok approval synchronization race
+
+- Decision: replace the approval service's separate TikTok Calendar/queue writes with one service-only 0084 function. Lock draft then queue; verify the saved approved version and schedule inside that transaction. Attachment can win before sync (sync refuses), or after sync (attachment withdraws both mirrors).
+- Preserve: existing approval decisions, explicit consent, 0080, 0083, queue/claim/worker functions and fresh explicit reapproval behavior. No hosted migration or provider activity is authorized.
+- Validation: the new service/SQL interleaving probes reproduce both queue-present/absent failures against the exact recovered service, and pass after correction. Embedded PostgreSQL ordering is not independent-session concurrency coverage. See docs/wave-0-completion.md for focused results and cutover gates.

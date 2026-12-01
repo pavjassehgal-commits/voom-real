@@ -300,3 +300,10 @@ protocol. `TikTokVideoUpload` uses the existing private ingestion service and th
 new service-role-only 0083 attachment RPC; the existing publishing/consent path is
 unchanged. The migration is prepared locally, not applied to a hosted database.
 See `docs/wave-0-completion.md` for cutover, rollback and verification limits.
+
+The 1 December synchronization correction adds local migration 0084:
+`sync_approved_tiktok_draft` locks the owned draft then its queue and verifies
+the exact approved content version and schedule before committing Calendar and
+queue mirrors together. The service supplies the version returned by its saved
+write/reschedule. Approval, attachment and publishing RPCs are unchanged. The
+new function is service-only and grants no approval. It is not applied hosted.
