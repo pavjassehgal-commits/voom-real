@@ -872,7 +872,9 @@ export async function syncSocialDraftToTikTokQueue(
     p_owner: ownerId, p_draft: draftId, p_version: draft.contentVersion,
     p_scheduled_at: draft.scheduledAt,
     p_title: tiktokQueueTitle(draft.caption, draft.title),
-    p_fields: fields,
+    // Keep this request's exact confirmation. Reading the latest consent here
+    // would turn an obsolete request into fresh authorization.
+    p_fields: { ...fields, consent: draft.tiktokPost },
   });
   if (error) throw new Error("tiktok_publish_enqueue_failed");
   if (synced !== true) throw new Error("social_draft_changed");

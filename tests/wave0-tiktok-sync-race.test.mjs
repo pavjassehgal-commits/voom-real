@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { createSupabaseLite, migrationSql } from './helpers/pglite-supabase.mjs';
 import { nativeVideoDb } from './helpers/native-video-db.mjs';
 const { updateSocialDraft, syncSocialDraftToTikTokQueue } = await import('../lib/social/server-drafts.ts');
+const { tiktokConsentFingerprint } = await import('../lib/tiktok/post-consent.ts');
+const { tiktokPostFields } = await import('../lib/tiktok/post-settings.ts');
 
 // These are deterministic service/SQL interleavings on embedded PostgreSQL.
 // They do NOT claim independent connections or concurrent lock coverage.
@@ -50,9 +52,26 @@ async function attach(id){
     [OWNER,id,draft.content_version,`${OWNER}/post-assets/bbbbbbbbbbbbbbbb-${id}.mp4`,'replacement.mp4',120]);
   assert.equal(result.ok,true);
 }
-async function approve(admin,id){
+async function approve(admin,id,confirmation=consent){
   const {draft}=await state(id);
-  return updateSocialDraft(admin,OWNER,id,{decision:'approved',contentVersion:Number(draft.content_version),tiktokPostConsent:consent});
+  return updateSocialDraft(admin,OWNER,id,{decision:'approved',contentVersion:Number(draft.content_version),tiktokPostConsent:confirmation});
+}
+function confirmation(id,allowComment,consentedAt){
+  const settings={...consent.settings,allowComment};
+  return {...consent,settings,consentedAt,fingerprint:tiktokConsentFingerprint({
+    draftId:id,creatorOpenId:consent.creatorOpenId,title:'Reviewed caption',...tiktokPostFields(settings),
+    assetStoragePath:`${OWNER}/post-assets/aaaaaaaaaaaaaaaa-${id}.mp4`,assetByteSize:100,videoDurationSec:6,
+  })};
+}
+async function approvedRecord(id,token=null){
+  await rows(`update mara_drafts set status='approved',content_meta=content_meta
+    ||jsonb_build_object('tiktokPrivacy','SELF_ONLY')
+    ||case when $2::jsonb is null then '{}'::jsonb else jsonb_build_object('tiktokPost',$2::jsonb) end
+    where id=$1`,[id,token?JSON.stringify(token):null]);
+}
+function snapshot(draft,token){
+  return {status:'approved',scheduledAt:AT,title:draft.title,caption:draft.content,
+    contentVersion:Number(draft.content_version),tiktokPost:token};
 }
 function afterApprovalWrite(admin,barrier){
   return {...admin,from(table){
@@ -69,6 +88,53 @@ function afterApprovalWrite(admin,barrier){
   }};
 }
 for(const existingQueue of [false,true]){
+  for(const reverse of [false,true]) test(`same-version confirmations ${reverse?'B then delayed A':'A then B'}; existing queue=${existingQueue}`,async t=>{
+    const {id,admin}=await fixture(t,existingQueue);
+    await approvedRecord(id);
+    const original=(await state(id)).draft;
+    const a=confirmation(id,true,'2026-12-01T08:00:00Z');
+    const b=confirmation(id,false,'2026-12-01T08:01:00Z');
+    assert.notEqual(a.fingerprint,b.fingerprint);
+    let afterB;
+    if(reverse){
+      const delayed=afterApprovalWrite(admin,async written=>{
+        assert.equal(Number(written.content_version),Number(original.content_version));
+        await approve(admin,id,b);
+        afterB=await state(id);
+      });
+      await assert.rejects(approve(delayed,id,a),/social_draft_changed/);
+      assert.deepEqual(await state(id),afterB,'stale A changes neither the queue nor Calendar after B commits');
+    }else{
+      await approve(admin,id,a);
+      assert.equal((await state(id)).queue[0].disable_comment,false);
+      await approve(admin,id,b);
+    }
+    const final=await state(id);
+    assert.equal(final.draft.content_version,original.content_version,'consent changes do not advance the content version');
+    assert.deepEqual(final.draft.content_meta.tiktokPost,b);
+    assert.equal(final.queue.length,1);assert.equal(final.queue[0].status,'scheduled');
+    assert.equal(final.queue[0].disable_comment,true,'only B settings remain scheduled');
+    assert.equal(final.calendar.length,1);assert.equal(final.queue[0].calendar_item_id,final.calendar[0].id);
+  });
+  test(`new confirmation saved but not yet synchronized rejects old confirmation; existing queue=${existingQueue}`,async t=>{
+    const {id,admin}=await fixture(t,existingQueue);await approvedRecord(id);
+    const a=confirmation(id,true,'2026-12-01T08:00:00Z'),b=confirmation(id,false,'2026-12-01T08:01:00Z');
+    const delayedA=afterApprovalWrite(admin,async writtenA=>{
+      const savedA=(await state(id)).draft;
+      const delayedB=afterApprovalWrite(admin,async writtenB=>{
+        assert.equal(Number(writtenA.content_version),Number(writtenB.content_version));
+        const before=await state(id);
+        assert.equal(before.queue.length,existingQueue?1:0);
+        await assert.rejects(syncSocialDraftToTikTokQueue(admin,OWNER,id,snapshot(savedA,a)),/social_draft_changed/);
+        assert.deepEqual(await state(id),before,'stale A cannot create or update either mirror while B waits');
+      });
+      await approve(delayedB,id,b);
+    });
+    await assert.rejects(approve(delayedA,id,a),/social_draft_changed/);
+    const final=await state(id);
+    assert.equal(final.queue[0].disable_comment,true);assert.equal(final.calendar.length,1);
+    assert.equal(final.queue[0].calendar_item_id,final.calendar[0].id);
+  });
   test(`synchronization wins before attachment; existing queue=${existingQueue}`,async t=>{
     const {id,admin}=await fixture(t,existingQueue);
     await approve(admin,id);
@@ -116,6 +182,28 @@ test('a revoked or rejected approval, stale version, wrong owner and changed sch
   }
   const final=await state(id);assert.equal(final.queue.length,0);assert.equal(final.calendar.length,0);
 });
+test('same fingerprint with a newer persisted confirmation revision still rejects the old revision',async t=>{
+  const {id,admin}=await fixture(t);
+  const a=confirmation(id,true,'2026-12-01T08:00:00Z'),b={...a,consentedAt:'2026-12-01T08:01:00Z'};
+  await approvedRecord(id,b);
+  const before=await state(id);
+  await assert.rejects(syncSocialDraftToTikTokQueue(admin,OWNER,id,snapshot(before.draft,a)),/social_draft_changed/);
+  assert.deepEqual(await state(id),before);
+});
+test('SQL refuses mismatched queue fields even with the current confirmation token',async t=>{
+  const {id,admin}=await fixture(t);const b=confirmation(id,false,'2026-12-01T08:01:00Z');
+  await approvedRecord(id,b);const before=await state(id);
+  const result=await admin.rpc('sync_approved_tiktok_draft',{p_owner:OWNER,p_draft:id,
+    p_version:Number(before.draft.content_version),p_scheduled_at:AT,p_title:'Reviewed caption',
+    p_fields:{...tiktokPostFields(b.settings),disableComment:false,consent:b}});
+  assert.equal(result.error,null);assert.equal(result.data,false);assert.deepEqual(await state(id),before);
+});
+test('legacy synchronization without an explicit consent snapshot cannot schedule work',async t=>{
+  const {id,admin}=await fixture(t);await approvedRecord(id);const before=await state(id);
+  const result=await admin.rpc('sync_approved_tiktok_draft',{p_owner:OWNER,p_draft:id,
+    p_version:Number(before.draft.content_version),p_scheduled_at:AT,p_title:'Reviewed caption',p_fields:null});
+  assert.equal(result.error,null);assert.equal(result.data,false);assert.deepEqual(await state(id),before);
+});
 test('cancelled approval cannot recreate mirrors; a fresh explicit approval of the replacement can schedule',async t=>{
   const {id,admin}=await fixture(t);
   await approve(admin,id);
@@ -132,7 +220,7 @@ test('cancelled approval cannot recreate mirrors; a fresh explicit approval of t
 });
 test('synchronization preserves provider-owned rows and paused Autopilot cancellations',async t=>{
   const {id,admin}=await fixture(t,true);
-  await rows("update mara_drafts set status='approved' where id=$1",[id]);
+  await approvedRecord(id,consent);
   const snapshot={status:'approved',scheduledAt:AT,title:'Reviewed title',caption:'Reviewed caption',
     tiktokPost:consent,contentVersion:Number((await state(id)).draft.content_version)};
   for(const status of ['posting','provider_processing','failed']){
@@ -149,7 +237,7 @@ test('synchronization preserves provider-owned rows and paused Autopilot cancell
 });
 test('failed queue synchronization rolls back its Calendar write and preserves draft approval',async t=>{
   const {id,admin}=await fixture(t);
-  await rows("update mara_drafts set status='approved' where id=$1",[id]);
+  await approvedRecord(id,consent);
   const before=await state(id);
   await db.exec(`create function pg_temp.refuse_sync_queue() returns trigger language plpgsql as $$
     begin raise exception 'queue sync fixture failure'; end $$;

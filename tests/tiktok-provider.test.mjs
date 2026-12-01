@@ -2149,6 +2149,41 @@ test("without the owner's per-post confirmation the worker sends NOTHING to TikT
   }
 });
 
+test("worker rejects older queue settings after a same-content-version confirmation changes comments", async () => {
+  const { admin, db } = await liteDb();
+  await clearAllQueueRows();
+  await saveConnection(OWNER_A);
+  const draftId = await makeDraft(OWNER_A);
+  await makeAsset(OWNER_A, draftId, { byteSize: 1024 });
+  const openId = `73645806670${OWNER_A.slice(0, 5)}`;
+  const aSettings = { ...settingsMod.EMPTY_TIKTOK_POST_SETTINGS, privacy: "SELF_ONLY", allowComment: true };
+  const bSettings = { ...aSettings, allowComment: false };
+  function confirmation(settings, consentedAt) {
+    return { version: 1, settings, creatorOpenId: openId, creatorNickname: "Voom Studio",
+      declaration: "music", consentedAt, videoDurationSec: 30,
+      fingerprint: consentMod.tiktokConsentFingerprint({ draftId, creatorOpenId: openId,
+        title: "Launch teaser", ...settingsMod.tiktokPostFields(settings),
+        assetStoragePath: `tiktok/${OWNER_A}/${draftId}-video.mp4`, assetByteSize: 1024, videoDurationSec: 30 }) };
+  }
+  const a = confirmation(aSettings, "2026-12-01T08:00:00Z");
+  const b = confirmation(bSettings, "2026-12-01T08:01:00Z");
+  const version = (await one("select content_version from public.mara_drafts where id=$1", [draftId])).content_version;
+  await db.query("update public.mara_drafts set content_meta=jsonb_build_object('tiktokPost',$2::jsonb) where id=$1", [draftId, JSON.stringify(a)]);
+  await queueMod.enqueueTikTokPublishItem(admin, enqueueInput(draftId, settingsMod.tiktokPostFields(aSettings)));
+  await db.query("update public.mara_drafts set content_meta=jsonb_build_object('tiktokPost',$2::jsonb) where id=$1", [draftId, JSON.stringify(b)]);
+  assert.equal((await one("select content_version from public.mara_drafts where id=$1", [draftId])).content_version, version);
+  assert.notEqual(a.fingerprint, b.fingerprint);
+  const tiktok = fakeTikTok();
+  const result = await workerMod.runTikTokPublishing({ db: admin, config: fakeConfig(), clientFor: () => tiktok,
+    sleep: noopSleep, inspectVideoDuration: inspectStoredVideoDuration });
+  assert.equal(result.claimed, 1); assert.equal(result.published, 0);
+  assert.deepEqual(tiktok.calls.filter(([kind]) => ["creatorInfo", "init", "chunk"].includes(kind)), []);
+  const row = await one("select status,failure_code,tiktok_publish_id from public.tiktok_publish_queue where draft_id=$1", [draftId]);
+  assert.equal(row.status, "needs_declaration"); assert.equal(row.failure_code, "tiktok_post_confirmation_required");
+  assert.equal(row.tiktok_publish_id, null);
+  assert.deepEqual((await one("select content_meta from public.mara_drafts where id=$1", [draftId])).content_meta.tiktokPost, b);
+});
+
 test("approval alone (Autopilot, campaigns, an old privacy choice or owner default) never queues a TikTok post; the owner's confirmation does, and editing withdraws it", async () => {
   const { admin, db } = await liteDb();
   await clearAllQueueRows();

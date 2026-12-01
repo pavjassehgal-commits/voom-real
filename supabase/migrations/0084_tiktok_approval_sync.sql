@@ -7,7 +7,7 @@ create or replace function public.sync_approved_tiktok_draft(
   p_owner uuid, p_draft uuid, p_version bigint, p_scheduled_at timestamptz,
   p_title text, p_fields jsonb
 ) returns boolean language plpgsql security definer set search_path = '' as $$
-declare d public.mara_drafts; q public.tiktok_publish_queue; c uuid;
+declare d public.mara_drafts; q public.tiktok_publish_queue; c uuid; s jsonb; fields jsonb;
 begin
   -- Lock even when no queue row exists: attachment and draft edits use this
   -- same owner-scoped draft lock, followed by the queue lock.
@@ -21,6 +21,28 @@ begin
     or p_scheduled_at is null or d.proposed_publish_at is distinct from p_scheduled_at then
     return false;
   end if;
+  -- Consent-only changes do not bump content_version. Require the request's
+  -- exact persisted confirmation (fingerprint, settings AND confirmation
+  -- time/identity) while holding the draft lock. Never refresh an old request
+  -- to the newest confirmation, or treat a missing token as fresh consent.
+  if jsonb_typeof(p_fields) is distinct from 'object' or not (p_fields ? 'consent')
+    or coalesce(d.content_meta->'tiktokPost','null'::jsonb) is distinct from p_fields->'consent' then
+    return false;
+  end if;
+  fields := '{}'::jsonb;
+  if p_fields->'consent' <> 'null'::jsonb then
+    s := d.content_meta#>'{tiktokPost,settings}';
+    fields := jsonb_build_object('privacyLevel',s->>'privacy',
+      'disableComment',not (s->>'allowComment')::boolean,
+      'disableDuet',not (s->>'allowDuet')::boolean,
+      'disableStitch',not (s->>'allowStitch')::boolean,
+      'brandContentToggle',(s->>'commercial')::boolean and (s->>'brandedContent')::boolean,
+      'brandOrganicToggle',(s->>'commercial')::boolean and (s->>'yourBrand')::boolean,
+      'isAigc',(s->>'aiGenerated')::boolean);
+  end if;
+  -- The queued settings must describe that confirmation, not a second stale
+  -- field snapshot. Explicit null consent still parks work undeclared.
+  if p_fields-'consent' is distinct from fields then return false; end if;
   select * into q from public.tiktok_publish_queue
     where owner_user_id=p_owner and draft_id=p_draft for update;
   if q.status in ('posting','provider_processing','published') or q.tiktok_publish_id is not null then

@@ -530,3 +530,8 @@ publishing, database, billing or email E1 changes are part of this split.
 - Decision: replace the approval service's separate TikTok Calendar/queue writes with one service-only 0084 function. Lock draft then queue; verify the saved approved version and schedule inside that transaction. Attachment can win before sync (sync refuses), or after sync (attachment withdraws both mirrors).
 - Preserve: existing approval decisions, explicit consent, 0080, 0083, queue/claim/worker functions and fresh explicit reapproval behavior. No hosted migration or provider activity is authorized.
 - Validation: the new service/SQL interleaving probes reproduce both queue-present/absent failures against the exact recovered service, and pass after correction. Embedded PostgreSQL ordering is not independent-session concurrency coverage. See docs/wave-0-completion.md for focused results and cutover gates.
+
+## 2026-12-01 — Bind TikTok synchronization to the confirmed consent revision
+
+- Consent-only settings changes do not advance the content version. Amend unapplied 0084 to require the request's exact persisted confirmation, including fingerprint, settings and confirmation time/identity, under the draft lock. Validate queue fields against that confirmation before either mirror is written. Never reread a newer confirmation and present it as the older request's authorization.
+- Keep the RPC signature, grants, rollback, approval/attachment/worker behavior and all previous version/schedule guards. No additional migration or hosted operation. Focused PGlite ordering and fake-provider worker tests pass; independent-session PostgreSQL and browser QA remain separate gates.

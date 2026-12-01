@@ -1,3 +1,16 @@
+## Wave 0 final consent correction — 1 December 2026 (local only)
+
+Targeted correction after `186b449`: amend unapplied 0084 in place; no new
+migration or function signature. Synchronization compares the original full
+confirmation and its queue settings against persisted consent under the draft
+lock. A stale same-content-version confirmation fails before either mirror.
+Focused run: 146 passed, 0 failed, 1 existing history-dependent skip (147 tests),
+including all 20 sync-race probes and worker rejection of stale comment settings.
+TypeScript and whitespace pass. Full-suite evidence is reused, not rerun.
+See `docs/wave-0-completion.md` for exact evidence and remaining staging gates.
+No hosted writes, push, merge, deployment or provider/paid-AI activity. Production,
+E1 and Release B remain untouched. Identify the local commit with `git log -1`.
+
 ## Wave 0 acceptance corrections — 30 November 2026 (local only)
 
 Latest update, 1 December: the post-recovery P2 TikTok synchronization race has

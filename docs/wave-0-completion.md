@@ -149,3 +149,47 @@ code can still bypass the new synchronization function. Rolling back to the
 preceding application restores the reported race; retain staging restrictions
 and review that rollback before using it. Production, paused E1 and Release B
 were not modified. Nothing was pushed, merged, deployed or published.
+
+## 1 December — final same-version consent correction after 186b449
+
+The previous synchronization guard checked content version but consumed settings
+from an earlier confirmation. Comment/interaction/disclosure consent changes do
+not necessarily change that version, allowing delayed A to overwrite queue
+settings after B saved and synchronized its newer confirmation. The worker
+correctly blocked publication, but the mismatched queue stranded confirmed work.
+
+Unapplied 0084 is amended in place; its function signature, service-only grants
+and rollback stay unchanged. The service includes its original full confirmation
+in the JSON payload. Under the draft lock, SQL compares it to persisted consent
+(including fingerprint, settings and confirmation time/identity) and validates
+the queue fields against those stored settings. Any mismatch returns false before
+Calendar or queue writes. No new consent is inferred from a later database read;
+no-token callers fail closed. Explicit null consent retains the existing
+undeclared-work behavior. Version/schedule checks, atomic mirrors, tenant scope,
+0083, existing approvals/claims and worker publishing safeguards are unchanged.
+
+Validation actually run:
+
+- Before correction, the 9 new targeted probes on the original `186b449` runtime
+  and SQL produced 2 expected normal-order passes and 7 expected failures,
+  including both reverse-order and both newer-saved/not-yet-synchronized cases.
+  Evidence: `/tmp/voom-wave0-consent-before.tap`.
+- Final focused run: **147 tests, 146 passed, 0 failed, 1 existing skip**:
+  `wave0-tiktok-sync-race`, `wave0-tiktok-manual`, `tiktok-provider`,
+  `tiktok-publishing-compliance`, `native-approval-review`, `wave0-boundaries`.
+  All 20 synchronization probes pass, including same-version confirmations in
+  both orderings, existing/absent rows, unchanged mirrors on stale attempts,
+  equal-fingerprint/different confirmation times, field/token mismatch,
+  replacement/revocation, provider ownership, cancellation, rollback and grants.
+  A new real-worker/fake-provider test rejects stale queue comment settings
+  without creator-info, publish-init or upload calls. The skip is the existing
+  missing-`main`-history check. Evidence: `/tmp/voom-wave0-consent-focused.tap`.
+- TypeScript (`npm run typecheck`) and whitespace (`git diff --check`) pass.
+  TypeScript log: `/tmp/voom-wave0-consent-typecheck.log`. Full-suite baseline
+  results above are reused; no full suite, lint or live browser was rerun.
+
+PGlite probes demonstrate service/SQL operation ordering, not independent-session
+PostgreSQL concurrency. That concurrency gate, independent review, protected
+browser QA and separately authorized 0083/0084 staging cutover remain open.
+0084 was not applied hosted. No other migration or provider implementation was
+changed; Production, E1 and Release B were not modified. Local commit only.

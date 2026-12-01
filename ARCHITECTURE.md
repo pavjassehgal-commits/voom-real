@@ -303,7 +303,10 @@ See `docs/wave-0-completion.md` for cutover, rollback and verification limits.
 
 The 1 December synchronization correction adds local migration 0084:
 `sync_approved_tiktok_draft` locks the owned draft then its queue and verifies
-the exact approved content version and schedule before committing Calendar and
+the exact approved content version, schedule and confirmed consent record before committing Calendar and
 queue mirrors together. The service supplies the version returned by its saved
 write/reschedule. Approval, attachment and publishing RPCs are unchanged. The
 new function is service-only and grants no approval. It is not applied hosted.
+The request carries its original confirmation, including fingerprint and
+confirmation time/identity. 0084 rejects a changed record or mismatched queue
+settings under the draft lock, even when the content version has not changed.
