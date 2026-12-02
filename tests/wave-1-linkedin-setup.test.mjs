@@ -42,7 +42,7 @@ test('LinkedIn setup selection and real status states work on desktop and phone 
   if (listenerError) throw listenerError;
   const scenarios = ['disconnected', 'connected', 'unconfigured', 'failed'].map((status, i) => ({
     name: status, width: i % 2 ? 390 : 1280, height: 900, html,
-    beforeLoad: `window.__status = ${JSON.stringify(status)}`,
+    onDocumentStart: `window.__status = ${JSON.stringify(status)}`,
     evaluate: `(async () => {
       for (let n=0; n<100 && !document.body.innerText.includes('Which channels should MARA plan for?'); n++) await new Promise(r=>setTimeout(r,20));
       await new Promise(r=>setTimeout(r,200));

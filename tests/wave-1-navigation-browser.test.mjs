@@ -24,7 +24,7 @@ test('six-entry shell works on desktop and phone, including tools, badges and dr
     const root = createRoot(document.getElementById('root'));
     window.__render = path => {
       history.replaceState(null, '', path);
-      root.render(h(Providers, {key: path, initialOwnerId: 'navigation-test-owner', initialDisplayName: 'Ada', initialEmail: 'ada@example.com', initialBusiness: null},
+      root.render(h(Providers, {key: path, initialOwnerId: 'navigation-test-owner', initialDisplayName: 'Ada', initialEmail: 'ada@example.com', initialBusiness: {owner_user_id: 'navigation-test-owner'}},
         h(AppShell, null, h('p', null, 'Existing page'))));
     };
     window.__render('/app/home');
