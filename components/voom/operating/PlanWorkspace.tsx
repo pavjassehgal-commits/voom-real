@@ -7,7 +7,7 @@ import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
-import { PlanItemCard } from "@/components/voom/operating/PlanItemCard";
+import { PlanWordsReview } from "@/components/voom/operating/PlanWordsReview";
 // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
 // lib/voom/planning-only-preview.ts when the experiment ends.
 import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
@@ -106,7 +106,7 @@ export function PlanWorkspace({
     setBusy(true); setError(""); setSpendNotice(""); setOutcome(null);
     try {
       const response = await fetch("/api/plan", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only" }),
       });
       const body = await response.json() as {
         snapshot?: WorkflowSnapshot;
@@ -190,6 +190,18 @@ export function PlanWorkspace({
           <button type="button" className={BTN.primary} disabled={busy} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
         </>}
       />
+
+      {snapshot.items.some(item => !item.approvalGranted) && <section aria-label="Week in words" className="mb-6 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
+        <h2 className="text-lg font-semibold">Your week in words</h2>
+        <p className="mt-1 text-sm text-text-2">Review ideas and captions before spending credits on pictures. Each post still needs a separate final approval.</p>
+        <ul className="mt-4 divide-y divide-line">
+          {snapshot.items.filter(item => !item.approvalGranted && item.failedStage !== "rejected").map(item => <li key={item.draftId} className="min-w-0 py-4">
+            <p className="text-sm font-semibold">{item.concept} · {item.channelLabel}</p>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm text-text-2">{item.caption}</p>
+            <button type="button" className="mt-3 min-h-11 rounded-full border border-line px-4 text-sm font-semibold" onClick={() => setOpenId(item.draftId)}>Review words</button>
+          </li>)}
+        </ul>
+      </section>}
 
       {snapshot.selectedChannels.length === 0 && (
         <div role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">
@@ -381,7 +393,7 @@ export function PlanWorkspace({
       {selected && (
         <PlanItemDialog onClose={() => setOpenId(null)} title={selected.concept}>
           <ul className="min-w-0 divide-y divide-line">
-            <PlanItemCard item={selected} mode={snapshot.mode} timeZone={snapshot.timeZone} onChanged={refresh} />
+            <PlanWordsReview key={`${ownerId}:${selected.draftId}`} ownerId={ownerId} item={selected} mode={snapshot.mode} timeZone={snapshot.timeZone} onChanged={refresh} />
           </ul>
         </PlanItemDialog>
       )}

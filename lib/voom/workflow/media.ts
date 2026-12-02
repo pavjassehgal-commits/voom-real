@@ -35,6 +35,10 @@ import { createUsageRecorder, recordUsageSafely } from "@/lib/ai/usage";
 const GENERATED_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
 export interface MediaRequest {
+  /** Optional reviewed text version for the words-first picture handoff. */
+  expectedContentVersion?: number;
+  /** Saved words supplied as context by the explicit words-first handoff. Never rewritten. */
+  approvedCaption?: string;
   ownerId: string;
   draftId: string;
   conversationId: string;
@@ -276,6 +280,13 @@ export async function produceWorkflowMedia(
   } = {},
 ): Promise<MediaOutcome> {
   const now = options.now ?? new Date();
+  const reviewedVersionStillCurrent = async () => {
+    if (request.expectedContentVersion === undefined) return true;
+    const {data,error} = await admin.from("mara_drafts").select("content_version,status")
+      .eq("owner_user_id",request.ownerId).eq("id",request.draftId).maybeSingle();
+    return !error && data?.status === "draft" && data.content_version === request.expectedContentVersion;
+  };
+  if (!await reviewedVersionStillCurrent()) return {ok:false,code:"approval_content_changed"};
   const deps: WorkflowMediaDeps = { ...defaultWorkflowMediaDeps, ...options.deps };
   const [latest, hasAsset] = await Promise.all([
     getLatestGeneration(admin, request.ownerId, request.draftId),
@@ -352,9 +363,12 @@ export async function produceWorkflowMedia(
     return { ok: false, code: codeMap[guard.code] ?? guard.code };
   }
 
-  // If already reserved (idempotent), treat as exists — no second provider call
-  if (guard.reservation.already) {
-    return { ok: true, state: "exists" };
+  // Existing reservations may belong to a paid in-flight operation; never refund them here.
+  if (guard.reservation.already) return { ok: true, state: "exists" };
+  // A concurrent text edit after reservation must not authorize a stale paid request.
+  if (!await reviewedVersionStillCurrent()) {
+    await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
+    return {ok:false,code:"approval_content_changed"};
   }
 
   if (decision.kind === "start_after_timeout") {
@@ -432,7 +446,9 @@ export async function produceWorkflowMedia(
     status: "processing",
     spend_source: isExplicit ? "user_request" : "autopilot",
     estimated_cost_usd: estimateMediaCostUsd({ mediaType: "image" }),
-    idempotency_key: `workflow:${request.draftId}:${imageGenId}`,
+    idempotency_key: request.expectedContentVersion !== undefined
+      ? `workflow-words:${request.draftId}:${request.expectedContentVersion}:${latest?.id ?? "first"}`
+      : `workflow:${request.draftId}:${imageGenId}`,
   });
   if (queueError) {
     await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
@@ -496,6 +512,12 @@ export async function produceWorkflowMedia(
 
 export function buildVisualPrompt(request: MediaRequest): string {
   const surface = request.contentType === "story" ? "9:16 full-screen Instagram Story frame" : "clean, brandable Instagram feed image";
+  if (request.approvedCaption !== undefined) return [
+    `${surface} for the concept "${request.concept}".`,
+    "Photographic, natural light, no readable text, no logos, no watermarks, no real identifiable people.",
+    `Approved caption context (do not draw these words): ${request.approvedCaption.slice(0, 500)}`,
+    request.visualBrief.slice(0, 500),
+  ].filter(Boolean).join(" ").slice(0, 1200);
   return [
     `${surface} for the concept "${request.concept}".`,
     request.visualBrief,

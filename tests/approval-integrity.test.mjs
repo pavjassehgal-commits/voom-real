@@ -497,3 +497,20 @@ test("existing data: applying 0059 keeps today's approved posts approved and the
   await db.query("update public.mara_drafts set content = 'After rollback' where id = $1", [approvedId]);
   assert.equal((await db.query("select status from public.mara_drafts where id = $1", [approvedId])).rows[0].status, "approved", "rolled back: pre-0059 behaviour");
 });
+
+test('words-first review metadata grants no publishing approval and becomes stale after a real text edit', async () => {
+  const db = await freshDb();
+  try {
+    const conversation = await seedOwner(db, OWNER_A);
+    const id = await draft(db, OWNER_A, conversation, {status:'draft'});
+    const before = (await db.query('select * from public.mara_drafts where id=$1',[id])).rows[0];
+    await db.query('update public.mara_drafts set content_meta=$2::jsonb where id=$1', [id, JSON.stringify({planWordsReview:{version:Number(before.content_version),fingerprint:'reviewed-text'}})]);
+    const reviewed = (await db.query('select content_version,status,approved_content_version from public.mara_drafts where id=$1',[id])).rows[0];
+    assert.equal(Number(reviewed.content_version),Number(before.content_version));
+    assert.equal(reviewed.status,'draft');assert.equal(reviewed.approved_content_version,null);
+    await db.query("update public.mara_drafts set content='Customer changed these words' where id=$1",[id]);
+    const edited = (await db.query('select content_version,status,approved_content_version from public.mara_drafts where id=$1',[id])).rows[0];
+    assert.equal(Number(edited.content_version),Number(before.content_version)+1);
+    assert.equal(edited.status,'draft');assert.equal(edited.approved_content_version,null);
+  } finally { await db.close(); }
+});

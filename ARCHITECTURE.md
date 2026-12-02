@@ -354,3 +354,14 @@ fields and defers completion. The existing planning-only route receives an optio
 weekly note for this run, then a fresh workflow read gates completion and a full navigation to
 Plan refreshes the shell's saved business state. No schema/publishing/permission change.
 `docs/wave-1-onboarding.md` records preservation rules, exact screens, checks and remaining QA.
+
+### Wave 1 words-first Plan (2026-12-02)
+
+Plan's explicit build uses planning_only. `PlanWordsReview` and the owner-guarded
+`/api/plan/items/[id]/words` route provide CAS text saves, non-mutating AI change proposals,
+words-only review and an explicit costed image handoff. `words-service.ts` stores a versioned
+text fingerprint in existing content_meta planning metadata; it grants no publishing approval.
+`produceWorkflowMedia` accepts an optional reviewed version/approved caption, checks freshness
+around reservation and uses existing uniqueness/refund rules for the new attempt identity.
+Existing final platform editors and Wave 0 approval/version gates remain authoritative.
+No schema change. Details, scope limits and pending browser QA: `docs/wave-1-words-first-plan.md`.

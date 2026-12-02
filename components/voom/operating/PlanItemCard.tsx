@@ -42,6 +42,7 @@ import {
 
 export function PlanItemCard(props: {
   item: WorkflowView;
+  hideImageGeneration?: boolean;
   mode: WorkflowMode;
   timeZone: string;
   onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
@@ -78,9 +79,10 @@ export function readinessSteps(item: WorkflowView): { label: string; done: boole
 }
 
 function InstagramPlanItemCard({
-  item, mode, timeZone, onChanged,
+  item, mode, timeZone, onChanged, hideImageGeneration,
 }: {
   item: WorkflowView;
+  hideImageGeneration?: boolean;
   mode: WorkflowMode;
   timeZone: string;
   onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
@@ -193,7 +195,8 @@ function InstagramPlanItemCard({
     return null;
   }
 
-  const actions = resolved2.actions.filter((action) => action.id !== "choose_production");
+  const actions = resolved2.actions.filter((action) => action.id !== "choose_production"
+    && !(hideImageGeneration && ["produce_with_mara", "regenerate_media", "retry_media"].includes(action.id)));
   const showPrimary = (action: PlanAction) => action.tone === "primary" && !action.disabled;
   const primaryActions = actions.filter(showPrimary);
   const secondaryActions = actions.filter((action) => !showPrimary(action));

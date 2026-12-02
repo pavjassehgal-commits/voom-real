@@ -618,3 +618,17 @@ lint has 0 errors / 1 pre-existing warning. Browser QA intentionally deferred to
 batch; no EPERM troubleshooting. No migration, hosted write, push or deployment. Starter gift
 and Free-plan Assisted entitlement remain undecided; current safe rules stay in place.
 Next: words-first Plan review/change requests and explicit costed picture-generation handoff.
+
+## Wave 1 Slice 4 — words-first Plan and picture handoff (2 December 2026, local only)
+
+Same isolated branch. Plan now presents saved ideas/captions, editable word review, typed AI
+change proposals, words-only confirmation and an explicit costed image handoff. Confirmed
+word receipts use existing planning metadata; final approval remains in existing platform
+controls. LinkedIn text requires no image. Plan builds are planning_only; scheduled Autopilot
+is unchanged. No captions are rewritten by image generation. Expected-version checks around
+credit reservation reject/refund unused stale requests. No migration, hosted write, push or
+deploy. Exact scope/legacy compatibility and browser risks: `docs/wave-1-words-first-plan.md`.
+Validation: 41 focused action/gate tests + 4 selected embedded-Postgres checks pass (45 total);
+TypeScript passes; targeted lint has 0 errors / 3 pre-existing media.ts warnings. Browser QA
+remains the combined Wave 1 acceptance gate. Whole-week bulk actions are not complete; next
+slice is final-approval consolidation and version-bound batch handoff with aggregate costs.

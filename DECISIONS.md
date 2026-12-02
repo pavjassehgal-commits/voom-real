@@ -579,3 +579,14 @@ a confirmed first week; preserve existing entitlement/rate/credit/approval bound
 grant starter credits or new Assisted entitlement before those business decisions are settled.
 Weekly note is run-local prompt data, not a permanent brand claim. Keep browser QA for the
 requested batch. Full implementation record: `docs/wave-1-onboarding.md`.
+
+## 2026-12-02 — Keep words confirmation separate from publishing approval
+
+Reuse content_meta planning metadata for a saved-words receipt (version + text/script hash),
+not draft status or approved_content_version. Use current CAS guards and existing database
+approval invalidation. AI text corrections are proposals until deliberately adopted/saved.
+Use current central credit pricing and atomic reservation for the explicit first-picture
+handoff, retaining captions and requiring separate final approval. Plan's explicit builds now
+narrow to planning_only. Keep legacy scheduled/approved controls and native-video consent flows.
+No migration or new price. Implement per-item first; whole-week batch orchestration follows
+combined browser acceptance. See `docs/wave-1-words-first-plan.md` for exact boundaries.
