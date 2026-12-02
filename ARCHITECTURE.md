@@ -390,3 +390,12 @@ withdrawal history and uses the existing durable batch receipts for explicit fin
 and per-item outcomes. Native consent platforms retain individual editors. Schema-first cutover,
 legacy-writer limits, historical fence reconciliation and pending native/browser gates are in
 `docs/wave-1-final-bulk-approval.md`; no hosted migration or deployment was performed.
+
+### Wave 1 final UX corrections (2026-12-03, local)
+
+Onboarding translates failed first-week builds into saved-setup/retry copy instead of the
+shared Replenish message about an existing plan. Its readiness/completion gates are unchanged.
+Words-only weekly batches validate the week once, then refresh each selected post's words and
+withdrawal history before the existing version/fingerprint/CAS confirmation. Paid generation
+and final approval retain their full-snapshot checks. The shared data-changed event remains
+responsible for the parent refresh, removing the redundant explicit refresh callback.

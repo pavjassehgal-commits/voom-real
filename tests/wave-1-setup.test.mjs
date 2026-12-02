@@ -177,3 +177,12 @@ test('all three actual screens render their blueprint headings and decisions',()
     if(step===2)for(const label of ['Instagram','TikTok','LinkedIn','1 a week','3 a week','Daily','Build my first week'])assert.ok(markup.includes(label));
   }
 });
+
+test('first-week outage messaging names generation unavailability and saved setup, not a preserved existing plan',()=>{
+ const failure={outcome:{state:'failed'},snapshot:{items:[]},error:"Your existing plan hasn't been changed. Try again."};
+ assert.equal(setup.firstWeekReady(failure),false);
+ const message=setup.firstWeekFailureMessage(failure,503);
+ assert.match(message,/Content generation is temporarily unavailable/);assert.match(message,/setup progress is saved/);assert.match(message,/Retry/);assert.doesNotMatch(message,/existing plan/);
+ assert.match(setup.firstWeekFailureMessage(failure,429),/wait a few minutes/);
+ assert.equal(setup.firstWeekFailureMessage({error:'Your account changed. Reload setup.'},409),'Your account changed. Reload setup.');
+});

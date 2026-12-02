@@ -672,3 +672,27 @@ also pending. Next: run its exact normal-terminal command from the linked docume
 combined Wave 1 browser acceptance. Before any future release, quiesce writers/drain workers,
 apply 0085 after 0084, reconcile any backfilled current-version fences on active jobs, and retain
 0085 if rolling the application back to known Wave 0. Do not present this as release-validated.
+
+## Wave 1 final UX corrections (3 December 2026, local)
+
+Starts at staging-accepted `c63e0fac74578e15cd4c8b88d6c97bf2fa075df9`, same isolated branch.
+Task A: generic failed Replenish copy claimed an existing plan was preserved even for a new,
+empty first week, and onboarding forwarded it. Onboarding now explains temporary generation
+unavailability, saved setup progress and explicit retry. Empty retryable plan storage stays;
+readiness/completion is still blocked until real content exists. No automatic/paid generation.
+Task B: caption confirmation reloaded the complete week before EACH sequential item. For seven
+selected posts in a seven-post week this meant 8 full snapshots and 56 review reads, excluding
+confirmation-service reads. It now uses 1 snapshot and 14 review reads, retaining fresh per-item
+withdrawal/version/fingerprint/owner checks and the existing CAS plus durable duplicate receipts.
+Paid picture and final approval paths keep their original full snapshots. Successful UI actions
+also stop issuing both a parent-refresh callback and the shared event; the parent already listens
+to that event. No staging timing/profiling was performed, so actual elapsed time needs recheck.
+
+Validation: 68 focused regressions passed (67 setup/weekly/words/final-UI + 1 onboarding outage
+handler); TypeScript passed; targeted lint had 0 errors/warnings. Reuse the user-reported 9/9
+native PostgreSQL and seven-area protected-staging acceptance; neither suite was repeated.
+0085, TikTok dispatch barriers, pricing and entitlements are unchanged. No provider/hosted call,
+push, deployment or migration. Next: targeted staging recheck of fresh/partial first-week outage
+copy/resume and multi-caption confirmation timing, result states and updated attention counts.
+No local implementation blocker remains for that recheck; hosting the new candidate is a
+separate step and was not performed here.

@@ -43,3 +43,10 @@ export function firstWeekRequest(ownerId: string, draft: SetupDraft): RequestIni
 export function firstWeekReady(body: {snapshot?: {items?: unknown[]}; outcome?: {state?: string}}): boolean {
   return ['added', 'already_up_to_date'].includes(body.outcome?.state ?? '') && Boolean(body.snapshot?.items?.length);
 }
+
+/** Called only after prepareSetupWeek has confirmed the owner's setup was saved. */
+export function firstWeekFailureMessage(body: {error?: string; outcome?: {state?: string}}, status: number): string {
+  if (status === 429) return 'Your setup progress is saved. Please wait a few minutes and retry building your first week.';
+  if (status >= 500 && body.outcome?.state === 'failed') return 'Content generation is temporarily unavailable. Your setup progress is saved. Retry building your first week; any posts already saved will be reused.';
+  return body.error ?? 'Your setup progress is saved, but the first week is not ready yet. Retry to fill only the missing posts.';
+}

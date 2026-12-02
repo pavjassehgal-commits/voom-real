@@ -20,7 +20,11 @@ export type WeeklyDeps={
 const strictWords:WordsDeps={credits:(db,owner,plan,now)=>getCreditSummary(db,owner,plan,now,{strict:true})};
 export async function loadWeeklyReview(admin:AdminClient,ownerId:string,deps:WeeklyDeps={}) {
   const snapshot=marketingPlanSnapshot(await (deps.snapshot??loadWorkflowSnapshot)(admin,ownerId));
-  const rows:WeeklyItem[]=await Promise.all(snapshot.items.map(async item=>{
+  const rows=await Promise.all(snapshot.items.map(item=>loadWeeklyItem(admin,ownerId,item,deps)));
+  return {rows,today:snapshot.today,until:snapshot.planValidUntil,timeZone:snapshot.timeZone};
+}
+/** Refresh just this item's review/withdrawal state; mutation still uses the existing CAS. */
+async function loadWeeklyItem(admin:AdminClient,ownerId:string,item:WeeklyItem['item'],deps:WeeklyDeps):Promise<WeeklyItem> {
     try{
       const revocation=await admin.from('post_approval_revocations').select('content_version').eq('owner_user_id',ownerId)
         .eq('draft_id',item.draftId).gte('content_version',item.contentVersion).limit(1).maybeSingle();
@@ -28,8 +32,6 @@ export async function loadWeeklyReview(admin:AdminClient,ownerId:string,deps:Wee
       return {item,revoked:Boolean(revocation.data),words:await (deps.readWords??readPlanWords)(admin,ownerId,item.draftId,deps.words??strictWords)};
     }
     catch(reason){return {item,words:null,error:reason instanceof Error?(reason.message==='credit_summary_unavailable'?'Your credit balance could not be verified. Refresh before choosing pictures.':reason.message):'Post unavailable.'};}
-  }));
-  return {rows,today:snapshot.today,until:snapshot.planValidUntil,timeZone:snapshot.timeZone};
 }
 async function approveFinal(admin:AdminClient,ownerId:string,seen:Request['items'][number]) {
   const saved=await admin.from('mara_drafts').select('id,title,content,media_brief,kind,content_meta,content_version')
@@ -147,7 +149,11 @@ export async function executeWeeklyReview(admin:AdminClient,ownerId:string,input
     }
     let result:WeeklyResult;
     try{
-      const current=await loadWeeklyReview(admin,ownerId,deps),row=current.rows.find(value=>value.item.draftId===seen.id);
+      // The batch's week was validated at entry. Refresh only this selected post for
+      // words-only work; paid/final operations keep their existing full snapshot checks.
+      const row=input.action==='words'
+        ? await loadWeeklyItem(admin,ownerId,byId.get(seen.id)!.item,deps)
+        : (await loadWeeklyReview(admin,ownerId,deps)).rows.find(value=>value.item.draftId===seen.id);
       if(!row?.words||row.words.version!==seen.version||row.words.fingerprint!==seen.fingerprint)throw new WordsError('This post changed after review. No operation was submitted for it.');
         const reason=weeklyUnavailable(row,input.batchId);if(reason)throw new WordsError(reason);
         const act=deps.act??actOnPlanWords;

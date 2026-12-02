@@ -41,7 +41,9 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       const response=await fetch('/api/plan/weekly',{method:'POST',headers:{'Content-Type':'application/json','X-VOOM-Owner':ownerId},body});
       const value=await response.json();
       if(!response.ok||value.ownerId!==ownerId||!Array.isArray(value.results))throw new Error(value.error??'The request could not be verified.');
-      setResults(value.results);if(!value.results.some((result:WeeklyResult)=>result.state==='unknown'))setPending(null);await load();onChanged();window.dispatchEvent(new Event('voom:data-changed'));
+      setResults(value.results);if(!value.results.some((result:WeeklyResult)=>result.state==='unknown'))setPending(null);await load();
+      // PlanWorkspace already refreshes on this shared event; don't request it twice.
+      window.dispatchEvent(new Event('voom:data-changed'));
     }catch(reason){setError((reason instanceof Error?reason.message:'The response was interrupted.')+' The request will not be automatically repeated. Refresh to verify each post.');setSelection([]);}
     finally{inFlight.current=false;setBusy(false);}
   }

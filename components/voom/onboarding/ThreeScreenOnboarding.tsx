@@ -10,7 +10,7 @@ import { extractBrandDescription } from '@/lib/brand/extract-actions';
 import { readBrandWebsiteLook, readBrandWebsiteText } from '@/lib/brand/website-actions';
 import { Q_GOAL, Q_INDUSTRY, Q_CUSTOMER, OB_TONE, ONBOARDING_CHANNELS } from '@/lib/voom/onboardingData';
 import { saveSetupProgress, prepareSetupWeek, completeSetupWeek } from '@/lib/voom/setup-actions';
-import { SETUP_STEPS, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, type SetupDraft } from '@/lib/voom/setup';
+import { SETUP_STEPS, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
 import type { BrandLearned } from '@/lib/voom/types';
 
 export function ThreeScreenOnboarding({ownerId, completed, initial, initialPreviews = {}, visionEnabled = false}: {
@@ -127,7 +127,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       // Explicit click only. The existing server policy and rate/entitlement guards remain authoritative.
       const response = await fetch('/api/plan', firstWeekRequest(ownerId, draft));
       const body = await response.json();
-      if (!response.ok || !firstWeekReady(body)) throw new Error(body.error ?? 'Your setup is saved, but the first week is not ready. Retry to fill only the missing posts.');
+      if (!response.ok || !firstWeekReady(body)) throw new Error(firstWeekFailureMessage(body, response.status));
       const done = await completeSetupWeek(ownerId);
       if (!done.ok) throw new Error(done.error);
       finished.current = true;

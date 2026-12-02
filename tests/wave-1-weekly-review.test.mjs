@@ -14,9 +14,9 @@ const route=await importApp('app/api/plan/weekly/route.ts');
 const OWNER='77777777-7777-4777-8777-777777777777',OTHER='88888888-8888-4888-8888-888888888888';
 const IDS=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
 const BATCH='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-let rows,words,items,actions,writes,clock,failImage,denyFinish,db;
+let rows,words,items,actions,writes,clock,failImage,denyFinish,db,revokedIds;
 function client(){return {from(table){let filters=[],patch;const q={gte(){return q},limit(){return q},select(){return q},eq(k,v){filters.push([k,v]);return q},update(value){patch=value;return q},maybeSingle:async()=>{
-  if(table==='post_approval_revocations')return {data:null,error:null};
+  if(table==='post_approval_revocations')return {data:revokedIds.has(filters.find(([key])=>key==='draft_id')?.[1])?{content_version:1}:null,error:null};
   if(table!=='mara_drafts')throw Error('unexpected table '+table);
   const row=rows.find(row=>filters.every(([k,v])=>row[k]===v));if(!row)return {data:null,error:null};
   if(patch){
@@ -39,7 +39,7 @@ const deps={approve:async(_db,owner,seen)=>{assert.equal(owner,OWNER);actions.pu
 const selection=()=>items.map(item=>({id:item.draftId,version:words[item.draftId].version,fingerprint:words[item.draftId].fingerprint}));
 const request=(action='words',overrides={})=>({action,batchId:BATCH,items:selection(),totalCredits:action==='pictures'?15:0,...overrides});
 beforeEach(()=>{
-  clock=1;rows=IDS.map(id=>({id,owner_user_id:OWNER,content_version:1,updated_at:'1',status:'draft',content_meta:{keep:'existing'}}));
+  clock=1;revokedIds=new Set();rows=IDS.map(id=>({id,owner_user_id:OWNER,content_version:1,updated_at:'1',status:'draft',content_meta:{keep:'existing'}}));
   items=IDS.map((id,index)=>({draftId:id,contentVersion:1,concept:'Post '+index,caption:'Saved customer words '+index,channel:'instagram',format:'post',localDate:'2030-01-02',publishAt:'2030-01-02T10:00:00Z',hasMedia:false,approvalGranted:false,status:'planned',queueStatus:null,connectionReady:true,failedStage:null,mediaPreviewUrl:null}));
   words=Object.fromEntries(IDS.map(id=>[id,{id,version:1,fingerprint:'a'.repeat(64),title:id,caption:'Saved customer words',mediaBrief:'Image idea',description:'',script:[],channel:'instagram',reviewed:false,imageSupported:true,hasMedia:false,credits:5,remaining:20,entitled:true}]));
   actions=[];writes=0;failImage=null;denyFinish=false;db=client();globalThis.__weeklyDb=db;globalThis.__weeklyUser=OWNER;
@@ -186,4 +186,22 @@ test('cancelled, expired, disconnected and queued posts never reach the bulk aut
 
 test('revocation history excludes a withdrawn version even when its old queue was deleted',()=>{
  readyForFinal();const row={item:items[0],words:words[IDS[0]],revoked:true};assert.match(pure.finalApprovalUnavailable(row),/withdrawn/);assert.match(pure.weeklyUnavailable(row),/new content or schedule/);
+});
+
+test('words confirmation loads the full week once, then refreshes only each selected post',async()=>{
+ let snapshots=0,wordReads=0;
+ const measured={...deps,snapshot:async(...args)=>{snapshots++;return deps.snapshot(...args);},readWords:async(...args)=>{wordReads++;return deps.readWords(...args);}};
+ const result=await service.executeWeeklyReview(db,OWNER,request(),measured);
+ assert.ok(result.results.every(row=>row.state==='succeeded'));assert.equal(snapshots,1);assert.equal(wordReads,items.length*2);assert.equal(actions.length,items.length);
+ const calls=wordReads;await service.executeWeeklyReview(db,OWNER,request(),measured);assert.equal(wordReads,calls,'duplicate uses durable receipts without re-reading/reconfirming the week');
+});
+test('targeted words reads still refuse a version changed between confirmations',async()=>{
+ const changing={...deps,act:async(...args)=>{const result=await deps.act(...args);if(args[2]===IDS[0]){words[IDS[1]].version++;rows[1].content_version++;}return result;}};
+ const result=await service.executeWeeklyReview(db,OWNER,request(),changing);
+ assert.deepEqual(result.results.map(row=>row.state),['succeeded','failed','succeeded']);assert.equal(actions.filter(row=>row.id===IDS[1]).length,0);
+});
+test('targeted words reads still refuse a newly withdrawn version between confirmations',async()=>{
+ const cancelling={...deps,act:async(...args)=>{const result=await deps.act(...args);if(args[2]===IDS[0])revokedIds.add(IDS[1]);return result;}};
+ const result=await service.executeWeeklyReview(db,OWNER,request(),cancelling);
+ assert.deepEqual(result.results.map(row=>row.state),['succeeded','failed','succeeded']);assert.match(result.results[1].message,/withdrawn/);assert.equal(actions.filter(row=>row.id===IDS[1]).length,0);
 });

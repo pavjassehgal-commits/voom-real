@@ -616,3 +616,12 @@ architecture or entitlements. Retain 0085 during any application rollback to kno
 pre-Wave-0 writers are outside the compatible cutover. Native independent-session tests remain
 blocked by macOS shared-memory EPERM and escalation policy; browser acceptance is deferred.
 Full cutover requirements and a disposable native runner: `docs/wave-1-final-bulk-approval.md`.
+
+## 2026-12-03 — Correct first-week copy and remove repeated weekly reads
+
+Keep the onboarding-specific saved-progress message at the onboarding boundary; do not change
+planner persistence, completion, pricing or provider behavior. Optimize only words-only weekly
+confirmation: retain fresh per-post owner/review/withdrawal reads and all CAS/receipt safeguards,
+while removing whole-week reloads inside that loop. Keep paid/final paths unchanged. Use the
+existing shared refresh event once. Reuse the reported 9/9 native and seven-area staging
+acceptance at c63e0fac; only the two affected UX paths need targeted staging recheck.
