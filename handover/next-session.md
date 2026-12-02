@@ -1,3 +1,34 @@
+## Wave 0 Studio cancelled-approval correction — 2 December 2026 (local only)
+
+On `fix/wave-0-staging-followup`, based on `384ca6defca08814a76d66cade8f53b9cafe9562`.
+Studio now derives cancelled Instagram approval from the existing saved rejected
+status. Readiness fails with an explanation; Preview shows Approval cancelled
+and blocks continuation to scheduling. Schedule shows the same state, makes no
+claim that the post will go live, disables scheduling and guards the handler.
+Editing and saving remain available, without sending a status reset. No SQL,
+API, queue, publishing or approval-version behavior changed.
+
+Focused validation: **14 passed, 0 failed, 1 browser test opt-in skipped** via
+`node --test tests/studio-cancelled-approval.test.mjs tests/redesign-batch-2.test.mjs`.
+Coverage includes actual page markup and Schedule handlers for rejected, draft
+and approved records, direct cancelled-handler refusal even with stale readiness
+props, retained save access and unchanged versioned save/approve behavior.
+Browser fixture bundle parses; TypeScript, changed-file ESLint and whitespace
+checks pass. Logs: `/tmp/voom-studio-cancelled-focused.log` and
+`/tmp/voom-studio-cancelled-typecheck.log`.
+
+Real-browser acceptance was attempted once and blocked before browser launch by
+`listen EPERM: operation not permitted 127.0.0.1`; no browser scenarios ran.
+Run the smallest Studio browser check locally from this worktree:
+```sh
+VOOM_RUN_STUDIO_BROWSER=1 node --test --test-name-pattern='Studio real browser' tests/studio-cancelled-approval.test.mjs
+```
+It covers cancelled save/reload/navigation and normal draft/approved scheduling
+using real components and synthetic local APIs only. Hosted acceptance for this
+new correction remains pending. Earlier Wave 0 evidence is reused, not rerun.
+No push, deploy, migration, hosted write or Production change.
+Identify this correction's commit with `git log -1` on this branch.
+
 ## Wave 0 final editor recovery — 2 December 2026 (local only)
 
 Recovered the existing three-file uncommitted patch on

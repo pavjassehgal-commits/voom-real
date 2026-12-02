@@ -33,6 +33,12 @@ export interface CreateDraft {
   tiktokConsent: boolean;
 }
 
+export const CANCELLED_APPROVAL_EXPLANATION = "This post was cancelled or rejected and cannot be approved or scheduled again. You can still edit and save its content. Create a new post, then save and review it before approving.";
+
+export function isInstagramApprovalCancelled(draft: CreateDraft): boolean {
+  return draft.channel === "instagram" && draft.status === "rejected";
+}
+
 export const INSTAGRAM_CAPTION_LIMIT = 2200;
 export const INSTAGRAM_HASHTAG_LIMIT = 30;
 export const TIKTOK_CAPTION_LIMIT = 2200;
@@ -58,7 +64,9 @@ export function readinessChecks(draft: CreateDraft): ReadinessCheck[] {
       checks.push({ label: `Caption ${length.toLocaleString("en-US")} / ${INSTAGRAM_CAPTION_LIMIT.toLocaleString("en-US")}`, detail: length ? "The first line shows before “more”" : "Add a caption before approving", ok: length > 0 && length <= INSTAGRAM_CAPTION_LIMIT });
       checks.push({ label: `Hashtags ${draft.hashtags.length}`, detail: `Instagram allows up to ${INSTAGRAM_HASHTAG_LIMIT}`, ok: draft.hashtags.length <= INSTAGRAM_HASHTAG_LIMIT });
     }
-    checks.push(blockers.length
+    checks.push(isInstagramApprovalCancelled(draft)
+      ? { label: "Approval cancelled", detail: CANCELLED_APPROVAL_EXPLANATION, ok: false }
+      : blockers.length
       ? { label: "Not ready to approve", detail: blockers.join(" "), ok: false }
       : { label: "Ready to approve", detail: "Meets Voom’s approval rules for this format", ok: true });
     return checks;

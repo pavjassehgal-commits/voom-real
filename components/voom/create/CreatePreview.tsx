@@ -6,7 +6,7 @@ import { Icon } from "@/components/voom/icons";
 import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
 import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
-import type { CreateDraft, ReadinessCheck } from "@/lib/voom/create-readiness";
+import { isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 
@@ -24,14 +24,15 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
     const onChanged = () => router.refresh();
     open(draft.editor === "social" ? <SocialEditorModal draftId={draft.id} onChanged={onChanged} /> : <PostEditorModal postId={draft.id} onChanged={onChanged} />);
   };
+  const approvalCancelled = isInstagramApprovalCancelled(draft);
   const failing = checks.filter((check) => !check.ok).length;
-  const ready = failing === 0 && connected !== false;
+  const ready = !approvalCancelled && failing === 0 && connected !== false;
 
   return (
     <div className="min-w-0 pb-24">
       <PageHeader
         title={`Preview your ${draft.typeLabel.replace(/^Instagram /, "")}`}
-        subtitle={<span className="flex flex-wrap items-center gap-2 text-[14px]"><StatusChip status={draft.status === "approved" ? "scheduled" : "draft"} label={draft.status === "approved" ? "Approved" : "Draft"} small /><span>Saved in Voom · nothing is published from this step</span></span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2 text-[14px]"><StatusChip status={approvalCancelled ? "rejected" : draft.status === "approved" ? "scheduled" : "draft"} label={approvalCancelled ? "Approval cancelled" : draft.status === "approved" ? "Approved" : "Draft"} small /><span>Saved in Voom · nothing is published from this step</span></span>}
         actions={<CreateStepper step={2} />}
       />
 
@@ -62,13 +63,13 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
 
         <aside className="flex min-w-0 flex-col gap-5">
           <section className="voom-card p-5 sm:p-6" aria-labelledby="preview-channels">
-            <h2 id="preview-channels" className="text-[16px] font-semibold text-text">Ready for 1 channel</h2>
+            <h2 id="preview-channels" className="text-[16px] font-semibold text-text">{approvalCancelled ? "Approval cancelled" : "Ready for 1 channel"}</h2>
             <div className="mt-3 flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-3">
                 <ChannelGlyph channel={draft.channel} size={24} />
                 <span className="min-w-0"><span className="block font-semibold text-text">{CHANNEL_NAME[draft.channel]}</span><span className="block truncate text-[12.5px] text-text-2">{draft.typeLabel}</span></span>
               </span>
-              <StatusChip status={ready ? "published" : connected === false ? "connection_required" : "needs_approval"} label={ready ? "Ready" : connected === false ? "Not connected" : `${failing} to fix`} small />
+              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : connected === false ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : connected === false ? "Not connected" : `${failing} to fix`} small />
             </div>
             <p className="mt-4 text-[12.5px] leading-relaxed text-text-3">Each Voom post goes to one channel. To post on another channel, create a separate post for it.</p>
           </section>
@@ -84,8 +85,8 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
       <StepFooter>
         <button type="button" onClick={openEditor} className="inline-flex items-center gap-2 text-[14px] font-medium text-text-2 hover:text-text"><Icon name="back" size={15} /> Back to compose</button>
         <div className="flex gap-2.5">
-          <Link href={`/app/content/${draft.id}`} className={cx(BTN.quiet, "rounded-full")}>Save draft</Link>
-          <Link href={`/app/studio/${draft.id}/schedule`} className={BTN.primary}>Continue to schedule <Icon name="arrow" size={15} /></Link>
+          <Link href={`/app/content/${draft.id}`} className={cx(BTN.quiet, "rounded-full")}>{approvalCancelled ? "View saved content" : "Save draft"}</Link>
+          {approvalCancelled ? <button type="button" disabled className={BTN.primary}>Approval cancelled</button> : <Link href={`/app/studio/${draft.id}/schedule`} className={BTN.primary}>Continue to schedule <Icon name="arrow" size={15} /></Link>}
         </div>
       </StepFooter>
     </div>

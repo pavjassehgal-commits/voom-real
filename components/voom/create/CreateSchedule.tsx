@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/voom/icons";
 import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
-import type { CreateDraft, ReadinessCheck } from "@/lib/voom/create-readiness";
+import { CANCELLED_APPROVAL_EXPLANATION, isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { StepFooter } from "./CreatePreview";
@@ -43,6 +43,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ at: string } | null>(null);
 
+  const approvalCancelled = isInstagramApprovalCancelled(draft);
   const failing = checks.filter((check) => !check.ok);
   const scheduleCheck = when === "pick" && local ? checkSchedule({ date: local.slice(0, 10), time: local.slice(11, 16), timeZone: draft.timeZone ?? DEFAULT_TIMEZONE, original: draft.scheduledAt }) : null;
   const iso = scheduleCheck?.ok ? scheduleCheck.publishAt : null;
@@ -71,7 +72,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
   }
 
   async function schedule() {
-    if (!iso) return;
+    if (approvalCancelled || !iso) return;
     setBusy("schedule"); setError("");
     if (!isInstagram) {
       // Save the chosen time, then confirm privacy/consent in the publishing editor.
@@ -101,6 +102,8 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
     <div className="min-w-0 pb-24">
       <PageHeader title={`Schedule your ${draft.typeLabel.replace(/^Instagram /, "")}`} subtitle={<span className="text-[14px]">{draft.title || "Untitled"} · saved in Voom</span>} actions={<CreateStepper step={3} />} />
 
+      {approvalCancelled && <p role="status" className="mb-4 rounded-[16px] bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]"><strong>Approval cancelled.</strong> {CANCELLED_APPROVAL_EXPLANATION}</p>}
+
       {error && <div role="alert" className="mb-4 rounded-[16px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">{error}</div>}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -112,7 +115,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
                 <input type="datetime-local" value={local} onChange={(event) => { setLocal(event.target.value); setWhen("pick"); }}
                   aria-label="Date and time" className={cx(BTN.field, "mt-3 w-full")} />
               </Option>
-              <Option selected={when === "unscheduled"} onSelect={() => setWhen("unscheduled")} title="Keep it unscheduled" detail="Stays in Content › Drafts with no date. Save it as a draft." />
+              <Option selected={when === "unscheduled"} onSelect={() => setWhen("unscheduled")} title="Keep it unscheduled" detail={approvalCancelled ? "Save without a date. Approval remains cancelled." : "Stays in Content › Drafts with no date. Save it as a draft."} />
             </div>
           </section>
 
@@ -122,7 +125,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
               <span className="flex items-center gap-3"><ChannelGlyph channel={draft.channel} size={26} /><span><span className="block font-semibold text-text">{CHANNEL_NAME[draft.channel]}</span><span className="block text-[13px] text-text-2">{draft.typeLabel}</span></span></span>
               <span className="flex items-center gap-3">
                 <span className="text-[14px] font-semibold text-text">{iso ? new Intl.DateTimeFormat("en-US", { timeZone: draft.timeZone ?? DEFAULT_TIMEZONE, hour: "numeric", minute: "2-digit" }).format(new Date(iso)) : "No time"}</span>
-                <StatusChip status={connected === false ? "connection_required" : failing.length ? "needs_approval" : "published"} label={connected === false ? "Not connected" : failing.length ? `${failing.length} to fix` : "Ready"} small />
+                <StatusChip status={approvalCancelled ? "rejected" : connected === false ? "connection_required" : failing.length ? "needs_approval" : "published"} label={approvalCancelled ? "Approval cancelled" : connected === false ? "Not connected" : failing.length ? `${failing.length} to fix` : "Ready"} small />
               </span>
             </div>
           </section>
@@ -135,7 +138,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
                 <Link href="/app/automations" className="text-[13.5px] font-medium text-[var(--brand-ink)] hover:opacity-80">Automation settings</Link>
               </div>
               <p className="mt-1 text-[14px] leading-relaxed text-text-2">
-                {isInstagram
+                {approvalCancelled ? CANCELLED_APPROVAL_EXPLANATION : isInstagram
                   ? "Nothing publishes without approval. As the workspace owner, scheduling this post approves exactly the version you previewed."
                   : `${CHANNEL_NAME[draft.channel]} requires you to confirm privacy and consent for each post. Scheduling opens the publishing settings where you confirm it.`}
               </p>
@@ -154,13 +157,13 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
             <span className="min-w-0"><span className="block truncate text-[15px] font-semibold text-text">{draft.title || "Untitled"}</span><span className="block text-[13px] text-text-2">{draft.typeLabel} · 1 channel</span></span>
           </div>
           <div className="mt-4 rounded-[16px] border border-[var(--brand-line)] bg-[var(--brand-soft-2)] p-4">
-            <div className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-ink)]">Goes live</div>
-            <div className="mt-1 text-[20px] font-bold tracking-[-0.02em] text-text">{goesLive ?? "Not scheduled"}</div>
-            <div className="mt-0.5 text-[13px] text-text-2">{goesLive ? `Business time · ${draft.timeZone ?? DEFAULT_TIMEZONE}` : "Saved as a draft without a date"}</div>
+            <div className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-ink)]">{approvalCancelled ? "Approval cancelled" : "Goes live"}</div>
+            <div className="mt-1 text-[20px] font-bold tracking-[-0.02em] text-text">{approvalCancelled ? "Not scheduled" : goesLive ?? "Not scheduled"}</div>
+            <div className="mt-0.5 text-[13px] text-text-2">{approvalCancelled ? "This post cannot be scheduled." : goesLive ? `Business time · ${draft.timeZone ?? DEFAULT_TIMEZONE}` : "Saved as a draft without a date"}</div>
           </div>
           <dl className="mt-4 space-y-2.5 text-[14px]">
             <Row label="Channel" value={CHANNEL_NAME[draft.channel]} />
-            <Row label="Approval" value={isInstagram ? "Owner — scheduling approves" : "Confirmed in publishing settings"} />
+            <Row label="Approval" value={approvalCancelled ? "Approval cancelled" : isInstagram ? "Owner — scheduling approves" : "Confirmed in publishing settings"} />
             <Row label="Ad spend" value="None (organic)" />
           </dl>
           <div className={cx("mt-4 flex items-start gap-2 rounded-[14px] px-3.5 py-3 text-[13.5px]", failing.length ? "bg-[var(--amber-soft)] text-[var(--amber)]" : "bg-[var(--green-soft)] text-[var(--green)]")}>
@@ -174,8 +177,8 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       <StepFooter>
         <Link href={`/app/studio/${draft.id}`} className="inline-flex items-center gap-2 text-[14px] font-medium text-text-2 hover:text-text"><Icon name="back" size={15} /> Back to preview</Link>
         <div className="flex gap-2.5">
-          <button type="button" className={cx(BTN.quiet, "rounded-full")} disabled={busy !== null} onClick={() => void saveDraft()}>{busy === "save" ? "Saving…" : "Save draft"}</button>
-          <button type="button" className={BTN.primary} disabled={busy !== null || when !== "pick" || !local || (isInstagram && failing.length > 0)} onClick={() => void schedule()}>
+          <button type="button" className={cx(BTN.quiet, "rounded-full")} disabled={busy !== null} onClick={() => void saveDraft()}>{busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save draft"}</button>
+          <button type="button" className={BTN.primary} disabled={approvalCancelled || busy !== null || when !== "pick" || !local || (isInstagram && failing.length > 0)} onClick={() => void schedule()}>
             {busy === "schedule" ? "Scheduling…" : isInstagram ? "Schedule post" : "Confirm and schedule"} <Icon name="arrow" size={15} />
           </button>
         </div>
