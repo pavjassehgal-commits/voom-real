@@ -342,3 +342,15 @@ New `/app/home`, `/app/library`, `/app/results` pages reuse Today/Content/Perfor
 inside the same authenticated shell; the original routes survive. No read model or schema
 changes. Plan's badge reuses the bell's owner-scoped attention count. Mapping and validation:
 `docs/wave-1-navigation.md`. Broader Plan/Library workflow consolidation remains later work.
+
+### Wave 1 three-screen setup (2026-12-02)
+
+The onboarding route now uses `ThreeScreenOnboarding`. Pure draft/flow helpers live in
+`lib/voom/setup.ts`, server validation in `setup-schema.ts`, and authenticated progress,
+prepare and completion actions in `setup-actions.ts`. Progress is a namespaced answer in the
+existing Brand Kit version table, plus an owner-bound local recovery copy; it is not confirmed
+brand context. `saveOnboarding` has a narrow three-screen option that preserves uncollected
+fields and defers completion. The existing planning-only route receives an optional bounded
+weekly note for this run, then a fresh workflow read gates completion and a full navigation to
+Plan refreshes the shell's saved business state. No schema/publishing/permission change.
+`docs/wave-1-onboarding.md` records preservation rules, exact screens, checks and remaining QA.

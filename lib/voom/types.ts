@@ -191,6 +191,8 @@ export interface BusinessProfileInput {
  * it can never fail the onboarding itself.
  */
 export interface OnboardingInput extends BusinessProfileInput {
+  /** Three-screen setup saves details first; completion waits for a confirmed first week. */
+  setupFlow?: "three_screen";
   website?: string;
   /** Brand Kit v2 (slice 3): written into brand kit version 1 alongside the core answers. */
   kit?: OnboardingKitInput;

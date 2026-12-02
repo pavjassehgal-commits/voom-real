@@ -567,3 +567,15 @@ Expose existing approvals/MARA/automations within Plan and content/calendar with
 do not claim the later unified workflow/data surfaces are implemented. Hide Campaigns/Contacts
 from the menu as directed, retain deep links and existing search access. Backend email/YouTube
 behavior and all publishing/approval permissions remain unchanged. No migration or new flag.
+
+## 2026-12-02 — Three-screen setup reuses Brand Kit versions and planning-only execution
+
+Store resumable progress under `answers.onboarding_setup_v1` in existing owner-scoped Brand
+Kit versions, keeping confirmed fields separate. Keep an owner-keyed local recovery copy for
+edits pending the debounced save. Avoid a migration/new persistence service. Reuse website/
+brand extraction and asset editors. Defer uncollected avoid/facts/voice-sample questions to
+Brand, preserving existing data. Complete only after explicit planning-only generation yields
+a confirmed first week; preserve existing entitlement/rate/credit/approval boundaries. Do not
+grant starter credits or new Assisted entitlement before those business decisions are settled.
+Weekly note is run-local prompt data, not a permanent brand claim. Keep browser QA for the
+requested batch. Full implementation record: `docs/wave-1-onboarding.md`.

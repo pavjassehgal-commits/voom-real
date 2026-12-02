@@ -2112,3 +2112,26 @@ test("an authorized, unpaused Assisted owner still gets both lifecycle email pro
   assert.ok(!again.actionsTaken.some((action) => action.type === "email_flow_proposed"), "existing flows are not re-proposed");
   assert.equal(admin.tables.get("voom_email_flows").length, 2);
 });
+
+test('setup weekly note reaches real planning prompts without paid-media or approval side effects', async () => {
+  const captured = [];
+  const admin = createMemoryAdmin(adminSeed({preferredChannels: ['Instagram'], businessOverrides: {
+    content_frequency: 'weekly', automation_level: 'manual', onboarding_completed: false,
+  }}));
+  const result = await service.runOwnerWorkflow(admin, {
+    ownerId: OWNER, now: NOW, trigger: 'replenish', stage: 'planning_only', weeklyNote: 'Terrace opens Saturday.',
+    planningDeps: {provider: structuredProvider(captured), performanceContext: async () => null},
+  });
+  assert.equal(result.created, 1);
+  assert.equal(captured[0].weeklyNote, 'Terrace opens Saturday.');
+  assert.equal(admin.tables.get('mara_drafts').length, 1);
+  assert.equal(admin.tables.get('instagram_publish_queue')?.length ?? 0, 0);
+  assert.equal(admin.tables.get('mara_pending_actions')?.length ?? 0, 0);
+  assert.equal(admin.tables.get('mara_media_generations')?.length ?? 0, 0);
+  const again = await service.runOwnerWorkflow(admin, {
+    ownerId: OWNER, now: NOW, trigger: 'replenish', stage: 'planning_only', weeklyNote: 'Terrace opens Saturday.',
+    planningDeps: {provider: structuredProvider(captured), performanceContext: async () => null},
+  });
+  assert.equal(again.created, 0);
+  assert.equal(admin.tables.get('mara_drafts').length, 1);
+});

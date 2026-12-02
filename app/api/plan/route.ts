@@ -62,12 +62,17 @@ export async function POST(request: Request) {
   // it past the mode's policy). No owner identity is ever read from the body —
   // the run always operates on the authenticated owner below.
   let stage: "planning_only" | undefined;
+  let weeklyNote: string | undefined;
   try {
-    const body = await request.json() as { cadence?: unknown; stage?: unknown };
+    const body = await request.json() as { cadence?: unknown; stage?: unknown; weeklyNote?: unknown };
     if (typeof body.cadence === "string" && (CADENCES as readonly string[]).includes(body.cadence)) {
       cadence = normalizeCadence(body.cadence);
     }
     if (body.stage === "planning_only") stage = "planning_only";
+    if (body.weeklyNote !== undefined) {
+      if (typeof body.weeklyNote !== "string" || body.weeklyNote.length > 800) return Response.json({error: "Shorten this week's note to 800 characters."}, {status: 400});
+      weeklyNote = body.weeklyNote.trim();
+    }
   } catch { /* an empty body is fine */ }
 
   // Modest rate limit: plan building calls MARA and media providers.
@@ -84,7 +89,7 @@ export async function POST(request: Request) {
   try {
     // An explicit owner request is the "replenish" trigger. The service reads
     // the account's saved mode itself; Manual stays Manual throughout.
-    const run = await runOwnerWorkflow(admin, { ownerId: user.id, cadence, stage, trigger: "replenish" });
+    const run = await runOwnerWorkflow(admin, { ownerId: user.id, cadence, stage, weeklyNote, trigger: "replenish" });
     const snapshot = marketingPlanSnapshot(await loadWorkflowSnapshot(admin, user.id));
     const outcome = planReplenishOutcome(run, snapshot);
     // AI Media Spend Control: a refused automatic generation is NOT a failed

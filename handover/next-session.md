@@ -604,3 +604,17 @@ Mapping of all 14 former entries: `docs/wave-1-navigation.md`. No migrations or 
 Checks: 49 passed, 0 failed, 1 browser skipped for loopback EPERM; TypeScript and targeted lint
 passed. Pending browser command is in that document. Next slice: resumable three-screen setup
 and first-week creation; resolve starter-credit/Assisted entitlement before changing defaults.
+
+## Wave 1 Slice 3 — three-screen resumable setup (2 December 2026, local only)
+
+`/app/onboarding` now uses the three blueprint screens and real first-week handoff. Progress
+uses existing Brand Kit versions plus an owner-bound local recovery copy; signed URLs are not
+persisted. Business creation waits for the final click; completion waits for a confirmed
+planning-only week. Retries reuse the unique owner business and existing slots. Uncollected
+rules/facts/voice/budget/consent and existing assets are preserved. Completed accounts bypass
+setup. Details and 11-topic mapping: `docs/wave-1-onboarding.md`.
+Focused checks: 37 + 1 workflow-note + 1 page-contract tests pass. TypeScript passes; targeted
+lint has 0 errors / 1 pre-existing warning. Browser QA intentionally deferred to the Slice 1–3
+batch; no EPERM troubleshooting. No migration, hosted write, push or deployment. Starter gift
+and Free-plan Assisted entitlement remain undecided; current safe rules stay in place.
+Next: words-first Plan review/change requests and explicit costed picture-generation handoff.

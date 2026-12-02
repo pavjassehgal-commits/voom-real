@@ -88,6 +88,8 @@ export interface WorkflowRunInput {
    * planning-only regardless of what is requested.
    */
   stage?: WorkflowStage;
+  /** Optional owner context for this explicit run only, never a permanent brand fact. */
+  weeklyNote?: string;
   /**
    * Test seam only: the provider-side effects of the media stage (see
    * lib/voom/workflow/media.ts). Production callers never pass this, so the
@@ -218,6 +220,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     trigger,
     selectedChannels,
     brandKit,
+    weeklyNote: input.weeklyNote,
     targetDates: input.targetDates,
     channelCoverage: input.channelCoverage,
     mediaDeps: input.mediaDeps,
@@ -241,6 +244,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
 }
 
 interface PortContext {
+  weeklyNote?: string;
   ownerId: string;
   businessId: string;
   business: Record<string, unknown>;
@@ -427,6 +431,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         slot,
         plannedConcepts,
         brandKit: context.brandKit ?? null,
+        weeklyNote: context.weeklyNote,
         performance: slot.channel === "instagram" ? await performanceContextForPlanning() : null,
         ...(context.planningDeps?.provider ? { provider: context.planningDeps.provider } : {}),
       };
@@ -927,6 +932,7 @@ export async function generateWorkflowPlannedContent(input: {
   trendOpportunity?: TrendPromptContext | null;
   /** Brand Kit extras (migration 0075); null/absent = prompts unchanged. */
   brandKit?: BrandKitPromptContext | null;
+  weeklyNote?: string;
   /** Test seam only; production uses the configured AI provider. */
   provider?: AiProvider;
 }): Promise<GeneratedContent> {
@@ -957,7 +963,7 @@ export async function generateWorkflowPlannedContent(input: {
     const plan = await (input.provider ?? createAiProvider()).structured({
       messages: [
         { role: "system", content: plannedContentSystemPrompt({ trendEvidence: Boolean(input.trendOpportunity), brandKit: input.brandKit ?? null }) },
-        { role: "user", content: JSON.stringify(payload) },
+        { role: "user", content: JSON.stringify(input.weeklyNote ? {...payload, weeklyNote: input.weeklyNote.slice(0, 800)} : payload) },
       ],
       temperature: 0.7,
       maxTokens: slot.channel === "youtube" && slot.format === "video" ? 2200 : 1500,

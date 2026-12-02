@@ -49,14 +49,16 @@ test("setup keeps the real save path, validation and the completed-account redir
   const [wizard, page, complete] = await Promise.all([
     code("components/voom/onboarding/OnboardingWizard.tsx"), read("app/app/onboarding/page.tsx"), code("components/voom/onboarding/SetupComplete.tsx"),
   ]);
-  assert.match(page, /business\?\.onboarding_completed/);
+  assert.match(page, /loadSetupState\(\)/, "owner-scoped resume and completion are read on the server");
   // An onboarded account opening setup is sent on by the wizard, using what the
   // server said when it FIRST mounted. The page itself must not redirect: the
   // save action's /app revalidation re-renders this page, and a server redirect
   // then would hide the completion summary. (The Brand Kit v2 wizard adopted this
   // in Phase C of handover/merge-plan.md, 2026-11-02; the page also passes
   // `visionEnabled` for its image-reading screen.)
-  assert.match(page, /<OnboardingWizard visionEnabled=\{isAiVisionConfigured\(\)\} completedOnServer=\{Boolean\(business\?\.onboarding_completed\)\} \/>/);
+  assert.match(page, /<ThreeScreenOnboarding/);
+  assert.match(page, /completed=\{state.completed\}/);
+  assert.match(page, /initial=\{state.draft\}/);
   assert.doesNotMatch(page, /redirect\(/, "no server redirect inside the save action's re-render");
   assert.match(wizard, /const \[finishedBeforeMount\] = useState\(completedOnServer\)/, "the bypass is decided once, at mount");
   assert.match(wizard, /if \(finishedBeforeMount\) router\.replace\("\/app"\)/, "an onboarded account never restarts setup");

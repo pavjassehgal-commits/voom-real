@@ -30,6 +30,11 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Your session has expired. Please log in again." };
 
+  if (input.setupFlow === "three_screen" && (!input.displayName.trim() || !input.brandName.trim()
+    || input.brandDescription.trim().split(/\s+/).filter(Boolean).length < 5 || !input.industry || !input.mainGoal
+    || !input.preferredChannels.some(channel => ["Instagram", "TikTok", "LinkedIn"].includes(channel)))) {
+    return {ok: false, error: "Confirm your business details and choose a channel before building the week."};
+  }
   const supabase = await createClient();
 
   const { error: profileError } = await supabase
@@ -43,9 +48,10 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   // checked again. Migration 0071 enforces the same rule in the database.
   const requestedMode = onboardingAutomationMode(input.automationLevel);
   const { data: currentPlan, error: planError } = await supabase.from("businesses")
-    .select("plan").eq("owner_user_id", user.id).maybeSingle();
+    .select("plan,onboarding_completed").eq("owner_user_id", user.id).maybeSingle();
   // Do not guess whether to insert when the owner-scoped read is unavailable.
   if (planError) return { ok: false, error: saveError(planError) };
+  if (input.setupFlow && currentPlan?.onboarding_completed) return {ok: false, error: "Setup is already complete. Open your Plan."};
   const onboardingMode = requestedMode && !planError
     && canUseAutomationMode(normalizePlan((currentPlan as { plan?: string | null } | null)?.plan), requestedMode)
     ? requestedMode : null;
@@ -58,7 +64,7 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
       main_goal: input.mainGoal || null,
       brand_personality: input.brandPersonality,
       preferred_channels: input.preferredChannels,
-      monthly_ad_budget: input.monthlyAdBudget || null,
+      ...(!input.setupFlow ? {monthly_ad_budget: input.monthlyAdBudget || null} : {}),
       content_frequency: input.contentFrequency || null,
       // Onboarding saves the canonical mode its answer describes (Manual or
       // Assisted — never Autopilot). An unknown or skipped answer leaves the
@@ -70,10 +76,17 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   // business without a plan would therefore validate Assisted against the
   // candidate row's default Free plan. Never send or trust a client plan:
   // update the existing owner row under RLS; only genuinely new rows insert.
-  const saved = currentPlan
+  let saved = currentPlan
     ? await supabase.from("businesses").update(businessValues)
         .eq("owner_user_id", user.id).select("id").maybeSingle()
     : await supabase.from("businesses").insert(businessValues).select("id").single();
+  // The unique owner key prevents two tabs from inserting two businesses.
+  // An ambiguous/retried INSERT reuses the owner row, without sending a client plan.
+  if (input.setupFlow && saved.error?.code === "23505") {
+    const latest = await supabase.from("businesses").select("id,onboarding_completed").eq("owner_user_id", user.id).maybeSingle();
+    if (latest.error || !latest.data || latest.data.onboarding_completed) return {ok: false, error: GENERIC_ERROR};
+    saved = await supabase.from("businesses").update(businessValues).eq("owner_user_id", user.id).select("id").maybeSingle();
+  }
   const businessError = saved.error;
   if (businessError) return { ok: false, error: saveError(businessError) };
   if (!saved.data) return { ok: false, error: GENERIC_ERROR };
@@ -89,18 +102,30 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   // become brand kit version 1 (or the next version after a restart).
   // Required persistence: completion is recorded only after the kit is saved.
   // A run with no uploads carries the previous images over.
+  const answers = brandKitAnswersFromOnboarding(checked);
+  if (input.setupFlow) {
+    // These former wizard questions now live on Brand; setup never clears them.
+    for (const key of ["avoid", "notes", "facts_confirmed", "voice_samples"]) delete answers[key];
+    // Progress may have started before an existing kit was edited elsewhere.
+    // Confirmed assets are retained; new uploads are added within the existing caps.
+    const previous = await supabase.from("brand_kits").select("assets").eq("owner_user_id", user.id).order("version", {ascending: false}).limit(1).maybeSingle();
+    const existingAssets = cleanBrandAssets(previous.data?.assets ?? []);
+    if (previous.error || !existingAssets) return {ok: false, error: "Your saved brand images could not be confirmed. Retry safely."};
+    for (const asset of existingAssets) if (!assets.some(item => item.path === asset.path)) assets.push(asset);
+    if (!cleanBrandAssets(assets)) return {ok: false, error: "Your saved and new images exceed the Brand Kit limits. Manage images on Brand before retrying."};
+  }
   const appended = await appendBrandKitVersion(supabase, user.id, {
     source: "onboarding",
-    answers: brandKitAnswersFromOnboarding(checked),
+    answers,
     ...(input.kit ? { brief: input.kit.brief } : {}),
     ...(assets.length ? { assets } : {}),
-    changeSummary: "Onboarding completed",
+    changeSummary: input.setupFlow ? "Setup business details confirmed" : "Onboarding completed",
     skipUnchanged: true,
   });
   if (!appended) return { ok: false, error: "Your basic business details were saved, but your complete Brand Kit was not confirmed. Keep this setup open and retry; your answers are still here." };
   // Keep existing businesses' completion state intact; a new business remains
   // incomplete until BOTH required records have been confirmed.
-  const completed = await supabase.from("businesses").update({ onboarding_completed: true })
+  const completed = input.setupFlow ? {error: null, data: {id: saved.data.id}} : await supabase.from("businesses").update({ onboarding_completed: true })
     .eq("owner_user_id", user.id).select("id").maybeSingle();
   if (completed.error || !completed.data) return { ok: false, error: "Your business details and Brand Kit were saved, but setup completion could not be confirmed. Retry to finish; the saved Brand Kit will be reused." };
 

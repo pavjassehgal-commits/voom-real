@@ -37,6 +37,7 @@ export interface BrandAssetsEditorProps {
   previews: Record<string, string>;
   visionEnabled: boolean;
   disabled?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   /** Paths already saved in the kit: removing one only drops it from the list (the Brand page deletes it on Save). */
   savedPaths?: ReadonlySet<string>;
   onAdd: (asset: BrandAsset, previewUrl: string | null, computed: { primary: string | null; secondary: string | null } | null) => void;
@@ -75,11 +76,12 @@ function Thumb({ url, label }: { url?: string; label: string }) {
     : <div aria-label={label} className="grid h-20 w-20 flex-none place-items-center rounded-[12px] border border-line bg-surface-2 text-text-3"><Icon name="img" size={18} /></div>;
 }
 
-export function BrandAssetsEditor({ assets, colours, previews, visionEnabled, disabled, savedPaths, onAdd, onText, onRemove, onColours }: BrandAssetsEditorProps) {
+export function BrandAssetsEditor({ assets, colours, previews, visionEnabled, disabled, onBusyChange, savedPaths, onAdd, onText, onRemove, onColours }: BrandAssetsEditorProps) {
   const [busyKind, setBusyKind] = useState<BrandAssetKind | null>(null);
   const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState("");
   const inputs = useRef<Partial<Record<BrandAssetKind, HTMLInputElement | null>>>({});
+  useEffect(() => { onBusyChange?.(busyKind !== null || reading.size > 0); }, [busyKind, reading, onBusyChange]);
 
   async function describe(asset: BrandAsset) {
     if (!visionEnabled) return;
