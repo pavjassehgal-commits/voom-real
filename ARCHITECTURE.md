@@ -314,3 +314,14 @@ settings under the draft lock, even when the content version has not changed.
 ## Wave 0 client asset boundary — 2 December 2026
 
 `lib/brand/assets-client.ts` holds dependency-free asset types, constants and editing/colour helpers. `VoomProvider` imports this module directly so its client graph does not initialize Zod. `lib/brand/assets.ts` retains the unchanged reference schema and `cleanBrandAssets`, and re-exports the helpers for existing callers. Other Brand page validation paths are outside this targeted Wave 0 correction.
+
+
+### Wave 0 staging follow-up (local, 2 December 2026)
+
+Successful Post editor approval cancellation emits the existing `voom:data-changed`
+event so Calendar and its publishing queue both reload authoritative data.
+The shell completes server sign-out before broadcasting an owner-scoped
+`SIGNED_OUT` message on the same-origin `voom:account-boundary` channel.
+Other tabs reuse the existing account boundary to clear counts and fully navigate
+to login without waiting for focus. Messages contain no credentials and grant no
+access. Supabase auth events remain the fallback if BroadcastChannel is unavailable.

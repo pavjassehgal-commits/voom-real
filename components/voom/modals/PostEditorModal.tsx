@@ -236,6 +236,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
         setTime(when ? toTimeInput(body.post.scheduledAt!, businessTimeZone) : "");
       }
       setNotice(`${body.message ?? okMessage}${body.disclosure ? ` ${body.disclosure}` : ""}`);
+      if (action === "cancel") window.dispatchEvent(new Event("voom:data-changed"));
       onChanged?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "That didn't work. Please retry.");

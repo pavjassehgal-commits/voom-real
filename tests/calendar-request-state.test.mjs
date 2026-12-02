@@ -11,12 +11,13 @@ const real = {};
 for (const name of ['calendar-events', 'cx', 'workflow/presentation', 'workflow/state', 'schedule-guard']) {
   real['/voom/' + name] = await importApp('lib/voom/' + name + '.ts');
 }
+for (const name of ['voom/timezone', 'post/core', 'media/ingestion-error']) real['/' + name] = await importApp('lib/' + name + '.ts');
 real['/voom/schedule-guard'] = { ...real['/voom/schedule-guard'], currentScheduleDate: () => '2035-03-10' };
 const transpile = (file) => ts.transpileModule(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), {
   fileName: file, compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-function mount(file, initialProps, fetch) {
-  const win = Object.assign(new EventTarget(), { setTimeout, clearTimeout, changes: 0 });
+function mount(file, initialProps, fetch, sharedWindow) {
+  const win = sharedWindow ?? Object.assign(new EventTarget(), { setTimeout, clearTimeout, changes: 0 });
   win.addEventListener('voom:data-changed', () => { win.changes++; });
   const context = vm.createContext({ window: win, document: { visibilityState: 'visible' }, process: { env: {} }, fetch, Date, Intl, console, Event, Promise, queueMicrotask, setTimeout, clearTimeout, URL });
   const cache = new Map();
@@ -170,4 +171,41 @@ test('initial load failure has an explicit retry without an empty-calendar claim
   const pending=[];const ui=mount(PAGE,{},()=>{const d=deferred();pending.push(d);return d.promise;});t.after(()=>ui.unmount());
   await ui.settle();pending[0].resolve(json({},503));await ui.settle();assert.match(unavailable(ui),/role="alert"/);
   click(ui,'Retry');await ui.settle();pending.at(-1).resolve(json(payload(MARCH)));await ui.settle();assert.match(html(ui),/March item/);
+});
+
+for (const succeeds of [true, false]) test(`approval cancellation refreshes Calendar and queue only on success=${succeeds}`, async (t) => {
+  const calls = [];
+  let cancelled = false;
+  const fetcher = async (url, opts) => {
+    calls.push({url, opts});
+    if (url.startsWith('/api/voom/workflow')) return json(payload(MARCH));
+    if (url === '/api/instagram/publishing-queue') return json({ connected: true, items: [{
+      id:'queue', draftId:'draft', title:'Synthetic queued post', type:'Post', account:'Synthetic',
+      scheduledAt:'2035-03-15T10:00:00Z', status:cancelled?'cancelled':'scheduled',
+      statusLabel:cancelled?'Cancelled':'Scheduled', tone:'grey', autoPublish:!cancelled, attempts:0,
+    }] });
+    assert.equal(url, '/api/posts/draft');
+    if (opts?.method) {
+      assert.equal(opts.method,'PATCH');assert.deepEqual(JSON.parse(opts.body),{action:'cancel'});
+      if (!succeeds) return json({error:'Synthetic refusal'},409);
+      cancelled = true;
+    }
+    return json({post:{id:'draft',kind:'instagram_post',typeLabel:'Post',concept:'Synthetic post',
+      caption:'Approved caption',cta:'',hashtags:[],format:'1:1',origin:'own_asset',
+      scheduledAt:null,internalState:cancelled?'draft':'approved',contentVersion:1,visual:null}});
+  };
+  const calendar = mount(PAGE, {}, fetcher);
+  const queue = mount('components/voom/PublishingQueue.tsx', {}, fetcher, calendar.win);
+  const editor = mount('components/voom/modals/PostEditorModal.tsx', {postId:'draft',onChanged:()=>{}}, fetcher, calendar.win);
+  t.after(()=>{calendar.unmount();queue.unmount();editor.unmount();});
+  await calendar.settle();await queue.settle();await editor.settle();
+  assert.ok(queue.all().some(n=>typeof n.type==='function' && n.props.children==='Scheduled'));
+  const beforeQueue=calls.filter(c=>c.url==='/api/instagram/publishing-queue').length;
+  const beforeCalendar=calls.filter(c=>c.url.startsWith('/api/voom/workflow')).length;
+  const cancel=editor.all().find(n=>n.props.children==='Cancel approval');assert.ok(cancel);
+  cancel.props.onClick();await editor.settle();await queue.settle();await calendar.settle();
+  assert.equal(calls.filter(c=>c.url==='/api/instagram/publishing-queue').length,beforeQueue+Number(succeeds));
+  assert.equal(calls.filter(c=>c.url.startsWith('/api/voom/workflow')).length,beforeCalendar+Number(succeeds));
+  if(succeeds) assert.ok(queue.all().some(n=>n.props.children==='Cancelled'));
+  else assert.ok(queue.all().some(n=>typeof n.type==='function' && n.props.children==='Scheduled'));
 });

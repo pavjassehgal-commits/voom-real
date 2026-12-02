@@ -12,6 +12,7 @@ import { NotificationsModal } from "../modals/NotificationsModal";
 import { CreateContentModal } from "../modals/CreateContentModal";
 import { themeToggleIcon, themeToggleLabel } from "@/lib/voom/theme";
 import { logout as logoutAction } from "@/app/app/actions";
+import { signOutAcrossTabs } from "@/lib/voom/account-boundary";
 
 import { workflowCountStore, NO_WORKFLOW_COUNTS, type WorkflowCounts } from "@/lib/voom/workflow-counts";
 
@@ -181,7 +182,8 @@ export function Topbar() {
     window.addEventListener("voom:data-changed", changed);
     return () => { clearTimeout(timer); window.removeEventListener("voom:data-changed", changed); };
   }, [router]);
-  const { theme, menuOpen, plan, displayName, email } = useVoomState();
+  const { theme, menuOpen, plan, displayName, email, ownerId } = useVoomState();
+  const [logoutError, setLogoutError] = useState("");
   const { toggleSidebar, setTheme, toggleMenu, closeMenu } = useVoomActions();
   const { open } = useModal();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -302,7 +304,11 @@ export function Topbar() {
             <MenuBtn onClick={() => goTo("/app/pricing", router, closeMenu)} icon="card" label="Plans & billing" />
             <MenuBtn onClick={() => goTo("/app/connections", router, closeMenu)} icon="share" label="Channels" />
             <div className="my-1 h-px bg-line" />
-            <form action={logoutAction}>
+            <form action={async () => {
+              setLogoutError("");
+              try { await signOutAcrossTabs(logoutAction, ownerId, href => window.location.assign(href)); }
+              catch { setLogoutError("Sign out failed. Please retry."); }
+            }}>
               <button
                 type="submit"
                 role="menuitem"
@@ -311,6 +317,7 @@ export function Topbar() {
                 <Icon name="logout" size={16} />
                 Sign out
               </button>
+              {logoutError ? <p role="alert" className="px-3 text-xs text-red">{logoutError}</p> : null}
             </form>
           </div>
         )}

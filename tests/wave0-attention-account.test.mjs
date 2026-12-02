@@ -2,7 +2,7 @@ import './helpers/server-only-shim.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkflowCountStore } from '../lib/voom/workflow-counts.ts';
-import { watchAccountBoundary } from '../lib/voom/account-boundary.ts';
+import { watchAccountBoundary, signOutAcrossTabs } from '../lib/voom/account-boundary.ts';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise, resolve}; };
 const result = (ownerId, needsYou, approvals = needsYou, status = 200) => new Response(JSON.stringify({ownerId, attention:{counts:{needsYou,approvals}}}), {status});
@@ -78,4 +78,65 @@ test('returning to the shell refreshes same-account cached counts',async()=>{
   const b=store.subscribe('A',()=>{});await tick();
   assert.equal(calls,2);assert.equal(store.snapshot('A').attention,5);
   b();store.setOwner(null);
+});
+
+
+test('server sign-out notification clears another tab without focus; owner scope is preserved', async (t) => {
+  const { BroadcastChannel } = await import('node:worker_threads');
+  const calls=[];const name='wave0-signout-'+crypto.randomUUID();
+  let receiver;
+  const stop=watchAccountBoundary({onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};}},'A',()=>calls.push('clear'),href=>calls.push(href),()=>receiver=new BroadcastChannel(name));
+  t.after(stop);
+  const delivered=new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('sign-out broadcast not delivered')),2000);
+    t.after(()=>clearTimeout(timeout));
+    receiver.addEventListener('message',event=>{
+      if(event.data.ownerId==='B'||event.data.type==='untrusted') assert.deepEqual(calls,[]);
+      else {clearTimeout(timeout);resolve();}
+    });
+  });
+  const sender=new BroadcastChannel(name);t.after(()=>sender.close());
+  sender.postMessage({type:'SIGNED_OUT',ownerId:'B'});
+  sender.postMessage({type:'untrusted',ownerId:'A'});
+  sender.postMessage({type:'SIGNED_OUT',ownerId:'A'});
+  await delivered;assert.deepEqual(calls,['clear','/login']);
+});
+
+test('sign-out broadcasts only after server success, then navigates; failure emits nothing', async () => {
+  const pending=deferred(), calls=[];
+  const channel={postMessage:message=>calls.push(message),close:()=>calls.push('close')};
+  const done=signOutAcrossTabs(()=>pending.promise,'A',href=>calls.push(href),()=>channel);
+  assert.deepEqual(calls,[]);
+  pending.resolve();await done;
+  assert.deepEqual(calls,[{type:'SIGNED_OUT',ownerId:'A'},'close','/login']);
+  calls.length=0;
+  await assert.rejects(signOutAcrossTabs(async()=>{throw Error('refused');},'A',href=>calls.push(href),()=>channel),/refused/);
+  assert.deepEqual(calls,[]);
+  await signOutAcrossTabs(async()=>{},'A',href=>calls.push(href),()=>null);
+  assert.deepEqual(calls,['/login'],'local sign-out still completes when channels are unavailable');
+});
+
+test('boundary cleanup closes its channel and ignores late notifications and duplicate auth events', () => {
+  const calls=[];let listener,authCallback;
+  const channel={addEventListener:(_event,fn)=>{listener=fn;},removeEventListener:()=>calls.push('unlisten'),close:()=>calls.push('close')};
+  const stop=watchAccountBoundary({onAuthStateChange(fn){authCallback=fn;return {data:{subscription:{unsubscribe:()=>calls.push('unsubscribe')}}};}},'A',()=>calls.push('clear'),href=>calls.push(href),()=>channel);
+  listener({data:{type:'SIGNED_OUT',ownerId:'A'}});authCallback('SIGNED_OUT',null);
+  assert.deepEqual(calls,['clear','/login']);stop();
+  listener({data:{type:'SIGNED_OUT',ownerId:'A'}});authCallback('SIGNED_IN',{user:{id:'B'}});
+  assert.deepEqual(calls,['clear','/login','unlisten','close','unsubscribe']);
+});
+
+
+test('server logout returns only on Supabase sign-out success and refuses auth errors', async () => {
+  const {readFileSync}=await import('node:fs');const {runInNewContext}=await import('node:vm');
+  const ts=(await import('typescript')).default;
+  const source=ts.transpileModule(readFileSync(new URL('../app/app/actions.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  let error=null,calls=0;const exports={};
+  runInNewContext(`(function(exports,require){${source}\n})`)(exports,name=>{
+    assert.equal(name,'@/utils/supabase/server');
+    return {createClient:async()=>({auth:{signOut:async()=>{calls++;return {error};}}})};
+  });
+  await exports.logout();assert.equal(calls,1);
+  error={message:'Synthetic auth refusal'};
+  await assert.rejects(exports.logout(),/Sign out failed/);assert.equal(calls,2);
 });

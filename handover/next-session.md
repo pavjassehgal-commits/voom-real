@@ -1,3 +1,40 @@
+## Wave 0 staging P2 follow-up — 2 December 2026 (local only)
+
+Branch `fix/wave-0-staging-followup` is isolated from candidate
+`e2e089c398bc71957117fcdae1845384f1cc6a16`; identify its exact final local commit
+with `git rev-parse fix/wave-0-staging-followup`.
+
+- Reproduced both P2s before correction: cancellation did not refetch the queue;
+  an independent tab received no server sign-out notification. Refused cancellation
+  already preserved Scheduled state.
+- Fixed cancellation with the existing successful-mutation change event. Fixed
+  sign-out with a successful server result followed by an owner-scoped browser
+  broadcast, reusing account-boundary clearing and full navigation. Failed sign-out
+  neither broadcasts nor navigates and offers a retry. No server authorization,
+  approval, scheduling, publishing or SQL changes.
+- Focused component/auth regressions: **28/28 PASS** (`tests/calendar-request-state.test.mjs`
+  and `tests/wave0-attention-account.test.mjs`), including real Node BroadcastChannel
+  transport between independent endpoints, wrong-owner rejection and listener cleanup.
+  Output: `/tmp/voom-followup-focused.log`.
+- `npm run typecheck`: PASS using existing local dependencies; focused ESLint:
+  0 errors, 1 pre-existing PostEditorModal navigation warning. Browser bundle
+  preparation: 1/1 PASS. Whitespace checked before commit.
+- Real Chrome execution attempted once: browser process exited before launch
+  (`Failed to launch the browser process: Code: null`, empty stderr). No browser
+  acceptance cases ran. The isolated opt-in check remains available:
+  `VOOM_RUN_FOLLOWUP_BROWSER=1 node --test tests/wave0-staging-followup.browser.test.mjs`
+  from this worktree. It blocks external requests, uses synthetic local APIs and
+  strict CSP without unsafe-eval, and checks cancellation success/refusal plus
+  successful/failed sign-out across two tabs without returning focus.
+- Reuse candidate's existing 31/31 browser and 12/12 PostgreSQL evidence as baseline
+  only; neither suite nor staging DB tests rerun. Remaining gates: execute the new
+  focused browser check, review this follow-up and separately authorize protected
+  staging deployment/rechecks of these two flows. Prior provider-dependent TikTok
+  integration limitations remain; no release approval is implied.
+- No hosted access or settings changed. Staging jobs 1–3 and Auth email suppression
+  were left untouched; their state was not re-queried. No push, deploy, merge or
+  Production/E1/Release B change. Original worktree's uncommitted evidence preserved.
+
 ## Wave 0 final local acceptance — 2 December 2026
 
 Finalization commit on `fix/wave-0-user-flow`, parent `8a2295a94eb0284cfe285c87302e7083575c239c`. The final SHA is `git rev-parse HEAD` after this local commit.

@@ -16,6 +16,15 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+
+## 2026-12-02: Notify existing readers and other tabs after successful mutations
+- Decision: Emit the existing data-change event after successful Post approval cancellation. Return from server sign-out only on success, then notify same-origin tabs for the same owner through BroadcastChannel and navigate to login.
+- Before: Calendar refreshed its own grid but not the publishing queue; server-only cookie removal left other tabs' editors visible until Supabase detected the change on focus.
+- Why: Reuse existing data readers and account-boundary clearing without importing Release B or changing authorization, scheduling or publishing.
+- Consequences: Unsupported/disabled BroadcastChannel retains existing Supabase event detection. Failed sign-out sends no message and shows a retry error. Protected staging rechecks are required before releasing this local follow-up.
+- Status: Active (local branch only)
+
+
 ## 2026-11-23: Narrow Instagram deauthorize/data-deletion callbacks (local, not released)
 - Decision: Add the two Meta callbacks with one private receipts table (`0078`) and four service-only functions. Deauthorize = the existing Disconnect for the exact matching Instagram id. Deletion = automatic token removal, then an operator-run erasure and a recorded human review; the status page shows real progress and never says complete early. Runbook: `docs/instagram-callbacks.md`.
 - Before: No callback endpoints; Meta's Business login settings had both URLs empty. Deletion only by email (`/data-deletion`).
