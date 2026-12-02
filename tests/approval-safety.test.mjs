@@ -89,7 +89,7 @@ test('a claimed action cannot be cancelled through an old pending-card request',
  await approve(d,{action:a});assert.equal(await status(a),'confirmed');
 });
 test('provider-owned and published Instagram records cannot be reapproved or rejected',async()=>{
- for(const s of ['publishing','published']){const d=await seed();await db.query(`insert into public.instagram_publish_queue(owner_user_id,draft_id,media_kind,scheduled_at,status,idempotency_key,instagram_media_id,published_at)
+ for(const s of ['publishing','published']){const d=await seed();await approve(d);await db.query(`insert into public.instagram_publish_queue(owner_user_id,draft_id,media_kind,scheduled_at,status,idempotency_key,instagram_media_id,published_at)
  values($1,$2,'image',$3,$4,$5,case when $4='published' then 'real-provider-id' else null end,case when $4='published' then now() else null end)`,[OWNER,d.id,FUTURE,s,`queue-operation-${++seq}`]);
  await assert.rejects(approve(d),/approval_invalid_state/);await assert.rejects(db.query('select public.reject_reviewed_post($1,$2,null)',[OWNER,d.id]),/approval_invalid_state/);}
 });

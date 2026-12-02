@@ -44,9 +44,12 @@ test('S5: Pause-all cancels work parked by reschedule before its synchronization
  assert.equal((await row(d)).failure_code,'owner_rescheduled_sync_required');
  const result=await pause(o);assert.equal(result.socialJobsStopped.instagram,1);assert.equal((await row(d)).status,'cancelled');
  const cancelled=await row(d);await sync(d,LATER);await resume(o);await sync(d,LATER);
- await db.query("select public.approve_reviewed_post($1,$2,$3,'autopilot')",[o.id,d.id,d.v]);await sync(d,LATER);
+ await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'autopilot')",[o.id,d.id,d.v]),/approval_version_revoked/);await sync(d,LATER);
  assert.deepEqual(await row(d),cancelled);
  await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'user')",[o.id,d.id,d.v+1]),/approval_content_changed/);
+ await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'user')",[o.id,d.id,d.v]),/approval_version_revoked/);
+ await db.query("update mara_drafts set content='Fresh review after pause' where id=$1",[d.id]);
+ d.v=Number((await db.query('select content_version from mara_drafts where id=$1',[d.id])).rows[0].content_version);
  await db.query("select public.approve_reviewed_post($1,$2,$3,'user')",[o.id,d.id,d.v]);await sync(d,LATER);
  assert.equal((await row(d)).status,'scheduled');assert.equal((await row(d)).id,cancelled.id);
 });

@@ -15,7 +15,8 @@ const OWNER='77777777-7777-4777-8777-777777777777',OTHER='88888888-8888-4888-888
 const IDS=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
 const BATCH='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 let rows,words,items,actions,writes,clock,failImage,denyFinish,db;
-function client(){return {from(table){let filters=[],patch;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},update(value){patch=value;return q},maybeSingle:async()=>{
+function client(){return {from(table){let filters=[],patch;const q={gte(){return q},limit(){return q},select(){return q},eq(k,v){filters.push([k,v]);return q},update(value){patch=value;return q},maybeSingle:async()=>{
+  if(table==='post_approval_revocations')return {data:null,error:null};
   if(table!=='mara_drafts')throw Error('unexpected table '+table);
   const row=rows.find(row=>filters.every(([k,v])=>row[k]===v));if(!row)return {data:null,error:null};
   if(patch){
@@ -25,7 +26,7 @@ function client(){return {from(table){let filters=[],patch;const q={select(){ret
   }
   return {data:structuredClone(row),error:null};
 }};return q}}}
-const deps={snapshot:async()=>({today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}),readWords:async(_db,owner,id)=>{
+const deps={approve:async(_db,owner,seen)=>{assert.equal(owner,OWNER);actions.push({id:seen.id,action:'approve'});items.find(item=>item.draftId===seen.id).approvalGranted=true;return 'Final approval saved.';},snapshot:async()=>({today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}),readWords:async(_db,owner,id)=>{
   const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);if(!row)throw Error('not found');return structuredClone(words[id]);
 },act:async(_db,owner,id,input)=>{
   const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);assert.ok(row);assert.equal(row.content_version,input.version);
@@ -106,8 +107,8 @@ test('foreign-owner and outside-week drafts are rejected before any receipt writ
 test('cancelled queue items and unavailable data cannot be confirmed or regenerated in bulk',async()=>{
   items[1].queueStatus='cancelled';const result=await service.executeWeeklyReview(db,OWNER,request(),deps);assert.ok(result.results.every(row=>row.state==='blocked'));assert.equal(actions.length,0);
 });
-test('final bulk approval is not an executable action; native consent remains individual',async()=>{
-  assert.equal(service.weeklyRequestSchema.safeParse({...request(),action:'approve'}).success,false);
+test('final bulk approval is an explicit action; native consent remains individual',async()=>{
+  assert.equal(service.weeklyRequestSchema.safeParse({...request(),action:'approve'}).success,true);
   const row={item:{...items[0],channel:'tiktok'},words:{...words[IDS[0]],reviewed:true}};
   assert.match(pure.finalApprovalUnavailable(row),/individual channel editor/);
 });
@@ -157,4 +158,32 @@ test('a corrupted prior receipt cannot be treated as a missing attempt and charg
   rows[0].content_meta.planWeeklyBatches={[BATCH]:null};
   await assert.rejects(()=>service.executeWeeklyReview(db,OWNER,request('pictures'),deps),/previous request could not be verified/);
   assert.equal(actions.length,0);assert.equal(writes,0);
+});
+
+function readyForFinal(){Object.values(words).forEach(word=>{word.reviewed=true;word.hasMedia=true;});items.forEach(item=>{item.hasMedia=true;item.mediaPreviewUrl='https://example.invalid/visual.png';});}
+test('mixed final approval only submits individually eligible reviewed Instagram versions',async()=>{
+ readyForFinal();items[1].channel='linkedin';words[IDS[1]].channel='linkedin';words[IDS[2]].reviewed=false;
+ const input=request('approve'),result=await service.executeWeeklyReview(db,OWNER,input,deps);
+ assert.deepEqual(result.results.map(row=>row.state),['succeeded','skipped','skipped']);assert.deepEqual(actions,[{id:IDS[0],action:'approve'}]);
+ assert.equal(input.totalCredits,0);
+});
+test('final approval skips changed versions and missing media without inferring confirmation',async()=>{
+ readyForFinal();const input=request('approve');words[IDS[1]].version++;items[2].hasMedia=false;
+ const result=await service.executeWeeklyReview(db,OWNER,input,deps);assert.deepEqual(result.results.map(row=>row.state),['succeeded','skipped','skipped']);assert.equal(actions.length,1);
+});
+test('final approvals keep partial success and never replay failed or successful items',async()=>{
+ readyForFinal();const input=request('approve');const boundary={...deps,approve:async(admin,owner,seen)=>{if(seen.id===IDS[1])throw Error('approval_version_revoked');return deps.approve(admin,owner,seen);}};
+ const first=await service.executeWeeklyReview(db,OWNER,input,boundary);assert.deepEqual(first.results.map(row=>row.state),['succeeded','failed','succeeded']);
+ const replay=await service.executeWeeklyReview(db,OWNER,input,boundary);assert.equal(replay.replayed,true);assert.deepEqual(replay.results,first.results);assert.equal(actions.length,2);
+});
+test('concurrent duplicate final requests cannot approve the same reviewed posts twice',async()=>{
+ readyForFinal();const input=request('approve');await Promise.all([service.executeWeeklyReview(db,OWNER,input,deps),service.executeWeeklyReview(db,OWNER,input,deps)]);assert.equal(actions.length,3);
+});
+test('cancelled, expired, disconnected and queued posts never reach the bulk authority',async()=>{
+ readyForFinal();items[0].queueStatus='cancelled';items[1].connectionReady=false;items[2].publishAt='2000-01-01T10:00:00Z';
+ const result=await service.executeWeeklyReview(db,OWNER,request('approve'),deps);assert.ok(result.results.every(row=>row.state==='skipped'));assert.equal(actions.length,0);
+});
+
+test('revocation history excludes a withdrawn version even when its old queue was deleted',()=>{
+ readyForFinal();const row={item:items[0],words:words[IDS[0]],revoked:true};assert.match(pure.finalApprovalUnavailable(row),/withdrawn/);assert.match(pure.weeklyUnavailable(row),/new content or schedule/);
 });

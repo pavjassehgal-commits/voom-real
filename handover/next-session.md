@@ -649,3 +649,26 @@ Validation: 40 focused tests + 1 isolated PostgreSQL receipt test pass (41 total
 passes; targeted lint 0 errors / 2 existing ledger warnings. Browser acceptance stays deferred.
 No hosted write, push, deploy or dispatch/credential change. Next: narrow cancellation-safe
 approval transaction prerequisite, then final bulk approval and combined browser acceptance.
+
+## Wave 1 Slice 6 — final weekly approval implemented locally (3 December 2026)
+
+Same isolated branch, starting `41543aa9…`. New migration 0085 records cancelled/rejected/
+expired/withdrawn Instagram approval versions, preserves those fences after queue deletion,
+and checks them for old RPC/direct queue/status writers. Queue binding covers the reschedule
+handoff; a new saved version and fresh explicit review remain supported. Weekly review now
+shows withdrawn state and offers a separate exact-post/version/time final confirmation for
+eligible Instagram posts. Missing media, unresolved media work, stale words, missing publishing
+permission, existing queues and native-consent channels cannot enter the bulk authority.
+Per-item results/duplicate suppression reuse Slice 5; final approval requests no generation
+credits. Existing individual/native editors remain. No hosted changes, push, deploy, TikTok
+barrier or cron edits. `docs/wave-1-final-bulk-approval.md` is the implementation/cutover record.
+
+Focused checks: 91 passed, 0 failed, including embedded PostgreSQL backfill, actual default
+service -> approval -> Calendar -> queue -> durable receipt integration, and component handlers.
+TypeScript and targeted lint pass (0 lint errors/warnings). Native PostgreSQL startup failed
+on sandbox shmget EPERM; the approval policy rejected an unsandboxed launch. The nine-case
+independent-session runner is prepared and syntax-checked but NOT run. Browser acceptance is
+also pending. Next: run its exact normal-terminal command from the linked document, then
+combined Wave 1 browser acceptance. Before any future release, quiesce writers/drain workers,
+apply 0085 after 0084, reconcile any backfilled current-version fences on active jobs, and retain
+0085 if rolling the application back to known Wave 0. Do not present this as release-validated.

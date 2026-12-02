@@ -377,3 +377,16 @@ visible and are not automatically reclaimed. Credit summaries have an optional s
 used only by this path. Final bulk approval is not exposed: the existing cancellation-rearming
 approval RPC needs an atomic cancellation-refusing variant first. No schema/publishing change.
 See `docs/wave-1-weekly-review.md` for the exact safety boundary and validation.
+
+### Wave 1 cancellation-safe final weekly approval (2026-12-03, local candidate)
+
+0085 adds immutable service-only Instagram approval-withdrawal history and queue version binding.
+Draft/decision/queue triggers capture withdrawn versions; old approval and Calendar-sync RPCs
+check the fence under their existing locks. Direct status/queue writes cannot rearm a fenced
+version. An owner-reviewed saved new version remains supported. The new weekly RPC checks
+exact version/words, media, current publishing permission and schedule before delegating to
+0080 authority. `approvePostDraft` then reuses existing synchronization. Weekly review reads
+withdrawal history and uses the existing durable batch receipts for explicit final confirmation
+and per-item outcomes. Native consent platforms retain individual editors. Schema-first cutover,
+legacy-writer limits, historical fence reconciliation and pending native/browser gates are in
+`docs/wave-1-final-bulk-approval.md`; no hosted migration or deployment was performed.

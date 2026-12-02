@@ -1,29 +1,49 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { AdminClient } from '@/lib/post/server-data';
+import { approvePostDraft, type AdminClient } from '@/lib/post/server-data';
+import { approvalConflictMessage } from '@/lib/post/approval-safety';
 import { getCreditSummary } from '@/lib/billing/ledger';
 import { loadWorkflowSnapshot } from './read';
 import { marketingPlanSnapshot } from './marketing-plan';
-import { actOnPlanWords, readPlanWords, WordsError, type WordsDeps } from './words-service';
-import { selectedPictureCost, weeklyPictureRequired, weeklyUnavailable, type WeeklyItem, type WeeklyResult } from './weekly-review';
+import { actOnPlanWords, readPlanWords, WordsError, wordsFingerprint, type WordsDeps } from './words-service';
+import { finalApprovalUnavailable, selectedPictureCost, weeklyPictureRequired, weeklyUnavailable, type WeeklyItem, type WeeklyResult } from './weekly-review';
 
 const KEY='planWeeklyBatches';
 const record=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const reviewedSchema=z.object({id:z.string().uuid(),version:z.number().int().positive(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
-export const weeklyRequestSchema=z.object({action:z.enum(['words','pictures']),batchId:z.string().uuid(),items:z.array(reviewedSchema).min(1).max(20),totalCredits:z.number().int().nonnegative()}).strict().refine(value=>new Set(value.items.map(item=>item.id)).size===value.items.length,{message:'Duplicate post selection'});
+export const weeklyRequestSchema=z.object({action:z.enum(['words','pictures','approve']),batchId:z.string().uuid(),items:z.array(reviewedSchema).min(1).max(20),totalCredits:z.number().int().nonnegative()}).strict().refine(value=>new Set(value.items.map(item=>item.id)).size===value.items.length,{message:'Duplicate post selection'}).refine(value=>value.action==='pictures'||value.totalCredits===0,{message:'This action spends no generation credits'});
 type Request=z.infer<typeof weeklyRequestSchema>;
 export type WeeklyDeps={
-  now?:()=>number; snapshot?:typeof loadWorkflowSnapshot; readWords?:typeof readPlanWords; act?:typeof actOnPlanWords; words?:WordsDeps;
+  approve?:typeof approveFinal; now?:()=>number; snapshot?:typeof loadWorkflowSnapshot; readWords?:typeof readPlanWords; act?:typeof actOnPlanWords; words?:WordsDeps;
 };
 const strictWords:WordsDeps={credits:(db,owner,plan,now)=>getCreditSummary(db,owner,plan,now,{strict:true})};
 export async function loadWeeklyReview(admin:AdminClient,ownerId:string,deps:WeeklyDeps={}) {
   const snapshot=marketingPlanSnapshot(await (deps.snapshot??loadWorkflowSnapshot)(admin,ownerId));
   const rows:WeeklyItem[]=await Promise.all(snapshot.items.map(async item=>{
-    try{return {item,words:await (deps.readWords??readPlanWords)(admin,ownerId,item.draftId,deps.words??strictWords)};}
+    try{
+      const revocation=await admin.from('post_approval_revocations').select('content_version').eq('owner_user_id',ownerId)
+        .eq('draft_id',item.draftId).gte('content_version',item.contentVersion).limit(1).maybeSingle();
+      if(revocation.error)throw new WordsError('Approval history could not be verified. Refresh before continuing.');
+      return {item,revoked:Boolean(revocation.data),words:await (deps.readWords??readPlanWords)(admin,ownerId,item.draftId,deps.words??strictWords)};
+    }
     catch(reason){return {item,words:null,error:reason instanceof Error?(reason.message==='credit_summary_unavailable'?'Your credit balance could not be verified. Refresh before choosing pictures.':reason.message):'Post unavailable.'};}
   }));
   return {rows,today:snapshot.today,until:snapshot.planValidUntil,timeZone:snapshot.timeZone};
+}
+async function approveFinal(admin:AdminClient,ownerId:string,seen:Request['items'][number]) {
+  const saved=await admin.from('mara_drafts').select('id,title,content,media_brief,kind,content_meta,content_version')
+    .eq('owner_user_id',ownerId).eq('id',seen.id).maybeSingle();
+  if(saved.error||!saved.data||saved.data.content_version!==seen.version||wordsFingerprint(saved.data)!==seen.fingerprint)
+    throw new WordsError('This post changed after review. Nothing was approved.');
+  const d=saved.data,meta=record(d.content_meta);
+  const view=await approvePostDraft(admin,ownerId,seen.id,{expectedContentVersion:seen.version,
+    weeklyReview:{fingerprint:seen.fingerprint,words:[d.title,d.content,d.media_brief??'',d.kind,meta.description??'',meta.script??[]]}});
+  if(!view)throw new WordsError('Approval could not be verified. Refresh this post individually.');
+  const queue=await admin.from('instagram_publish_queue').select('status').eq('owner_user_id',ownerId).eq('draft_id',seen.id).maybeSingle();
+  if(queue.error||!queue.data||!['scheduled','publishing','published'].includes(queue.data.status))
+    throw new WordsError('Approval was saved, but scheduling is not verified. Refresh and inspect this post individually; no retry was submitted.');
+  return 'Final approval saved and publishing queue verified for the reviewed version. Nothing was published by this action.';
 }
 async function draft(admin:AdminClient,ownerId:string,id:string){
   const result=await admin.from('mara_drafts').select('id,content_meta,content_version,updated_at,status').eq('owner_user_id',ownerId).eq('id',id).maybeSingle();
@@ -81,6 +101,23 @@ export async function executeWeeklyReview(admin:AdminClient,ownerId:string,input
   try{if(!await claim(admin,ownerId,ordered[0].id,input.batchId,manifest))return {results:await replay(admin,ownerId,input,manifest),replayed:true};}
   catch(reason){const current=await draft(admin,ownerId,ordered[0].id);if(receipt(current.content_meta,input.batchId))return {results:await replay(admin,ownerId,input,manifest),replayed:true};throw reason;}
   const results:WeeklyResult[]=[];
+  if(input.action==='approve') {
+    if(input.totalCredits!==0)throw new WordsError('Final approval spends no generation credits.');
+    for(const seen of input.items){
+      let result:WeeklyResult;
+      try{
+        if(seen.id!==ordered[0].id&&!await claim(admin,ownerId,seen.id,input.batchId,manifest))throw new WordsError('This item already belongs to this request. Verify it individually.');
+        const current=await loadWeeklyReview(admin,ownerId,deps),row=current.rows.find(value=>value.item.draftId===seen.id);
+        if(!row?.words||row.words.version!==seen.version||row.words.fingerprint!==seen.fingerprint)result={id:seen.id,state:'skipped',message:'This reviewed version changed. Review the current post before final approval.'};
+        else {
+          const reason=finalApprovalUnavailable(row,now(),input.batchId);
+          result=reason?{id:seen.id,state:'skipped',message:reason}:{id:seen.id,state:'succeeded',message:await (deps.approve??approveFinal)(admin,ownerId,seen)};
+        }
+      }catch(reason){result={id:seen.id,state:'failed',message:`${reason instanceof Error?(approvalConflictMessage(reason.message)??reason.message):'The operation could not finish.'} Verify the current post individually; no retry was submitted.`};}
+      results.push(result);await finish(admin,ownerId,input.batchId,result);
+    }
+    return {results,replayed:false};
+  }
   const claimed=new Set([ordered[0].id]);
   let preflightError='';
   const itemErrors=new Map<string,string>();

@@ -601,3 +601,18 @@ billing ledger, credit gift or entitlement. Stop unstarted work before the reque
 Defer final bulk approval: approve_reviewed_post intentionally reopens cancelled queues, and a
 pre-read cannot guard cancellation races. A narrow transaction-level no-rearm option is needed,
 which requires a separately scoped migration. Existing individual final approvals remain.
+
+## 2026-12-03 — Fence withdrawn Instagram versions at the database boundary
+
+Use additive 0085 history/triggers plus the existing approval lock order, rather than a UI-only
+bulk eligibility test or an optional bypassable no-rearm flag. Track the queue's actual approved
+version, including schedule-only reschedule handoff, so cancellations fence the correct version.
+Keep legacy RPC signatures but enforce the fence for old callers and direct old status/queue
+writes. Retain history across metadata saves and queue deletion; require a genuinely saved new
+version and explicit review for recovery. Backfill ambiguous historical cancellations conservatively.
+Final weekly approval is Instagram-only; consent-bearing native channels stay individual. Reuse
+existing approval/synchronization and Slice 5 durable request receipts; no new approval/billing
+architecture or entitlements. Retain 0085 during any application rollback to known Wave 0 code;
+pre-Wave-0 writers are outside the compatible cutover. Native independent-session tests remain
+blocked by macOS shared-memory EPERM and escalation policy; browser acceptance is deferred.
+Full cutover requirements and a disposable native runner: `docs/wave-1-final-bulk-approval.md`.
