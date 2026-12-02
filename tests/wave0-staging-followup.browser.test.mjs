@@ -133,12 +133,15 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
       },label);
       assert.ok(handle.asElement(),label);
       if(value!==undefined){
-        await handle.asElement().click();await handle.asElement().press('Meta+A');
+        await handle.asElement().click();
         // Real keyboard input for text; native date/time setters must dispatch input for React.
         if(['Schedule date','Time'].includes(label))await handle.asElement().evaluate((el,value)=>{
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));
         },value);
-        else await handle.asElement().type(value);
+        else {
+          await handle.asElement().evaluate(el=>el.select());
+          await handle.asElement().type(value);
+        }
       }
       const result=await handle.asElement().evaluate(el=>el.value);await handle.dispose();return result;
     }
