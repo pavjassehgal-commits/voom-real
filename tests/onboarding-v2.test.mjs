@@ -5,8 +5,7 @@
  *      answer has a safe default, and no global Skip.
  *   2. The automation screen offers the three REAL modes with the plan each
  *      needs, and the saved value is the one the plan allows (the wish is kept).
- *   3. The channel screen leads with Instagram and TikTok and shows LinkedIn
- *      as coming soon; the full channel list stays for Settings and the hub.
+ *   3. The channel screen offers Instagram, TikTok and LinkedIn; the full channel list stays for Settings and the hub.
  *   4. Finish writes the businesses row (budget and permission left empty)
  *      and brand kit version 1 with the kit-only answers and the brief.
  *   5. Settings no longer duplicates the brand form.
@@ -93,11 +92,11 @@ test("the saved mode is what the plan allows; the wish is kept for the upgrade p
 
 /* ── 3. Channels ─────────────────────────────────────────────────────────── */
 
-test("the channel screen leads with Instagram and TikTok and shows LinkedIn as coming soon", () => {
+test("the channel screen offers the three blueprint channels", () => {
   assert.deepEqual(data.ONBOARDING_CHANNELS, [
     { label: "Instagram", available: true },
     { label: "TikTok", available: true },
-    { label: "LinkedIn", available: false },
+    { label: "LinkedIn", available: true },
   ]);
   // main built LinkedIn (PRs #92-#94, merged 2026-11-01), so the full list Settings and the Brand page use now carries it.
   assert.deepEqual(data.Q_CHANNELS, ["Instagram", "TikTok", "YouTube", "LinkedIn", "Email"], "the full list stays for Settings and the Brand page");
@@ -148,13 +147,14 @@ test("Finish setup writes the businesses row and brand kit version 1 with the br
     },
     auth: { getClaims: async () => ({ data: { claims: { sub: "owner-1", email: "owner@example.com" } }, error: null }) },
   };
-  assert.deepEqual(await saveOnboarding(onboardingInput()), { ok: true });
+  assert.deepEqual(await saveOnboarding(onboardingInput({ preferredChannels: ["Instagram", "TikTok", "LinkedIn"] })), { ok: true });
   const business = calls.upserts.find((call) => call.table === "businesses").payload;
   assert.equal(business.automation_level, "manual", "a real mode value, never the card title");
   assert.equal(business.monthly_ad_budget, null);
   // main's save (merged 2026-11-05) leaves the key out when nothing was answered, so the stored value is untouched.
   assert.equal(business.publishing_permission ?? null, null);
-  assert.deepEqual(business.preferred_channels, ["Instagram", "TikTok"]);
+  assert.deepEqual(business.preferred_channels, ["Instagram", "TikTok", "LinkedIn"]);
+  assert.deepEqual(calls.kitInserts[0].answers.channels, ["Instagram", "TikTok", "LinkedIn"]);
   assert.equal(business.onboarding_completed, undefined, "the initial business save cannot claim completion");
   assert.equal(calls.completions.at(-1).onboarding_completed, true);
   const kit = calls.kitInserts[0];

@@ -45,15 +45,15 @@ export const OB_TONE = ["Friendly", "Premium", "Playful", "Professional", "Bold"
 export const Q_CHANNELS: string[] = [...PLAN_CHANNELS.map((channel) => PLAN_CHANNEL_LABELS[channel]), "Email"];
 
 /**
- * The channels the onboarding wizard offers (Brand Kit v2): the two the new
- * flow leads with, plus LinkedIn shown as "coming soon" and not selectable.
+ * The channels the onboarding wizard offers (Brand Kit v2): Instagram, TikTok
+ * and LinkedIn, as specified by the customer-flow blueprint.
  * Deliberately separate from `Q_CHANNELS` (the full supported list Settings
  * and the Brand Hub use) so an existing account keeps YouTube and Email.
  */
 export const ONBOARDING_CHANNELS: { label: string; available: boolean }[] = [
   { label: PLAN_CHANNEL_LABELS.instagram, available: true },
   { label: PLAN_CHANNEL_LABELS.tiktok, available: true },
-  { label: "LinkedIn", available: false },
+  { label: PLAN_CHANNEL_LABELS.linkedin, available: true },
 ];
 
 export const Q_FREQ = ["A few times a month", "2–3 times a week", "Daily", "Multiple times a day"];

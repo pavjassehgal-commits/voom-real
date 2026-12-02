@@ -548,3 +548,12 @@ publishing, database, billing or email E1 changes are part of this split.
 ## 2026-12-02 — Keep provider asset edits outside the Zod graph
 
 Move existing pure asset helpers to `assets-client.ts`; point `VoomProvider` there and preserve the `assets.ts` validation API. This removes Zod’s eval-capability probe from the Wave 0 client bundle without changing schemas, global Zod configuration, CSP or network interception. No dependency upgrade or hosted operation.
+
+## 2026-12-02 — Wave 1 starts with supported LinkedIn setup
+
+Use Production `374fe112` in an isolated local branch. First enable LinkedIn selection and
+real status in the existing onboarding, as required by blueprint Track A Step 1. Reuse the
+planner, preference saves and authorization route; describe only personal-profile text posts.
+Defer the six-entry menu until Plan/Library provide access to the functionality being folded
+in. Defer starter credits/default-mode changes until entitlement and gift decisions are clear.
+No migration, new provider or Track B implementation. See `docs/wave-1-customer-flow.md`.

@@ -325,3 +325,10 @@ The shell completes server sign-out before broadcasting an owner-scoped
 Other tabs reuse the existing account boundary to clear counts and fully navigate
 to login without waiting for focus. Messages contain no credentials and grant no
 access. Supabase auth events remain the fallback if BroadcastChannel is unavailable.
+
+### Wave 1 setup channel availability (2026-12-02)
+
+The existing onboarding now offers Instagram, TikTok and LinkedIn. Its LinkedIn card reads
+`/api/integrations/linkedin/status` through the existing authenticated route and describes
+personal-profile text posts. Selection uses the same business/Brand Kit preference save.
+No new component, data model or publishing path. Full kickoff: `docs/wave-1-customer-flow.md`.

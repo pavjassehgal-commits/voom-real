@@ -581,3 +581,15 @@ Baseline `f588ec15164b08ce866f9fc662842602da3909fe` and E1
 ledger query. Independent review, browser QA and two-session PostgreSQL races
 remain open. Local commit only is authorized; no push, merge, deploy or hosted
 migration. Identify the recovery commit with `git log -1` on this branch.
+
+## Wave 1 kickoff — 2 December 2026 (local only)
+
+Branch `feature/wave-1-linkedin-setup`, based exactly on Production `374fe112`.
+Complete blueprint read; baseline gap map, sequence and first-slice criteria are in
+`docs/wave-1-customer-flow.md`. LinkedIn is now selectable in setup, with its real status
+endpoint and truthful personal-profile text-post description. Existing saving is reused;
+no migration or publishing/OAuth/billing changes. Focused onboarding checks and TypeScript
+only; browser harness blocked by local loopback EPERM and explicitly reported as skipped.
+No push/deploy/hosted write. Next: browser test in a loopback-capable local terminal, then
+navigation/visibility slice. Starter gift/pricing/Assisted Free entitlement remain decisions.
+Final local checks: 12 passed / 0 failed / 1 browser skipped; TypeScript and focused lint pass.

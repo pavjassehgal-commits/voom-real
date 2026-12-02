@@ -1043,16 +1043,17 @@ function StepBrief() {
  * The last step tells the truth about where each channel connects. The
  * workspace only exists once "Finish setup" saves it, and every channel page
  * lives behind that gate — so no "Connect" button can work from inside the
- * wizard, and none is offered. Instagram and TikTok connect through their
+ * wizard, and none is offered. Instagram, TikTok and LinkedIn connect through their
  * own real authorization flows after setup. YouTube and Email stay available
  * to existing accounts in Settings and the Brand page; the new flow leads with
- * the two channels most small businesses start on.
+ * Instagram, TikTok and LinkedIn.
  */
 type ChannelStatus = { connected: boolean; configured: boolean };
 
-const CHANNEL_STATUS_ENDPOINTS: Record<"instagram" | "tiktok", string> = {
+const CHANNEL_STATUS_ENDPOINTS: Record<"instagram" | "tiktok" | "linkedin", string> = {
   instagram: "/api/integrations/instagram/status",
   tiktok: "/api/integrations/tiktok/status",
+  linkedin: "/api/integrations/linkedin/status",
 };
 
 function StepChannels({ igConnected }: { igConnected: boolean }) {
@@ -1079,6 +1080,7 @@ function StepChannels({ igConnected }: { igConnected: boolean }) {
   const social: { key: keyof typeof CHANNEL_STATUS_ENDPOINTS; name: string; desc: string; page: string }[] = [
     { key: "instagram", name: "Instagram", desc: "Professional account · posts, Reels and Stories publish through your connected account.", page: "the Instagram page" },
     { key: "tiktok", name: "TikTok", desc: "Videos publish through Voom's durable TikTok queue — Published only after TikTok confirms.", page: "the TikTok page" },
+    { key: "linkedin", name: "LinkedIn", desc: "Text posts to your personal LinkedIn profile. Review and approve each post before it can publish.", page: "the LinkedIn page" },
   ];
 
   return (
