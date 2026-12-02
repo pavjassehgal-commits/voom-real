@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import test,{beforeEach} from 'node:test';
+import {registerHooks} from 'node:module';
+import {importApp} from './helpers/rendered-surface.mjs';
+registerHooks({resolve(s,c,next){const doubles={
+  '@/lib/voom/server-data':'export async function getCurrentUser(){return globalThis.__weeklyUser?{id:globalThis.__weeklyUser}:null}',
+  '@/utils/supabase/admin':'export function createAdminClient(){return globalThis.__weeklyDb}',
+  '@/lib/rate-limit':'export async function consumeAiRateLimit(){return true} export function rateLimitedResponse(){return new Response("",{status:429})}',
+};return doubles[s]?{url:'data:text/javascript,'+encodeURIComponent(doubles[s]),shortCircuit:true}:next(s,c)}});
+const service=await importApp('lib/voom/workflow/weekly-review-service.ts');
+const pure=await importApp('lib/voom/workflow/weekly-review.ts');
+const {getCreditSummary}=await importApp('lib/billing/ledger.ts');
+const route=await importApp('app/api/plan/weekly/route.ts');
+const OWNER='77777777-7777-4777-8777-777777777777',OTHER='88888888-8888-4888-8888-888888888888';
+const IDS=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
+const BATCH='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+let rows,words,items,actions,writes,clock,failImage,denyFinish,db;
+function client(){return {from(table){let filters=[],patch;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},update(value){patch=value;return q},maybeSingle:async()=>{
+  if(table!=='mara_drafts')throw Error('unexpected table '+table);
+  const row=rows.find(row=>filters.every(([k,v])=>row[k]===v));if(!row)return {data:null,error:null};
+  if(patch){
+    const latest=patch.content_meta?.planWeeklyBatches;
+    if(denyFinish&&Object.values(latest??{}).some(receipt=>receipt.state==='done'))return {data:null,error:{code:'unavailable'}};
+    writes++;Object.assign(row,structuredClone(patch));row.updated_at=String(++clock);
+  }
+  return {data:structuredClone(row),error:null};
+}};return q}}}
+const deps={snapshot:async()=>({today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}),readWords:async(_db,owner,id)=>{
+  const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);if(!row)throw Error('not found');return structuredClone(words[id]);
+},act:async(_db,owner,id,input)=>{
+  const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);assert.ok(row);assert.equal(row.content_version,input.version);
+  actions.push({id,action:input.action});
+  if(input.action==='image'&&id===failImage)throw Error('Provider failed; verify before a new explicit request.');
+  if(input.action==='review')words[id].reviewed=true;
+  if(input.action==='image'){words[id].hasMedia=true;items.find(item=>item.draftId===id).hasMedia=true;row.content_version++;words[id].version=row.content_version;items.find(item=>item.draftId===id).contentVersion=row.content_version;}
+  return {words:structuredClone(words[id]),message:input.action==='image'?'Picture generated. Final approval remains separate.':'Words confirmed.'};
+}};
+const selection=()=>items.map(item=>({id:item.draftId,version:words[item.draftId].version,fingerprint:words[item.draftId].fingerprint}));
+const request=(action='words',overrides={})=>({action,batchId:BATCH,items:selection(),totalCredits:action==='pictures'?15:0,...overrides});
+beforeEach(()=>{
+  clock=1;rows=IDS.map(id=>({id,owner_user_id:OWNER,content_version:1,updated_at:'1',status:'draft',content_meta:{keep:'existing'}}));
+  items=IDS.map((id,index)=>({draftId:id,contentVersion:1,concept:'Post '+index,caption:'Saved customer words '+index,channel:'instagram',format:'post',localDate:'2030-01-02',publishAt:'2030-01-02T10:00:00Z',hasMedia:false,approvalGranted:false,status:'planned',queueStatus:null,connectionReady:true,failedStage:null,mediaPreviewUrl:null}));
+  words=Object.fromEntries(IDS.map(id=>[id,{id,version:1,fingerprint:'a'.repeat(64),title:id,caption:'Saved customer words',mediaBrief:'Image idea',description:'',script:[],channel:'instagram',reviewed:false,imageSupported:true,hasMedia:false,credits:5,remaining:20,entitled:true}]));
+  actions=[];writes=0;failImage=null;denyFinish=false;db=client();globalThis.__weeklyDb=db;globalThis.__weeklyUser=OWNER;
+});
+
+test('weekly review exposes one current set and exact review tokens without writes',async()=>{
+  const view=await service.loadWeeklyReview(db,OWNER,deps);assert.equal(view.rows.length,3);assert.deepEqual(pure.reviewedItem(view.rows[0]),selection()[0]);assert.equal(writes,0);
+});
+test('bulk words confirmation requires exact reviewed versions and never changes final approval',async()=>{
+  const result=await service.executeWeeklyReview(db,OWNER,request(),deps);
+  assert.ok(result.results.every(item=>item.state==='succeeded'));assert.equal(actions.length,3);assert.ok(actions.every(item=>item.action==='review'));
+  assert.ok(rows.every(row=>row.status==='draft'&&row.content_version===1&&row.content_meta.keep==='existing'));
+});
+test('stale reviewed text blocks the request before confirmation or spending, with item-specific results',async()=>{
+  const input=request('pictures');words[IDS[1]].version=2;rows[1].content_version=2;items[1].contentVersion=2;
+  const result=await service.executeWeeklyReview(db,OWNER,input,deps);assert.equal(actions.length,0);assert.ok(result.results.every(row=>row.state==='blocked'));
+  assert.match(result.results.find(row=>row.id===IDS[1]).message,/reviewed version changed/);
+});
+test('mixed picture, text-only and existing-visual selection charges only the required picture',async()=>{
+  words[IDS[1]].imageSupported=false;words[IDS[1]].channel='linkedin';items[1].channel='linkedin';
+  words[IDS[2]].hasMedia=true;items[2].hasMedia=true;
+  const input=request('pictures',{totalCredits:5}),view=await service.loadWeeklyReview(db,OWNER,deps);
+  assert.equal(pure.selectedPictureCost(view.rows,input.items),5);
+  const result=await service.executeWeeklyReview(db,OWNER,input,deps);assert.ok(result.results.every(row=>row.state==='succeeded'));
+  assert.deepEqual(actions.filter(row=>row.action==='image').map(row=>row.id),[IDS[0]]);
+});
+test('insufficient aggregate credits block every provider call and replay stays blocked after balance changes',async()=>{
+  Object.values(words).forEach(word=>word.remaining=5);const input=request('pictures');
+  const result=await service.executeWeeklyReview(db,OWNER,input,deps);assert.ok(result.results.every(row=>row.state==='blocked'));assert.equal(actions.length,0);
+  Object.values(words).forEach(word=>word.remaining=100);
+  const again=await service.executeWeeklyReview(db,OWNER,input,deps);assert.equal(again.replayed,true);assert.equal(actions.length,0);
+});
+test('wrong aggregate price or missing entitlement cannot start a paid batch',async()=>{
+  let result=await service.executeWeeklyReview(db,OWNER,request('pictures',{totalCredits:10}),deps);assert.ok(result.results.every(row=>row.state==='blocked'));assert.equal(actions.length,0);
+  words[IDS[0]].entitled=false;result=await service.executeWeeklyReview(db,OWNER,request('pictures',{batchId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}),deps);assert.equal(actions.length,0);assert.ok(result.results.every(row=>row.state==='blocked'));
+});
+test('partial image failures preserve successes and duplicate requests never repeat failed paid operations',async()=>{
+  failImage=IDS[1];const input=request('pictures');
+  const result=await service.executeWeeklyReview(db,OWNER,input,deps);assert.deepEqual(result.results.map(row=>row.state),['succeeded','failed','succeeded']);assert.equal(words[IDS[1]].reviewed,true);
+  const calls=actions.length,again=await service.executeWeeklyReview(db,OWNER,input,deps);
+  assert.equal(again.replayed,true);assert.deepEqual(again.results,result.results);assert.equal(actions.length,calls);
+});
+test('concurrent duplicate requests claim once, never submit a second set of images',async()=>{
+  const input=request('pictures');await Promise.all([service.executeWeeklyReview(db,OWNER,input,deps),service.executeWeeklyReview(db,OWNER,input,deps)]);
+  assert.equal(actions.filter(row=>row.action==='image').length,3);
+});
+test('an interrupted receipt remains unknown and blocks new paid batches without automatic retry',async()=>{
+  denyFinish=true;const input=request('pictures');await service.executeWeeklyReview(db,OWNER,input,deps);const count=actions.length;
+  const replay=await service.readWeeklyRequestStatus(db,OWNER,input);assert.ok(replay.results.every(row=>row.state==='unknown'));assert.equal(actions.length,count);
+  await assert.rejects(()=>service.executeWeeklyReview(db,OWNER,request('pictures',{batchId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',totalCredits:0}),deps),/earlier operation needs verification/);
+  assert.equal(actions.length,count);
+});
+test('status checks are read-only even when the original request never reached the server',async()=>{
+  const result=await service.readWeeklyRequestStatus(db,OWNER,request('pictures'));assert.ok(result.results.every(row=>row.state==='unknown'));assert.equal(writes,0);assert.equal(actions.length,0);
+});
+test('reusing a batch identity with a changed selection or price fails closed',async()=>{
+  const input=request();await service.executeWeeklyReview(db,OWNER,input,deps);const calls=actions.length;
+  await assert.rejects(()=>service.executeWeeklyReview(db,OWNER,{...input,totalCredits:1},deps),/another selection/);assert.equal(actions.length,calls);
+});
+test('foreign-owner and outside-week drafts are rejected before any receipt write',async()=>{
+  await assert.rejects(()=>service.executeWeeklyReview(db,OTHER,request(),deps),/read safely/);assert.equal(writes,0);
+  items=items.slice(0,2);const input={...request(),items:[...selection(),{id:IDS[2],version:1,fingerprint:'a'.repeat(64)}]};
+  await assert.rejects(()=>service.executeWeeklyReview(db,OWNER,input,deps),/current week/);assert.equal(writes,0);
+});
+test('cancelled queue items and unavailable data cannot be confirmed or regenerated in bulk',async()=>{
+  items[1].queueStatus='cancelled';const result=await service.executeWeeklyReview(db,OWNER,request(),deps);assert.ok(result.results.every(row=>row.state==='blocked'));assert.equal(actions.length,0);
+});
+test('final bulk approval is not an executable action; native consent remains individual',async()=>{
+  assert.equal(service.weeklyRequestSchema.safeParse({...request(),action:'approve'}).success,false);
+  const row={item:{...items[0],channel:'tiktok'},words:{...words[IDS[0]],reviewed:true}};
+  assert.match(pure.finalApprovalUnavailable(row),/individual channel editor/);
+});
+test('strict credit summaries fail closed on unavailable or ambiguous ledger reads while legacy behavior stays compatible',async()=>{
+  const broken={from(){const q={select(){return q},eq(){return q},gte:async()=>({data:null,error:{code:'offline'}})};return q}};
+  await assert.rejects(()=>getCreditSummary(broken,OWNER,'pro',new Date(),{strict:true}),/credit_summary_unavailable/);
+  assert.equal((await getCreditSummary(broken,OWNER,'pro')).remaining,150);
+});
+test('API denies absent or changed accounts and status never submits an unrecorded request',async()=>{
+  globalThis.__weeklyUser=null;assert.equal((await route.GET(new Request('http://local/api'))).status,401);
+  globalThis.__weeklyUser=OWNER;assert.equal((await route.GET(new Request('http://local/api',{headers:{'X-VOOM-Owner':OTHER}}))).status,409);
+  const response=await route.POST(new Request('http://local/api',{method:'POST',headers:{'Content-Type':'application/json','X-VOOM-Owner':OWNER},body:JSON.stringify({action:'status',request:request('pictures')})}));
+  assert.equal(response.status,200);assert.equal(actions.length,0);assert.equal(writes,0);
+});
+test('duplicate selections and arbitrary consent/status fields are rejected',()=>{
+  assert.equal(service.weeklyRequestSchema.safeParse(request('words',{items:[selection()[0],selection()[0]]})).success,false);
+  assert.equal(service.weeklyRequestSchema.safeParse({...request(),approved:true,tiktokConsent:true}).success,false);
+});
+
+
+test('unresolved attempts remain visible after refresh, while their own executing request can continue',()=>{
+  const row={item:items[0],words:{...words[IDS[0]],pendingBatchIds:[BATCH]}};
+  assert.match(pure.weeklyUnavailable(row),/earlier request needs individual verification/);
+  assert.equal(pure.weeklyUnavailable(row,BATCH),null);
+});
+
+
+test('a media job failing after quotation cannot add an unquoted paid retry to the batch',async()=>{
+  items[0].mediaStatus='processing';let reads=0;
+  const changing={...deps,snapshot:async()=>{if(++reads>1)items[0].mediaStatus='failed';return {today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}}};
+  const result=await service.executeWeeklyReview(db,OWNER,request('pictures',{totalCredits:10}),changing);
+  assert.ok(result.results.every(row=>row.state==='succeeded'));
+  assert.deepEqual(actions.filter(row=>row.action==='image').map(row=>row.id),[IDS[1],IDS[2]]);
+});
+
+
+test('slow batches leave unstarted paid items explicitly blocked rather than silently retrying them',async()=>{
+  const times=[0,1000,1000,46000];const timed={...deps,now:()=>times.shift()??46000};
+  const input=request('pictures');const result=await service.executeWeeklyReview(db,OWNER,input,timed);
+  assert.deepEqual(result.results.map(row=>row.state),['succeeded','blocked','blocked']);
+  assert.equal(actions.filter(row=>row.action==='image').length,1);
+  const count=actions.length;await service.executeWeeklyReview(db,OWNER,input,timed);assert.equal(actions.length,count);
+});
+
+
+test('a corrupted prior receipt cannot be treated as a missing attempt and charged again',async()=>{
+  rows[0].content_meta.planWeeklyBatches={[BATCH]:null};
+  await assert.rejects(()=>service.executeWeeklyReview(db,OWNER,request('pictures'),deps),/previous request could not be verified/);
+  assert.equal(actions.length,0);assert.equal(writes,0);
+});

@@ -55,6 +55,7 @@ export async function readPlanWords(admin: AdminClient, ownerId: string, id: str
   const summary=await (deps.credits??getCreditSummary)(admin,ownerId,plan);
   return {id,version:row.content_version,fingerprint:wordsFingerprint(row),title:row.title,caption:row.content,mediaBrief:String(row.media_brief??''),
     description:typeof meta.description==='string'?meta.description:'',script:Array.isArray(meta.script)?meta.script.map(String):[],
+    pendingBatchIds:Object.entries(object(meta.planWeeklyBatches)).filter(([,value])=>object(value).state==='started').map(([id])=>id),
     channel:pairs[row.kind][0],reviewed:reviewed(row),hasMedia:Boolean(asset.data),imageSupported,credits,remaining:summary.remaining,entitled:canGenerateExplicitMedia(plan)};
 }
 const changeSchema=z.object({title:z.string().trim().min(1).max(160),caption:z.string().trim().min(1).max(4000),mediaBrief:z.string().trim().max(800)}).strict();

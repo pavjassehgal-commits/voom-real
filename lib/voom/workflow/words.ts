@@ -1,6 +1,7 @@
 export type PlanWords = {
   id: string; version: number; fingerprint: string; title: string; caption: string; mediaBrief: string;
   description: string; script: string[]; channel: string; reviewed: boolean; hasMedia: boolean;
+  pendingBatchIds?: string[];
   imageSupported: boolean; credits: number; remaining: number; entitled: boolean;
 };
 export type WordsForm = Pick<PlanWords, 'title' | 'caption' | 'mediaBrief'>;

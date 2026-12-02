@@ -365,3 +365,15 @@ text fingerprint in existing content_meta planning metadata; it grants no publis
 around reservation and uses existing uniqueness/refund rules for the new attempt identity.
 Existing final platform editors and Wave 0 approval/version gates remain authoritative.
 No schema change. Details, scope limits and pending browser QA: `docs/wave-1-words-first-plan.md`.
+
+### Wave 1 weekly review (2026-12-02)
+
+`WeeklyReview` consolidates the rolling week's words/media/final states and explicit per-version
+review selections inside Plan. `/api/plan/weekly` reuses Slice 4 for bulk words and costed image
+handoff, with current aggregate affordability and existing atomic per-item spending guards.
+`weekly-review-service.ts` uses CAS planning-metadata receipts for duplicate suppression and
+per-item results; a separate status lookup never re-executes work. Unresolved attempts stay
+visible and are not automatically reclaimed. Credit summaries have an optional strict-read mode
+used only by this path. Final bulk approval is not exposed: the existing cancellation-rearming
+approval RPC needs an atomic cancellation-refusing variant first. No schema/publishing change.
+See `docs/wave-1-weekly-review.md` for the exact safety boundary and validation.

@@ -140,6 +140,7 @@ export async function getCreditSummary(
   ownerId: string,
   planId: PlanId,
   now: Date = new Date(),
+  options: { strict?: boolean } = {},
 ): Promise<CreditSummary> {
   const allowance = MONTHLY_CREDIT_ALLOWANCES[planId] ?? 0;
   const periodStart = monthStartUtc(now);
@@ -154,6 +155,7 @@ export async function getCreditSummary(
       .eq("owner_user_id", ownerId)
       .gte("created_at", periodStart.toISOString());
 
+    if (options.strict && (error || !Array.isArray(data))) throw new Error("credit_summary_unavailable");
     if (!error && data) {
       for (const row of data as LedgerSummaryRow[]) {
         if (row.status === "refunded") continue;
@@ -164,7 +166,8 @@ export async function getCreditSummary(
         }
       }
     }
-  } catch {
+  } catch (reason) {
+    if (options.strict) throw reason;
     used = 0;
   }
 

@@ -7,6 +7,7 @@ import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
+import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
 import { PlanWordsReview } from "@/components/voom/operating/PlanWordsReview";
 // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
 // lib/voom/planning-only-preview.ts when the experiment ends.
@@ -191,17 +192,7 @@ export function PlanWorkspace({
         </>}
       />
 
-      {snapshot.items.some(item => !item.approvalGranted) && <section aria-label="Week in words" className="mb-6 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
-        <h2 className="text-lg font-semibold">Your week in words</h2>
-        <p className="mt-1 text-sm text-text-2">Review ideas and captions before spending credits on pictures. Each post still needs a separate final approval.</p>
-        <ul className="mt-4 divide-y divide-line">
-          {snapshot.items.filter(item => !item.approvalGranted && item.failedStage !== "rejected").map(item => <li key={item.draftId} className="min-w-0 py-4">
-            <p className="text-sm font-semibold">{item.concept} · {item.channelLabel}</p>
-            <p className="mt-2 whitespace-pre-wrap break-words text-sm text-text-2">{item.caption}</p>
-            <button type="button" className="mt-3 min-h-11 rounded-full border border-line px-4 text-sm font-semibold" onClick={() => setOpenId(item.draftId)}>Review words</button>
-          </li>)}
-        </ul>
-      </section>}
+      <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
 
       {snapshot.selectedChannels.length === 0 && (
         <div role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">

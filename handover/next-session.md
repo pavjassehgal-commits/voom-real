@@ -632,3 +632,20 @@ Validation: 41 focused action/gate tests + 4 selected embedded-Postgres checks p
 TypeScript passes; targeted lint has 0 errors / 3 pre-existing media.ts warnings. Browser QA
 remains the combined Wave 1 acceptance gate. Whole-week bulk actions are not complete; next
 slice is final-approval consolidation and version-bound batch handoff with aggregate costs.
+
+## Wave 1 Slice 5 — weekly review, bulk words and explicit pictures (2 December 2026, local only)
+
+Same isolated branch. Plan now shows the coherent week with full words, previews and separate
+word/media/final states. Exact-version checkboxes enable bulk words-only or a separately
+confirmed aggregate picture request. Text-only/video/existing/in-flight media are not sent for
+new pictures. Existing atomic spend gates remain; strict credit quotes fail closed. Durable
+planning-metadata request receipts suppress duplicate/partial paid replays; read-only status
+lookup never submits work. Unresolved operations stay visible and require individual verification.
+Slow batches report unstarted items without submitting a charge. Single-post editing remains.
+Final bulk approval is NOT shipped: existing approve_reviewed_post deliberately rearms cancelled
+queues; an atomic cancellation-refusing variant is required before safely batching it. No migration
+was introduced under this task. Full gap and test record: `docs/wave-1-weekly-review.md`.
+Validation: 40 focused tests + 1 isolated PostgreSQL receipt test pass (41 total); TypeScript
+passes; targeted lint 0 errors / 2 existing ledger warnings. Browser acceptance stays deferred.
+No hosted write, push, deploy or dispatch/credential change. Next: narrow cancellation-safe
+approval transaction prerequisite, then final bulk approval and combined browser acceptance.

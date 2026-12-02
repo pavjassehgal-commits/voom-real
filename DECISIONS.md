@@ -590,3 +590,14 @@ handoff, retaining captions and requiring separate final approval. Plan's explic
 narrow to planning_only. Keep legacy scheduled/approved controls and native-video consent flows.
 No migration or new price. Implement per-item first; whole-week batch orchestration follows
 combined browser acceptance. See `docs/wave-1-words-first-plan.md` for exact boundaries.
+
+## 2026-12-02 — Weekly words/pictures reuse existing spending; final bulk waits for an atomic cancellation guard
+
+Use explicit per-post reviewed versions/fingerprints, one aggregate cost confirmation and
+existing per-item credit reservations. Persist request manifests/results in draft planning
+metadata via CAS so a duplicate never resumes partial paid work. Keep interrupted attempts
+unknown/blocked until individual verification; status lookup is read-only. Do not add a batch
+billing ledger, credit gift or entitlement. Stop unstarted work before the request runs too long.
+Defer final bulk approval: approve_reviewed_post intentionally reopens cancelled queues, and a
+pre-read cannot guard cancellation races. A narrow transaction-level no-rearm option is needed,
+which requires a separately scoped migration. Existing individual final approvals remain.
