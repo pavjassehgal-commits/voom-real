@@ -10,60 +10,43 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/**
- * Application shell navigation — redesign Batch 1 (Figma "15 — Today").
- *
- * Workspace: Today, Brand (the Brand Kit v2 hub, Gurnoor's branch), Create, Calendar, Content, Performance
- * Automation: MARA, Marketing Plan, Approvals, Automations
- * Manage: Channels (the existing Connections hub), Campaigns, Contacts
- * System: Settings
- *
- * Content is the Batch 2 library (/app/content); MARA is the Batch 3 overview
- * (/app/mara) — a read-only view of MARA's work, not the retired chat.
- * No nav item may lead to a dead or placeholder destination.
- * Every existing route keeps resolving; nothing is orphaned.
- */
-export const NAV: NavGroup[] = [
-  {
-    g: "Workspace",
-    items: [
-      { id: "today", n: "Today", i: "house" },
-      { id: "brand", n: "Brand", i: "heart" },
-      { id: "studio", n: "Create", i: "pencil" },
-      { id: "calendar", n: "Calendar", i: "cal" },
-      { id: "content", n: "Content", i: "file" },
-      { id: "performance", n: "Performance", i: "bars" },
-    ],
-  },
-  {
-    g: "Automation",
-    items: [
-      { id: "mara", n: "MARA", i: "sparkles" },
-      { id: "plan", n: "Marketing Plan", i: "map" },
-      { id: "approvals", n: "Approvals", i: "checkCircle" },
-      { id: "automations", n: "Automations", i: "bolt" },
-    ],
-  },
-  {
-    g: "Manage",
-    items: [
-      { id: "connections", n: "Channels", i: "share" },
-      { id: "campaigns", n: "Campaigns", i: "folder" },
-      { id: "contacts", n: "Contacts", i: "contacts" },
-    ],
-  },
-  {
-    g: "System",
-    items: [
-      { id: "settings", n: "Settings", i: "settings" },
-    ],
-  },
+/** Blueprint primary destinations, in order. Utilities sit below the workspace card. */
+export const PRIMARY_NAV: NavItem[] = [
+  { id: "home", n: "Home", i: "house" },
+  { id: "plan", n: "Plan", i: "map" },
+  { id: "studio", n: "Create", i: "pencil" },
+  { id: "library", n: "Library", i: "file" },
+  { id: "results", n: "Results", i: "bars" },
+  { id: "brand", n: "Brand", i: "heart" },
+];
+
+// No extra headings or invented groups in the blueprint menu.
+export const NAV: NavGroup[] = [{ g: "", items: PRIMARY_NAV }];
+export const UTILITY_NAV: NavItem[] = [
+  { id: "connections", n: "Channels", i: "share" },
+  { id: "settings", n: "Settings", i: "settings" },
+];
+// The phone mockup has five tabs. Brand and utilities remain in the drawer.
+export const MOBILE_NAV = PRIMARY_NAV.filter((item) => item.id !== "brand");
+
+export const PLAN_NAV: NavItem[] = [
+  { id: "plan", n: "Plan", i: "map" },
+  { id: "approvals", n: "Approvals", i: "checkCircle" },
+  { id: "mara", n: "MARA", i: "sparkles" },
+  { id: "automations", n: "Automations", i: "bolt" },
+];
+export const LIBRARY_NAV: NavItem[] = [
+  { id: "library", n: "Content", i: "file" },
+  { id: "calendar", n: "Calendar", i: "cal" },
 ];
 
 export const TITLES: Record<string, string> = {
-  today: "Today",
+  home: "Home",
+  today: "Home",
+  library: "Library",
+  results: "Results",
   brand: "Brand",
-  plan: "Marketing Plan",
+  plan: "Plan",
   studio: "Create",
   create: "Create",
   calendar: "Calendar",
@@ -95,20 +78,24 @@ export function pageIdFromPath(pathname: string): string {
   return seg || "today";
 }
 
-/**
- * How legacy routes remain reachable (documented for PR):
- *
- * - /app/approvals — via System > Approvals in sidebar, direct URL, and
- *   search results (workflow items)
- * - /app/automations — via System > Automations in sidebar, direct URL
- * - /app/ads — via direct URL, no nav entry (truthful empty state, no fake numbers)
- * - /app/reels — redirects to /app/studio (real Create Content studio)
- * - /app/instagram, /app/tiktok, /app/youtube — via /app/connections hub,
- *   direct URLs, and settings/connections flows
- * - /app/mara — MARA overview (read-only; the chat API stays retired)
- * - /app/pricing — via account menu (Plans & billing) and settings
- *
- * No route is silently orphaned; all existing functionality remains
- * accessible through either primary/secondary navigation, system group,
- * connections hub, account menu, or direct URL.
- */
+/** Select the parent destination without changing the legacy route's identity. */
+export function primaryNavId(pathname: string): string {
+  const page = pageIdFromPath(pathname);
+  const parents: Record<string, string> = {
+    today: "home", content: "library", calendar: "library", performance: "results",
+    approvals: "plan", mara: "plan", automations: "plan",
+    instagram: "connections", tiktok: "connections", youtube: "connections", linkedin: "connections",
+    pricing: "settings",
+  };
+  return parents[page] ?? page;
+}
+
+export function contextualNav(pathname: string): NavItem[] {
+  const parent = primaryNavId(pathname);
+  return parent === "plan" ? PLAN_NAV : parent === "library" ? LIBRARY_NAV : [];
+}
+
+export function contextualNavId(pathname: string): string {
+  const page = pageIdFromPath(pathname);
+  return page === "content" ? "library" : page;
+}

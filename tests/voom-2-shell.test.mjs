@@ -22,39 +22,24 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 // ──────────────────────────────────────────────────────────────────
 // Primary navigation destinations
 // ──────────────────────────────────────────────────────────────────
-test("Voom 2.0 primary navigation destinations exist", async () => {
-  const nav = await read("components/voom/shell/nav.ts");
-  const primary = [
-    { id: "today", label: "Today" },
-    { id: "plan", label: "Marketing Plan" },
-    { id: "studio", label: "Create" },
-    { id: "calendar", label: "Calendar" },
-    { id: "performance", label: "Performance" },
-  ];
-  for (const { id } of primary) {
-    assert.match(nav, new RegExp(`id:\\s*"${id}"`), `Primary must include ${id}`);
-  }
-  // Redesign Batch 1 groups (Figma "15 — Today"): Workspace + Automation
-  assert.match(nav, /g:\s*"Workspace"/, "NAV must have the Workspace group");
-  assert.match(nav, /g:\s*"Automation"/, "NAV must have the Automation group");
+test("Wave 1 primary navigation follows the six-entry blueprint", async () => {
+  const { PRIMARY_NAV, NAV } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(PRIMARY_NAV.map(item => item.n), ["Home", "Plan", "Create", "Library", "Results", "Brand"]);
+  assert.deepEqual(NAV.flatMap(group => group.items), PRIMARY_NAV);
 });
 
-test("Voom 2.0 secondary navigation destinations exist", async () => {
-  const nav = await read("components/voom/shell/nav.ts");
-  for (const id of ["campaigns", "contacts", "connections"]) {
-    assert.match(nav, new RegExp(`id:\\s*"${id}"`), `Manage must include ${id}`);
-  }
-  assert.match(nav, /g:\s*"Manage"/, "NAV must have the Manage group");
+test("Wave 1 utilities sit below the workspace context", async () => {
+  const { UTILITY_NAV } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(UTILITY_NAV.map(item => item.id), ["connections", "settings"]);
+  const sidebar = await read("components/voom/shell/Sidebar.tsx");
+  assert.ok(sidebar.indexOf("Workspace context") < sidebar.indexOf("UTILITY_NAV.map"));
 });
 
-test("Voom 2.0 utility navigation destinations exist", async () => {
-  const nav = await read("components/voom/shell/nav.ts");
-  assert.match(nav, /id:\s*"settings"/, "System must include settings");
-  assert.match(nav, /g:\s*"System"/, "NAV must have the System group");
-  // Content (Batch 2) and MARA (Batch 3) now have real screens; MARA's page
-  // is an overview, never the retired chat.
-  assert.match(nav, /id:\s*"content"/, "the Content library is reachable from navigation");
-  assert.match(nav, /id:\s*"mara"/, "the MARA overview is reachable from navigation");
+test("folded tools remain available inside Plan and Library", async () => {
+  const { PLAN_NAV, LIBRARY_NAV } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(PLAN_NAV.map(item => item.id), ["plan", "approvals", "mara", "automations"]);
+  assert.deepEqual(LIBRARY_NAV.map(item => item.id), ["library", "calendar"]);
+  assert.match(await read("components/voom/shell/AppShell.tsx"), /ContextNavigation/);
   const maraPage = await read("app/app/(shell)/mara/page.tsx");
   assert.doesNotMatch(maraPage, /\/api\/mara["'`]|Ask MARA anything|Chat with MARA/, "the retired MARA chat is not recreated");
 });
@@ -66,8 +51,8 @@ test("active navigation state is preserved and accessible", async () => {
   const sidebar = await read("components/voom/shell/Sidebar.tsx");
   // Must use aria-current for active state
   assert.match(sidebar, /aria-current/, "Sidebar must use aria-current for active state");
-  // Must use pageIdFromPath to derive active id
-  assert.match(sidebar, /pageIdFromPath/, "Sidebar must derive active from pathname");
+  // Derive the new parent destination from the current pathname
+  assert.match(sidebar, /primaryNavId/, "Sidebar must derive active from pathname");
   // Must have clear selected state styling
   assert.match(sidebar, /bg-\[var\(--sidebar-bg-active\)\]|sidebar-bg-active/, "Sidebar must have active bg token");
 
@@ -87,9 +72,9 @@ test("active navigation state is preserved and accessible", async () => {
 
 test("BottomBar mirrors primary navigation", async () => {
   const bottom = await read("components/voom/shell/BottomBar.tsx");
-  for (const id of ["today", "plan", "studio", "calendar", "performance"]) {
-    assert.match(bottom, new RegExp(`"${id}"`), `BottomBar must include ${id}`);
-  }
+  assert.match(bottom, /MOBILE_NAV/, "BottomBar uses the blueprint phone destinations");
+  const { MOBILE_NAV } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(MOBILE_NAV.map(item => item.n), ["Home", "Plan", "Create", "Library", "Results"]);
   assert.match(bottom, /aria-current/, "BottomBar must use aria-current");
   assert.match(bottom, /md:hidden/, "BottomBar must be hidden on desktop");
 });
@@ -99,10 +84,10 @@ test("BottomBar mirrors primary navigation", async () => {
 // ──────────────────────────────────────────────────────────────────
 test("legacy routes remain accessible — approvals and automations preserved", async () => {
   const nav = await read("components/voom/shell/nav.ts");
-  // Approvals and Automations must still be in NAV (System group) for safe access
+  // Approvals and Automations remain reachable through Plan tools
   assert.match(nav, /id:\s*"approvals"/, "Approvals must remain reachable");
   assert.match(nav, /id:\s*"automations"/, "Automations must remain reachable");
-  assert.match(nav, /System/, "Legacy should be in System group");
+  assert.match(nav, /PLAN_NAV/, "Legacy tools live inside Plan");
 
   // Store must still map them
   const store = await read("lib/voom/store.tsx");

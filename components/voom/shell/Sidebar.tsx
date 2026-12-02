@@ -7,7 +7,7 @@ import { useVoomActions, useVoomState, navPath } from "@/lib/voom/store";
 import { Icon } from "../icons";
 import { IconBtn, cx } from "../ui/primitives";
 import { automationModeStatusLine } from "@/lib/voom/automation";
-import { NAV, pageIdFromPath } from "./nav";
+import { NAV, UTILITY_NAV, primaryNavId } from "./nav";
 import { useWorkflowCounts } from "./Topbar";
 import { VoomLogo } from "./VoomLogo";
 
@@ -17,7 +17,7 @@ import { VoomLogo } from "./VoomLogo";
  * A light, floating navigation card: logo, grouped navigation with a clear
  * selected state, and the workspace card (plan, real channel connections,
  * the SAVED automation mode) with Plans & billing at the bottom.
- * - No mock data: the Approvals badge and channel progress are real reads.
+ * - No mock data: the Plan attention badge and channel progress are real reads.
  * - Accessible: semantic nav, keyboard focus, aria-current.
  * - Responsive: an overlay drawer below `md`, sticky card from `md` up.
  */
@@ -26,8 +26,8 @@ export function Sidebar() {
   const { brand } = useVoomState();
   const { goTo, toggleSidebar } = useVoomActions();
   const pathname = usePathname();
-  const active = pageIdFromPath(pathname);
-  const { approvals } = useWorkflowCounts();
+  const active = primaryNavId(pathname);
+  const { attention } = useWorkflowCounts();
   const channels = useConnectedChannels();
 
   const planLabel = plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
@@ -55,7 +55,7 @@ export function Sidebar() {
         <div className="flex h-full min-h-0 flex-col rounded-[24px] border border-[var(--sidebar-line)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-[var(--shadow-sm)]">
           {/* Brand */}
           <div className="flex shrink-0 items-center justify-between gap-2 px-6 pb-[26px] pt-[29px]">
-            <Link href="/app/today" className="rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]" aria-label="Voom — Today">
+            <Link href="/app/home" onClick={() => toggleSidebar(false)} className="rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]" aria-label="Voom — Home">
               <VoomLogo />
             </Link>
             <IconBtn
@@ -72,17 +72,18 @@ export function Sidebar() {
             <nav className="flex flex-col gap-4" aria-label="Main">
               {NAV.map((group) => (
                 <div key={group.g}>
-                  <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-text-3)]">
+                  {group.g && <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-text-3)]">
                     {group.g}
-                  </div>
+                  </div>}
                   <div className="flex flex-col gap-0.5">
                     {group.items.map((item) => {
                       const isActive = active === item.id;
-                      const badge = item.id === "approvals" && approvals > 0 ? String(approvals) : item.badge;
+                      const badge = item.id === "plan" && attention > 0 ? String(attention) : item.badge;
                       return (
                         <Link
                           key={item.id}
                           href={navPath(item.id)}
+                          onClick={() => toggleSidebar(false)}
                           prefetch
                           aria-current={isActive ? "page" : undefined}
                           className={cx(
@@ -110,7 +111,7 @@ export function Sidebar() {
                           {badge && (
                             <span
                               className="ml-auto grid h-[22px] min-w-[22px] place-items-center rounded-full bg-[var(--brand-soft)] px-1.5 text-[11.5px] font-bold text-[var(--brand-ink)] ring-1 ring-[var(--brand-line)]"
-                              aria-label={`${badge} awaiting approval`}
+                              aria-label={`${badge} need you`}
                             >
                               {badge}
                             </span>
@@ -158,9 +159,19 @@ export function Sidebar() {
                 {automationModeStatusLine(automationMode)}
               </p>
             </div>
+            <nav aria-label="Workspace settings" className="flex flex-col gap-1">
+              {UTILITY_NAV.map((item) => (
+                <Link key={item.id} href={navPath(item.id)} onClick={() => toggleSidebar(false)}
+                  aria-current={active === item.id ? "page" : undefined}
+                  className={cx("flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]",
+                    active === item.id ? "bg-[var(--sidebar-bg-active)] text-[var(--sidebar-text-active)]" : "text-[var(--sidebar-text-2)] hover:bg-[var(--sidebar-bg-hover)]")}>
+                  <Icon name={item.i} size={18} />{item.n}
+                </Link>
+              ))}
+            </nav>
             <button
               type="button"
-              onClick={() => goTo("pricing")}
+              onClick={() => { toggleSidebar(false); goTo("pricing"); }}
               className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[14px] bg-[#e4e6ec] text-[14px] font-medium text-[var(--sidebar-text)] transition hover:bg-[#dcdee6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]"
             >
               <Icon name="card" size={18} strokeWidth={1.75} /> Plans & billing

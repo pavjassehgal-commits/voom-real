@@ -56,7 +56,10 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
   function selectTab(next: Tab) {
     setTab(next);
     setShown(PAGE_SIZE);
-    try { window.history.replaceState(null, "", next === "all" ? "/app/content" : `/app/content?tab=${next}`); } catch { /* cosmetic */ }
+    try {
+      const path = window.location.pathname;
+      window.history.replaceState(null, "", next === "all" ? path : `${path}?tab=${next}`);
+    } catch { /* cosmetic */ }
   }
 
   function edit(item: ContentItem) {
@@ -69,7 +72,7 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
   return (
     <div className="min-w-0">
       <PageHeader
-        title="Content"
+        title="Library"
         subtitle="Plan, create, manage and publish content across all your channels."
         actions={<>
           <button type="button" className={BTN.outline} onClick={() => open(<CreateContentModal onChanged={() => router.refresh()} />)}>

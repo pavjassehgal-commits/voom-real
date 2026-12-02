@@ -24,8 +24,8 @@ interface SearchGroup {
 
 /**
  * Real workflow counts shared by the shell: the bell counts items that need
- * the user's decision or attention, and the sidebar's Approvals badge counts
- * items awaiting approval. Both come from ONE read of the same workflow model
+ * the user's decision or attention, and the sidebar's Plan badge counts
+ * the same items that need the owner. Both come from ONE read of the same workflow model
  * the workflow screens use (`/api/voom/workflow`), refreshed whenever the app
  * reports a data change. No count is ever invented.
  */

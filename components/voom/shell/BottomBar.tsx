@@ -5,24 +5,12 @@ import { usePathname } from "next/navigation";
 import { navPath } from "@/lib/voom/store";
 import { Icon } from "../icons";
 import { cx } from "../ui/primitives";
-import { pageIdFromPath } from "./nav";
+import { MOBILE_NAV, primaryNavId } from "./nav";
 
-/**
- * BottomBar — mobile navigation (restyled to the Batch 1 shell tokens)
- * Mirrors primary navigation: Today, Marketing Plan, Create, Calendar, Performance
- * Light surface, violet selected state, compact and accessible
- */
-const ITEMS: [string, string, string][] = [
-  ["today", "Today", "home"],
-  ["plan", "Plan", "map"],
-  ["studio", "Create", "pencil"],
-  ["calendar", "Calendar", "cal"],
-  ["performance", "Performance", "bars"],
-];
-
+/** Five phone tabs from the blueprint; the drawer also exposes Brand and utilities. */
 export function BottomBar() {
   const pathname = usePathname();
-  const active = pageIdFromPath(pathname);
+  const active = primaryNavId(pathname);
 
   return (
     <nav
@@ -30,7 +18,7 @@ export function BottomBar() {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       aria-label="Mobile primary navigation"
     >
-      {ITEMS.map(([id, label, icon]) => {
+      {MOBILE_NAV.map(({ id, n: label, i: icon }) => {
         const isActive = active === id;
         return (
           <Link

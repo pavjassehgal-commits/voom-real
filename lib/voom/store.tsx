@@ -40,6 +40,9 @@ import { DEFAULT_FREQ } from "./onboardingData";
 import { applyThemeToDocument, initialTheme, persistTheme, readStoredTheme, subscribeToTheme, themeSnapshot, type ThemeValue } from "./theme";
 
 const NAV_PATHS: Record<string, string> = {
+  home: "/app/home",
+  library: "/app/library",
+  results: "/app/results",
   dash: "/app/today",
   today: "/app/today",
   approvals: "/app/approvals",
@@ -58,6 +61,7 @@ const NAV_PATHS: Record<string, string> = {
   performance: "/app/performance",
   connections: "/app/connections",
   contacts: "/app/contacts",
+  linkedin: "/app/linkedin",
   instagram: "/app/instagram",
   tiktok: "/app/tiktok",
   youtube: "/app/youtube",

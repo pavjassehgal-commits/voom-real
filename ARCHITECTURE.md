@@ -332,3 +332,13 @@ The existing onboarding now offers Instagram, TikTok and LinkedIn. Its LinkedIn 
 `/api/integrations/linkedin/status` through the existing authenticated route and describes
 personal-profile text posts. Selection uses the same business/Brand Kit preference save.
 No new component, data model or publishing path. Full kickoff: `docs/wave-1-customer-flow.md`.
+
+### Wave 1 navigation (2026-12-02)
+
+`components/voom/shell/nav.ts` defines Home/Plan/Create/Library/Results/Brand, the five phone
+tabs and footer Channels/Settings. Parent selection covers legacy and nested URLs.
+`ContextNavigation` keeps Plan tools and Library views available across their existing pages.
+New `/app/home`, `/app/library`, `/app/results` pages reuse Today/Content/Performance loaders
+inside the same authenticated shell; the original routes survive. No read model or schema
+changes. Plan's badge reuses the bell's owner-scoped attention count. Mapping and validation:
+`docs/wave-1-navigation.md`. Broader Plan/Library workflow consolidation remains later work.

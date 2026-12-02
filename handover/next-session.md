@@ -593,3 +593,14 @@ only; browser harness blocked by local loopback EPERM and explicitly reported as
 No push/deploy/hosted write. Next: browser test in a loopback-capable local terminal, then
 navigation/visibility slice. Starter gift/pricing/Assisted Free entitlement remain decisions.
 Final local checks: 12 passed / 0 failed / 1 browser skipped; TypeScript and focused lint pass.
+
+## Wave 1 Slice 2 — navigation delivered locally (2 December 2026)
+
+Same isolated `feature/wave-1-linkedin-setup` branch. Exact six-entry menu and five phone tabs
+implemented, Channels/Settings below workspace card; Plan tools and Library views retain all
+folded functionality through existing routes. Old URLs work and highlight their new parent.
+Home/Library/Results reuse existing protected loaders. Plan badge uses shared needs-you count.
+Mapping of all 14 former entries: `docs/wave-1-navigation.md`. No migrations or hosted writes.
+Checks: 49 passed, 0 failed, 1 browser skipped for loopback EPERM; TypeScript and targeted lint
+passed. Pending browser command is in that document. Next slice: resumable three-screen setup
+and first-week creation; resolve starter-credit/Assisted entitlement before changing defaults.

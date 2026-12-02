@@ -557,3 +557,13 @@ planner, preference saves and authorization route; describe only personal-profil
 Defer the six-entry menu until Plan/Library provide access to the functionality being folded
 in. Defer starter credits/default-mode changes until entitlement and gift decisions are clear.
 No migration, new provider or Track B implementation. See `docs/wave-1-customer-flow.md`.
+
+## 2026-12-02 — Six-entry blueprint menu, legacy access preserved
+
+Use the exact blueprint order Home, Plan, Create, Library, Results, Brand, with Channels and
+Settings below workspace context. Phone uses the five tabs in the mockup; Brand stays in the
+drawer. Keep legacy pages intact and reuse their loaders for new named destinations.
+Expose existing approvals/MARA/automations within Plan and content/calendar within Library;
+do not claim the later unified workflow/data surfaces are implemented. Hide Campaigns/Contacts
+from the menu as directed, retain deep links and existing search access. Backend email/YouTube
+behavior and all publishing/approval permissions remain unchanged. No migration or new flag.
