@@ -10,11 +10,12 @@ const service=await importApp('lib/voom/workflow/words-service.ts');
 const pure=await importApp('lib/voom/workflow/words.ts');
 const route=await importApp('app/api/plan/items/[id]/words/route.ts');
 const OWNER='77777777-7777-4777-8777-777777777777',OTHER='88888888-8888-4888-8888-888888888888',ID='11111111-1111-4111-8111-111111111111';
-let row,plan,remaining,hasMedia,produceCalls,db,writes,clock;
+let row,plan,remaining,hasMedia,produceCalls,db,writes,clock,revoked;
 const deps={credits:async()=>({remaining}),brand:async()=>({brandKit:null,brandName:'Bean & Co.'}),produce:async(_db,request,options)=>{
   produceCalls.push({request,options});hasMedia=true;row.content_version++;return {ok:true,state:'completed'};
 }};
-function client(){return {from(table){let filters=[],patch;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},order(){return q},limit(){return q},update(value){patch=value;return q},maybeSingle:async()=>{
+function client(){return {from(table){let filters=[],patch;const q={gte(){return q},select(){return q},eq(k,v){filters.push([k,v]);return q},order(){return q},limit(){return q},update(value){patch=value;return q},maybeSingle:async()=>{
+  if(table==='post_approval_revocations')return {data:revoked?{content_version:row.content_version}:null,error:null};
   if(table==='businesses')return {data:{plan},error:null};
   if(table==='post_draft_assets')return {data:hasMedia?{id:'asset'}:null,error:null};
   if(table!=='mara_drafts')return {data:null,error:null};
@@ -22,7 +23,7 @@ function client(){return {from(table){let filters=[],patch;const q={select(){ret
   if(patch){writes++;const changed=['title','content','media_brief'].some(key=>key in patch&&patch[key]!==row[key]);Object.assign(row,structuredClone(patch));if(changed)row.content_version++;row.updated_at=String(++clock);}
   return {data:structuredClone(row),error:null};
 }};return q}}}
-beforeEach(()=>{clock=1;row={id:ID,owner_user_id:OWNER,source_plan_id:'plan-1',source_plan_item_key:'2026-12-03|instagram_post',kind:'instagram_post',social_channel:'instagram',social_format:'post',title:'Terrace',content:'The terrace opens on Saturday.',media_brief:'Our sunny terrace',content_meta:{futureField:'keep'},content_version:1,status:'draft',updated_at:'1',conversation_id:'conv'};plan='pro';remaining=20;hasMedia=false;produceCalls=[];writes=0;db=client();globalThis.__wordsDb=db;globalThis.__wordsUser=OWNER;});
+beforeEach(()=>{clock=1;revoked=false;row={id:ID,owner_user_id:OWNER,source_plan_id:'plan-1',source_plan_item_key:'2026-12-03|instagram_post',kind:'instagram_post',social_channel:'instagram',social_format:'post',title:'Terrace',content:'The terrace opens on Saturday.',media_brief:'Our sunny terrace',content_meta:{futureField:'keep'},content_version:1,status:'draft',updated_at:'1',conversation_id:'conv'};plan='pro';remaining=20;hasMedia=false;produceCalls=[];writes=0;db=client();globalThis.__wordsDb=db;globalThis.__wordsUser=OWNER;});
 const act=input=>service.actOnPlanWords(db,OWNER,ID,input,deps);
 const read=()=>service.readPlanWords(db,OWNER,ID,deps);
 const review=()=>act({action:'review',version:row.content_version,fingerprint:service.wordsFingerprint(row)});
@@ -118,4 +119,27 @@ test('a script metadata change without a publishable version bump cannot confirm
   const seen=await read();row.content_meta.script=['Changed while the review was open'];row.updated_at='2';
   await assert.rejects(()=>act({action:'review',version:seen.version,fingerprint:seen.fingerprint}),/script changed/);
   assert.equal(writes,0);assert.equal(row.status,'draft');
+});
+
+const batch='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+function claimWords(){row.content_meta.planWeeklyBatches={[batch]:{state:'started',manifest:'b'.repeat(64)}};}
+const confirm=()=>service.confirmPlanWords(db,OWNER,ID,{version:row.content_version,fingerprint:service.wordsFingerprint(row)},batch);
+test('words-only confirmation makes only an owned read, withdrawal read and guarded write',async()=>{
+ claimWords();const tables=[];const measured={from(table){tables.push(table);return db.from(table);}};
+ await service.confirmPlanWords(measured,OWNER,ID,{version:1,fingerprint:service.wordsFingerprint(row)},batch);
+ assert.deepEqual(tables,['mara_drafts','post_approval_revocations','mara_drafts']);assert.equal(row.content_meta.planWordsReview.version,1);assert.equal(row.status,'draft');assert.equal(produceCalls.length,0);
+});
+test('words-only confirmation refuses foreign owners, stale versions/fingerprints, withdrawal and unresolved batches',async()=>{
+ claimWords();const input={version:1,fingerprint:service.wordsFingerprint(row)};
+ await assert.rejects(()=>service.confirmPlanWords(db,OTHER,ID,input,batch),/not found/);
+ await assert.rejects(()=>service.confirmPlanWords(db,OWNER,ID,{...input,version:2},batch),/changed/);
+ await assert.rejects(()=>service.confirmPlanWords(db,OWNER,ID,{...input,fingerprint:'f'.repeat(64)},batch),/changed/);
+ revoked=true;await assert.rejects(confirm,/withdrawn/);revoked=false;
+ row.content_meta.planWeeklyBatches.other={state:'started'};await assert.rejects(confirm,/verification/);delete row.content_meta.planWeeklyBatches.other;
+ delete row.content_meta.planWeeklyBatches[batch];await assert.rejects(confirm,/verification/);assert.equal(writes,0);
+});
+test('words-only confirmation retains CAS protection against a concurrent metadata/content edit',async()=>{
+ claimWords();const input={version:1,fingerprint:service.wordsFingerprint(row)};
+ const racing={from(table){const q=db.from(table);if(table==='post_approval_revocations')q.maybeSingle=async()=>{row.updated_at='newer';row.content='Customer edit during confirmation';return {data:null,error:null};};return q;}};
+ await assert.rejects(()=>service.confirmPlanWords(racing,OWNER,ID,input,batch),/changed while saving/);assert.equal(writes,0);assert.equal(row.content_meta.planWordsReview,undefined);assert.equal(row.content,'Customer edit during confirmation');
 });

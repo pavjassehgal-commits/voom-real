@@ -399,3 +399,12 @@ Words-only weekly batches validate the week once, then refresh each selected pos
 withdrawal history before the existing version/fingerprint/CAS confirmation. Paid generation
 and final approval retain their full-snapshot checks. The shared data-changed event remains
 responsible for the parent refresh, removing the redundant explicit refresh callback.
+
+### Onboarding exit and words-only confirmation (2026-12-03, local)
+
+All setup screens share a Sign out control. It flushes serialized progress, uses an owner-checked
+wrapper around the existing logout and cross-tab sign-out helper, clears the current owner's
+recovery cache/previews/counts, and fully navigates to login. Durable Brand Kit progress survives.
+Words-only weekly mutation now uses `confirmPlanWords`: fresh owned row, withdrawal check and
+shared words-validation/CAS write, without the picture quote/readback DTO. Initial weekly
+preflight and durable batch claims/results remain; paid and final approval paths are unchanged.

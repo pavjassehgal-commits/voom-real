@@ -74,6 +74,27 @@ async function update(admin: AdminClient, ownerId: string, row: Row, patch: Reco
     .eq('status','draft').eq('content_version',row.content_version).eq('updated_at',row.updated_at).select('id').maybeSingle();
   if(error || !data) throw new WordsError('This item changed while saving. Your edits are kept; reload and review its current version.');
 }
+async function confirmOwnedWords(admin: AdminClient, ownerId: string, row: Row, input: {version:number;fingerprint:string}) {
+  editable(row,input.version);
+  if(input.fingerprint!==wordsFingerprint(row)) throw new WordsError('The words or script changed after review. Reload the current saved version.');
+  const checked=changeSchema.safeParse({title:row.title,caption:row.content,mediaBrief:String(row.media_brief??'')});
+  if(!checked.success) throw new WordsError('Save a complete idea and caption before confirming words.',400);
+  checkWords(row,checked.data);
+  await update(admin,ownerId,row,{content_meta:{...object(row.content_meta),[REVIEW_KEY]:{version:row.content_version,fingerprint:wordsFingerprint(row)}}});
+}
+/** Words-only batch mutation. No picture/credit quote or unused response DTO is read. */
+export async function confirmPlanWords(admin: AdminClient, ownerId: string, id: string, input: {version:number;fingerprint:string}, batchId: string) {
+  const row=await owned(admin,ownerId,id);editable(row,input.version);
+  const history=object(object(row.content_meta).planWeeklyBatches);
+  if(object(history[batchId]).state!=='started'||Object.entries(history).some(([id,value])=>id!==batchId&&object(value).state==='started'))
+    throw new WordsError('This request needs individual verification; no retry was submitted.');
+  const revoked=await admin.from('post_approval_revocations').select('content_version').eq('owner_user_id',ownerId)
+    .eq('draft_id',id).gte('content_version',row.content_version).limit(1).maybeSingle();
+  if(revoked.error)throw new WordsError('Approval history could not be verified. Refresh before continuing.');
+  if(revoked.data)throw new WordsError('This version was withdrawn. Save a new content or schedule version and review it.');
+  await confirmOwnedWords(admin,ownerId,row,input);
+  return 'Words confirmed only. Final approval is still required before publishing.';
+}
 export async function actOnPlanWords(admin: AdminClient, ownerId: string, id: string, input: z.infer<typeof wordsRequestSchema>, deps: WordsDeps = {}) {
   const row=await owned(admin,ownerId,id);editable(row,input.version);
   if(input.action==='suggest') {
@@ -95,11 +116,7 @@ export async function actOnPlanWords(admin: AdminClient, ownerId: string, id: st
     return {words:await readPlanWords(admin,ownerId,id,deps),message:'Words saved. Review and confirm this version before making a picture.'};
   }
   if(input.action==='review') {
-    if(input.fingerprint!==wordsFingerprint(row)) throw new WordsError('The words or script changed after review. Reload the current saved version.');
-    const checked=changeSchema.safeParse({title:row.title,caption:row.content,mediaBrief:String(row.media_brief??'')});
-    if(!checked.success) throw new WordsError('Save a complete idea and caption before confirming words.',400);
-    checkWords(row,checked.data);
-    await update(admin,ownerId,row,{content_meta:{...object(row.content_meta),[REVIEW_KEY]:{version:row.content_version,fingerprint:wordsFingerprint(row)}}});
+    await confirmOwnedWords(admin,ownerId,row,input);
     return {words:await readPlanWords(admin,ownerId,id,deps),message:'Words confirmed only. Final approval is still required before publishing.'};
   }
   const quote=await readPlanWords(admin,ownerId,id,deps);

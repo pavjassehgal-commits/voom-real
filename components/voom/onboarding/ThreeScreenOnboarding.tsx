@@ -9,8 +9,10 @@ import { withAddedAsset, withAssetText, withoutAsset, coloursAfterLogo } from '@
 import { extractBrandDescription } from '@/lib/brand/extract-actions';
 import { readBrandWebsiteLook, readBrandWebsiteText } from '@/lib/brand/website-actions';
 import { Q_GOAL, Q_INDUSTRY, Q_CUSTOMER, OB_TONE, ONBOARDING_CHANNELS } from '@/lib/voom/onboardingData';
-import { saveSetupProgress, prepareSetupWeek, completeSetupWeek } from '@/lib/voom/setup-actions';
-import { SETUP_STEPS, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
+import { saveSetupProgress, prepareSetupWeek, completeSetupWeek, signOutSetup } from '@/lib/voom/setup-actions';
+import { SETUP_STEPS, emptySetupDraft, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
+import { signOutAcrossTabs } from '@/lib/voom/account-boundary';
+import { workflowCountStore } from '@/lib/voom/workflow-counts';
 import type { BrandLearned } from '@/lib/voom/types';
 
 export function ThreeScreenOnboarding({ownerId, completed, initial, initialPreviews = {}, visionEnabled = false}: {
@@ -31,6 +33,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const queue = useRef(Promise.resolve());
   const savedAt = useRef(initial.updatedAt);
   const finished = useRef(false);
+  const signingOut = useRef(false);
 
   useEffect(() => {
     if (completedAtMount) { router.replace('/app/plan'); return; }
@@ -72,6 +75,27 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, hydrated, ownerId, completedAtMount]);
 
+  async function signOut() {
+    if (busy || assetBusy || !hydrated || signingOut.current) return;
+    signingOut.current = true; setBusy(true); setError('');
+    try {
+      // Flush the serialized progress queue before clearing the authenticated session.
+      if (!await persist(draft)) throw new Error('Save your setup progress before signing out. Retry saving; your answers are kept here.');
+      finished.current = true; // Late debounce callbacks cannot save after sign-out starts.
+      setProgress('Signing out…');
+      await signOutAcrossTabs(() => signOutSetup(ownerId), ownerId, href => {
+        try { localStorage.removeItem(setupCacheKey(ownerId)); } catch { /* Owner-bound cache cannot cross accounts. */ }
+        workflowCountStore.setOwner(null);
+        setDraft(emptySetupDraft());
+        setPreviews({});
+        window.location.assign(href);
+      });
+    } catch (reason) {
+      finished.current = false; signingOut.current = false; setBusy(false);
+      setProgress('Sign out did not finish. Your setup is kept here.');
+      setError(reason instanceof Error ? reason.message : 'Sign out failed. Please retry.');
+    }
+  }
   async function readBusiness() {
     const blocker = setupBlocker(draft, 0);
     if (blocker) { setError(blocker); return; }
@@ -148,7 +172,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const input = FORM.field;
   return (
     <div className="voom-public min-h-dvh bg-bg text-text">
-      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><VoomLogo /><p className="mt-3 text-sm text-text-2">Step {draft.step + 1} of 3</p></header>
+      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-3"><VoomLogo /><button type="button" disabled={disabled || assetBusy} onClick={() => void signOut()} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Sign out</button></div><p className="mt-3 text-sm text-text-2">Step {draft.step + 1} of 3</p></header>
       <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-12">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{SETUP_STEPS[draft.step]}</h1>
         <p className="mt-2 text-sm text-text-2">Your progress is saved as you go. You can sign out and return to finish.</p>

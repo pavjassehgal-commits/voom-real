@@ -696,3 +696,34 @@ push, deployment or migration. Next: targeted staging recheck of fresh/partial f
 copy/resume and multi-caption confirmation timing, result states and updated attention counts.
 No local implementation blocker remains for that recheck; hosting the new candidate is a
 separate step and was not performed here.
+
+## Final onboarding sign-out and words-confirmation correction (3 December 2026, local)
+
+Starts at `617aff255aa0ef35822408e86632b9c75cf5b0f7`, same Mac worktree/isolated branch.
+Hosted feedback: outage copy PASS; words confirmation functionally PASS but 23.3s for four
+posts; onboarding lacked the Sign out action promised by its copy. No confirmed P0/P1.
+
+Added the header action to all three screens, with a 44px minimum target and keyboard focus.
+It flushes queued progress, uses owner-checked existing server logout + cross-tab notification,
+clears only that owner's recovery cache plus in-memory previews/counts, and fully navigates
+straight to /login. Durable progress resumes after sign-in. Duplicate clicks, failed saves,
+failed logout and an account switch during saving are covered; failures keep recovery state.
+Existing Providers account-boundary handling continues to discard old-owner UI in other tabs.
+
+Trace of weekly POST: authentication occurs once at the route, followed by its existing rate
+check. No provider call occurs for words-only confirmation. The remaining per-item waterfall
+rebuilt picture eligibility/credit summaries before confirmation and again in an unused
+post-save DTO. New `confirmPlanWords` reads the owned draft, verifies the live withdrawal and
+pending-batch state, and invokes the same words-validation/CAS write: 3 calls instead of 11
+for those steps. Including unchanged claim/result storage, item processing drops from 15 to
+7 database calls (60 to 28 for four posts, excluding initial preflight and the anchor read).
+This is a code-supported query count, not a newly measured hosting latency. Initial preflight,
+receipts, sequential mutations, paid generation/final approval and all authority guards remain.
+
+Validation: 93 focused tests passed; TypeScript passed; targeted lint 0 errors/warnings.
+After the lint correction to keep the Sign out label independent of refs, the 8 affected UI
+handler checks passed again. Includes a focused embedded-Postgres words-path/receipt check.
+Reuse existing hosted acceptance and 9/9 native concurrency evidence; no broad suites repeated.
+No hosted/provider call, migration, region/config edit, push or deployment. 0085, TikTok barriers,
+pricing and entitlements unchanged. Targeted hosted sign-out/resume and four-caption timing
+rechecks remain pending; this task stops after the local commit/report.

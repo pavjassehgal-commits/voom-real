@@ -1,5 +1,6 @@
 'use server';
 
+import { logout } from '@/app/app/actions';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/utils/supabase/server';
 import { createAdminClient } from '@/utils/supabase/admin';
@@ -100,4 +101,11 @@ export async function completeSetupWeek(expectedOwner: string): Promise<SaveResu
     revalidatePath('/app', 'layout');
     return {ok: true};
   } catch { return {ok: false, error: 'Your first week could not be confirmed. Retry; existing drafts will be reused.'}; }
+}
+
+/** Refuse an old onboarding tab signing out a different account after a switch. */
+export async function signOutSetup(expectedOwner: string): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user || user.id !== expectedOwner) throw new Error('Your account changed. Reload before signing out.');
+  await logout();
 }

@@ -625,3 +625,14 @@ confirmation: retain fresh per-post owner/review/withdrawal reads and all CAS/re
 while removing whole-week reloads inside that loop. Keep paid/final paths unchanged. Use the
 existing shared refresh event once. Reuse the reported 9/9 native and seven-area staging
 acceptance at c63e0fac; only the two affected UX paths need targeted staging recheck.
+
+## 2026-12-03 — Add a safe setup exit and avoid unused picture reads during words confirmation
+
+Save pending setup before logging out; refuse a stale tab logging out a different current owner.
+Reuse existing logout/BroadcastChannel handling and full login navigation. Clear only this owner's
+local recovery copy after durable saving; keep its server progress for resume. Failed save/logout
+keeps the recovery data and a retry path. Do not introduce another auth or onboarding store.
+For words-only batches, reuse the exact words-validation/CAS mutation but omit unused media,
+business-plan and credit-summary reads. Preserve withdrawal and pending-request checks, initial
+preflight, claims/results, partial failures and duplicate suppression. No parallel mutations,
+new RPC, migration, region change or hosted profiling. Hosted elapsed time needs remeasurement.

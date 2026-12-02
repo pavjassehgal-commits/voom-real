@@ -20,7 +20,7 @@ const OWNER='77777777-7777-4777-8777-777777777777', OTHER='88888888-8888-4888-88
 let tables, writes, unavailable, race;
 function client() {
   return {
-    auth:{getClaims:async()=>({data:{claims:globalThis.__setupUser?{sub:globalThis.__setupUser}:null},error:null})},
+    auth:{signOut:async()=>{globalThis.__setupUser=null;return {error:null};},getClaims:async()=>({data:{claims:globalThis.__setupUser?{sub:globalThis.__setupUser}:null},error:null})},
     async rpc(){return {error:null}},
     storage:{from(){return {createSignedUrls:async paths=>({data:paths.map(path=>({path,signedUrl:'https://signed.invalid/'+path})),error:null})}}},
     from(table) {
@@ -185,4 +185,10 @@ test('first-week outage messaging names generation unavailability and saved setu
  assert.match(message,/Content generation is temporarily unavailable/);assert.match(message,/setup progress is saved/);assert.match(message,/Retry/);assert.doesNotMatch(message,/existing plan/);
  assert.match(setup.firstWeekFailureMessage(failure,429),/wait a few minutes/);
  assert.equal(setup.firstWeekFailureMessage({error:'Your account changed. Reload setup.'},409),'Your account changed. Reload setup.');
+});
+
+test('onboarding sign-out uses authenticated logout, resumes durable progress and refuses a switched owner',async()=>{
+ await actions.saveSetupProgress(OWNER,full());await actions.signOutSetup(OWNER);assert.equal(globalThis.__setupUser,null);await assert.rejects(actions.loadSetupState());
+ globalThis.__setupUser=OTHER;await assert.rejects(actions.signOutSetup(OWNER),/account changed/);assert.equal(globalThis.__setupUser,OTHER);assert.equal((await actions.loadSetupState()).draft.name,'');
+ globalThis.__setupUser=OWNER;assert.deepEqual((await actions.loadSetupState()).draft,full());
 });

@@ -26,7 +26,13 @@ function client(){return {from(table){let filters=[],patch;const q={gte(){return
   }
   return {data:structuredClone(row),error:null};
 }};return q}}}
-const deps={approve:async(_db,owner,seen)=>{assert.equal(owner,OWNER);actions.push({id:seen.id,action:'approve'});items.find(item=>item.draftId===seen.id).approvalGranted=true;return 'Final approval saved.';},snapshot:async()=>({today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}),readWords:async(_db,owner,id)=>{
+const deps={confirm:async(admin,owner,id,seen,batchId)=>{
+  const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);
+  assert.ok(row);if(row.content_version!==seen.version||words[id].version!==seen.version||words[id].fingerprint!==seen.fingerprint)throw Error('This post changed after review.');
+  if(revokedIds.has(id))throw Error('This version was withdrawn.');
+  assert.equal(row.content_meta.planWeeklyBatches[batchId].state,'started');
+  return (await deps.act(admin,owner,id,{action:'review',version:seen.version,fingerprint:seen.fingerprint})).message;
+},approve:async(_db,owner,seen)=>{assert.equal(owner,OWNER);actions.push({id:seen.id,action:'approve'});items.find(item=>item.draftId===seen.id).approvalGranted=true;return 'Final approval saved.';},snapshot:async()=>({today:'2030-01-01',planValidUntil:'2030-01-07',items:structuredClone(items)}),readWords:async(_db,owner,id)=>{
   const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);if(!row)throw Error('not found');return structuredClone(words[id]);
 },act:async(_db,owner,id,input)=>{
   const row=rows.find(row=>row.id===id&&row.owner_user_id===owner);assert.ok(row);assert.equal(row.content_version,input.version);
@@ -188,20 +194,20 @@ test('revocation history excludes a withdrawn version even when its old queue wa
  readyForFinal();const row={item:items[0],words:words[IDS[0]],revoked:true};assert.match(pure.finalApprovalUnavailable(row),/withdrawn/);assert.match(pure.weeklyUnavailable(row),/new content or schedule/);
 });
 
-test('words confirmation loads the full week once, then refreshes only each selected post',async()=>{
+test('words confirmation loads the full week once and does not rebuild unused per-item quotes',async()=>{
  let snapshots=0,wordReads=0;
  const measured={...deps,snapshot:async(...args)=>{snapshots++;return deps.snapshot(...args);},readWords:async(...args)=>{wordReads++;return deps.readWords(...args);}};
  const result=await service.executeWeeklyReview(db,OWNER,request(),measured);
- assert.ok(result.results.every(row=>row.state==='succeeded'));assert.equal(snapshots,1);assert.equal(wordReads,items.length*2);assert.equal(actions.length,items.length);
+ assert.ok(result.results.every(row=>row.state==='succeeded'));assert.equal(snapshots,1);assert.equal(wordReads,items.length);assert.equal(actions.length,items.length);
  const calls=wordReads;await service.executeWeeklyReview(db,OWNER,request(),measured);assert.equal(wordReads,calls,'duplicate uses durable receipts without re-reading/reconfirming the week');
 });
 test('targeted words reads still refuse a version changed between confirmations',async()=>{
- const changing={...deps,act:async(...args)=>{const result=await deps.act(...args);if(args[2]===IDS[0]){words[IDS[1]].version++;rows[1].content_version++;}return result;}};
+ const changing={...deps,confirm:async(...args)=>{const result=await deps.confirm(...args);if(args[2]===IDS[0]){words[IDS[1]].version++;rows[1].content_version++;}return result;}};
  const result=await service.executeWeeklyReview(db,OWNER,request(),changing);
  assert.deepEqual(result.results.map(row=>row.state),['succeeded','failed','succeeded']);assert.equal(actions.filter(row=>row.id===IDS[1]).length,0);
 });
 test('targeted words reads still refuse a newly withdrawn version between confirmations',async()=>{
- const cancelling={...deps,act:async(...args)=>{const result=await deps.act(...args);if(args[2]===IDS[0])revokedIds.add(IDS[1]);return result;}};
+ const cancelling={...deps,confirm:async(...args)=>{const result=await deps.confirm(...args);if(args[2]===IDS[0])revokedIds.add(IDS[1]);return result;}};
  const result=await service.executeWeeklyReview(db,OWNER,request(),cancelling);
  assert.deepEqual(result.results.map(row=>row.state),['succeeded','failed','succeeded']);assert.match(result.results[1].message,/withdrawn/);assert.equal(actions.filter(row=>row.id===IDS[1]).length,0);
 });

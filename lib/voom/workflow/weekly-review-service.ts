@@ -6,7 +6,7 @@ import { approvalConflictMessage } from '@/lib/post/approval-safety';
 import { getCreditSummary } from '@/lib/billing/ledger';
 import { loadWorkflowSnapshot } from './read';
 import { marketingPlanSnapshot } from './marketing-plan';
-import { actOnPlanWords, readPlanWords, WordsError, wordsFingerprint, type WordsDeps } from './words-service';
+import { actOnPlanWords, confirmPlanWords, readPlanWords, WordsError, wordsFingerprint, type WordsDeps } from './words-service';
 import { finalApprovalUnavailable, selectedPictureCost, weeklyPictureRequired, weeklyUnavailable, type WeeklyItem, type WeeklyResult } from './weekly-review';
 
 const KEY='planWeeklyBatches';
@@ -15,7 +15,7 @@ const reviewedSchema=z.object({id:z.string().uuid(),version:z.number().int().pos
 export const weeklyRequestSchema=z.object({action:z.enum(['words','pictures','approve']),batchId:z.string().uuid(),items:z.array(reviewedSchema).min(1).max(20),totalCredits:z.number().int().nonnegative()}).strict().refine(value=>new Set(value.items.map(item=>item.id)).size===value.items.length,{message:'Duplicate post selection'}).refine(value=>value.action==='pictures'||value.totalCredits===0,{message:'This action spends no generation credits'});
 type Request=z.infer<typeof weeklyRequestSchema>;
 export type WeeklyDeps={
-  approve?:typeof approveFinal; now?:()=>number; snapshot?:typeof loadWorkflowSnapshot; readWords?:typeof readPlanWords; act?:typeof actOnPlanWords; words?:WordsDeps;
+  confirm?:typeof confirmPlanWords; approve?:typeof approveFinal; now?:()=>number; snapshot?:typeof loadWorkflowSnapshot; readWords?:typeof readPlanWords; act?:typeof actOnPlanWords; words?:WordsDeps;
 };
 const strictWords:WordsDeps={credits:(db,owner,plan,now)=>getCreditSummary(db,owner,plan,now,{strict:true})};
 export async function loadWeeklyReview(admin:AdminClient,ownerId:string,deps:WeeklyDeps={}) {
@@ -149,11 +149,11 @@ export async function executeWeeklyReview(admin:AdminClient,ownerId:string,input
     }
     let result:WeeklyResult;
     try{
-      // The batch's week was validated at entry. Refresh only this selected post for
-      // words-only work; paid/final operations keep their existing full snapshot checks.
-      const row=input.action==='words'
-        ? await loadWeeklyItem(admin,ownerId,byId.get(seen.id)!.item,deps)
-        : (await loadWeeklyReview(admin,ownerId,deps)).rows.find(value=>value.item.draftId===seen.id);
+      if(input.action==='words') {
+        result={id:seen.id,state:'succeeded',message:await (deps.confirm??confirmPlanWords)(admin,ownerId,seen.id,seen,input.batchId)};
+        results.push(result);await finish(admin,ownerId,input.batchId,result);continue;
+      }
+      const row=(await loadWeeklyReview(admin,ownerId,deps)).rows.find(value=>value.item.draftId===seen.id);
       if(!row?.words||row.words.version!==seen.version||row.words.fingerprint!==seen.fingerprint)throw new WordsError('This post changed after review. No operation was submitted for it.');
         const reason=weeklyUnavailable(row,input.batchId);if(reason)throw new WordsError(reason);
         const act=deps.act??actOnPlanWords;
