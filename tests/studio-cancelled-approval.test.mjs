@@ -101,6 +101,17 @@ const bundle=buildClientBundle(`
 `);
 test('Studio cancelled approval browser fixture prepares',()=>{new Script(bundle);});
 
+// Data URLs embed their bytes; only SVG image resources bypass the network guard.
+const isInlineSvgImage=(url,type)=>type==='image' && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(url);
+test('Studio network request classification permits only inline SVG images',()=>{
+ const svg='data:image/svg+xml;base64,'+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+ assert.equal(isInlineSvgImage(svg,'image'),true);
+ for(const url of ['https://external.example/image.svg','http://external.example/api','data:text/html;base64,PHNjcmlwdD4=','data:image/svg+xml;base64,invalid!']){
+  assert.equal(isInlineSvgImage(url,'image'),false,url);
+ }
+ assert.equal(isInlineSvgImage(svg,'script'),false);
+});
+
 test('Studio real browser: cancelled state survives save, reload and navigation; draft/approved schedule normally',
  {skip:process.env.VOOM_RUN_STUDIO_BROWSER!=='1'},async t=>{
  const records=Object.fromEntries(['rejected','draft','approved'].map(s=>[s,draft(s)])),mutations=[],unexpected=[];
@@ -108,7 +119,10 @@ test('Studio real browser: cancelled state survives save, reload and navigation;
   const reply=(body,type='application/json',status=200)=>{res.writeHead(status,{'Content-Type':type});res.end(body);};
   if(req.url==='/bundle.js')return reply(bundle,'text/javascript');
   if(req.url==='/favicon.ico')return reply('','text/plain',204);
-  if(req.url.startsWith('/app/studio/'))return reply('<div id="root"></div><script src="/bundle.js"></script>','text/html');
+  if(req.url.startsWith('/app/studio/')){
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'none'; form-action 'none'; base-uri 'none'");
+   return reply('<div id="root"></div><script src="/bundle.js"></script>','text/html');
+  }
   if(req.url.startsWith('/fixture/'))return reply(JSON.stringify(records[req.url.split('/').at(-1)]));
   if(req.url.startsWith('/api/posts/')&&req.method==='PATCH'){
    const id=req.url.split('/').at(-1);let body='';for await(const chunk of req)body+=chunk;
@@ -129,10 +143,12 @@ test('Studio real browser: cancelled state survives save, reload and navigation;
  const directory=await mkdtemp(path.join(tmpdir(),'voom-studio-'));t.after(()=>rm(directory,{recursive:true,force:true}));
  const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,
   timeout:20000,userDataDir:path.join(directory,'profile'),args:['--no-sandbox','--disable-background-networking','--disable-extensions']});
- t.after(()=>browser.close());const tab=await browser.newPage(),errors=[],external=[];
+ t.after(()=>browser.close());const tab=await browser.newPage(),errors=[],external=[],violations=[];
  tab.on('pageerror',e=>errors.push(e.message));await tab.setRequestInterception(true);
  const origin=`http://127.0.0.1:${server.address().port}`;
- tab.on('request',r=>{if(r.url().startsWith(origin+'/'))void r.continue();else{external.push(r.url());void r.abort();}});
+ tab.on('request',r=>{if(r.url().startsWith(origin+'/')||isInlineSvgImage(r.url(),r.resourceType()))void r.continue();else{external.push(r.url());void r.abort();}});
+ await tab.exposeFunction('recordCsp',detail=>violations.push(detail));
+ await tab.evaluateOnNewDocument(()=>document.addEventListener('securitypolicyviolation',e=>window.recordCsp({directive:e.effectiveDirective,blocked:e.blockedURI})));
  const wait=async check=>{const end=Date.now()+5000;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,25));}assert.fail('Studio browser did not settle');};
  const click=async text=>tab.evaluate(text=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith(text));if(!b)throw Error('Missing '+text);b.click();},text);
  for(const status of ['rejected','draft','approved']){
@@ -161,5 +177,5 @@ test('Studio real browser: cancelled state survives save, reload and navigation;
    assert.equal(calls[1].action,'approve');assert.equal(calls[1].contentVersion,calls[0].contentVersion+1);
   }
  }
- assert.deepEqual({errors,external,unexpected},{errors:[],external:[],unexpected:[]});
+ assert.deepEqual({errors,external,unexpected,violations},{errors:[],external:[],unexpected:[],violations:[]});
 });
