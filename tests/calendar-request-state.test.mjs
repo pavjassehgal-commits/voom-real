@@ -19,7 +19,7 @@ const transpile = (file) => ts.transpileModule(readFileSync(new URL('../' + file
 function mount(file, initialProps, fetch, sharedWindow) {
   const win = sharedWindow ?? Object.assign(new EventTarget(), { setTimeout, clearTimeout, changes: 0 });
   win.addEventListener('voom:data-changed', () => { win.changes++; });
-  const context = vm.createContext({ window: win, document: { visibilityState: 'visible' }, process: { env: {} }, fetch, Date, Intl, console, Event, Promise, queueMicrotask, setTimeout, clearTimeout, URL });
+  const context = vm.createContext({ window: win, document: { visibilityState: 'visible' }, process: { env: {} }, fetch, FormData, Date, Intl, console, Event, Promise, queueMicrotask, setTimeout, clearTimeout, URL });
   const cache = new Map();
   const slots = [], cleanups = [];
   let effects = [], cursor = 0, props = initialProps;
@@ -208,4 +208,90 @@ for (const succeeds of [true, false]) test(`approval cancellation refreshes Cale
   assert.equal(calls.filter(c=>c.url.startsWith('/api/voom/workflow')).length,beforeCalendar+Number(succeeds));
   if(succeeds) assert.ok(queue.all().some(n=>n.props.children==='Cancelled'));
   else assert.ok(queue.all().some(n=>typeof n.type==='function' && n.props.children==='Scheduled'));
+});
+
+
+const EDITOR = 'components/voom/modals/PostEditorModal.tsx';
+const editorPost = () => ({id:'draft',contentVersion:7,status:'draft',internalState:'draft',internalStateLabel:'Draft',
+  kind:'instagram_post',typeLabel:'Post',origin:'own_asset',originLabel:'My own asset',concept:'Saved title',caption:'Saved caption',
+  cta:'Saved CTA',hashtags:['saved'],mediaBrief:'Saved brief',format:'1:1',scheduledAt:null,visualReady:true,
+  visual:{displayName:'synthetic.png',mimeType:'image/png',byteSize:5,format:'1:1',previewUrl:null}});
+const fieldNode = (ui,label) => {
+  const field=ui.all().find(n=>n.props.label===label);assert.ok(field,label);
+  const input=ui.all(field).find(n=>typeof n.props.onChange==='function');assert.ok(input,label);return input;
+};
+function typeField(ui,label,value){fieldNode(ui,label).props.onChange({target:{value}});ui.render();}
+const editorButton = (ui,label) => {
+  const text=n=>Array.isArray(n)?n.map(text).join(''):typeof n==='string'?n:n?.props?text(n.props.children):'';
+  const button=ui.all().find(n=>n.props.onClick&&text(n.props.children).trim()===label);assert.ok(button,label);return button;
+};
+async function editorFixture(t,post=editorPost()){
+  const calls=[],pending=[];
+  const ui=mount(EDITOR,{postId:'draft'},async(url,opts)=>{
+    calls.push({url,opts});
+    if(!opts?.method)return json({post});
+    const d=deferred();pending.push(d);return d.promise;
+  });
+  t.after(()=>ui.unmount());await ui.settle();return {ui,calls,pending};
+}
+function uploadImage(ui){
+  const input=ui.all().find(n=>n.type==='input'&&n.props.type==='file');assert.ok(input);
+  input.props.onChange({target:{files:[new File(['synthetic'],'synthetic.png',{type:'image/png'})],value:'synthetic'}});ui.render();
+}
+for(const action of ['upload','remove'])for(const outcome of ['success','refusal','network failure'])
+ test(`Instagram ${action} ${outcome} preserves unsaved fields including typing during the request`,async t=>{
+  const {ui,calls,pending}=await editorFixture(t);
+  const values={'Title / concept':'Typed title',Caption:'Typed caption','Call to action':'Typed CTA',Hashtags:'typed fresh',
+    'What should MARA create?':'Typed brief','Schedule date':'2035-12-20',Time:'14:30'};
+  for(const [label,value]of Object.entries(values))typeField(ui,label,value);
+  if(action==='upload')uploadImage(ui);
+  else{editorButton(ui,'Remove visual').props.onClick();ui.render();editorButton(ui,'Yes, remove it').props.onClick();ui.render();}
+  assert.equal(calls.at(-1).url,'/api/posts/draft/asset');
+  assert.equal(calls.at(-1).opts.method,action==='upload'?'POST':'DELETE');
+  if(action==='upload')assert.deepEqual([...calls.at(-1).opts.body.keys()],['file','origin'],'unsaved text is not silently uploaded');
+  for(const label of Object.keys(values)){
+    values[label]=label==='Schedule date'?'2035-12-21':label==='Time'?'15:45':values[label]+' during media request';
+    typeField(ui,label,values[label]);
+  }
+  const next={...editorPost(),contentVersion:8,visual:action==='remove'?null:editorPost().visual,visualReady:action!=='remove'};
+  if(outcome==='network failure')pending[0].reject(Error('Synthetic offline'));
+  else pending[0].resolve(outcome==='refusal'?json({error:'Synthetic refusal'},409):json({post:next}));
+  await ui.settle();
+  for(const[label,value]of Object.entries(values))assert.equal(fieldNode(ui,label).props.value,value,label);
+  const before=calls.length;editorButton(ui,'Approve').props.onClick();await ui.settle();
+  assert.equal(calls.length,before,'unsaved text cannot be approved or saved implicitly');
+  assert.ok(ui.all().some(n=>n.props.role==='alert'&&JSON.stringify(n.props.children).includes('Save your changes, then review the saved post before approving.')));
+  if(outcome!=='success'){
+    uploadImage(ui);pending.at(-1).resolve(json({post:{...editorPost(),contentVersion:8}}));await ui.settle();
+    for(const[label,value]of Object.entries(values))assert.equal(fieldNode(ui,label).props.value,value,'retry: '+label);
+  }
+  // Explicit Save persists the retained text and business-timezone schedule; then review gates approval.
+  editorButton(ui,'Save Draft').props.onClick();await ui.settle();
+  const save=JSON.parse(calls.at(-1).opts.body);
+  assert.equal(save.caption,values.Caption);assert.equal(save.concept,values['Title / concept']);assert.equal(save.scheduledAt,'2035-12-21T11:45:00.000Z');
+  const saved={...next,concept:save.concept,caption:save.caption,cta:save.cta,hashtags:save.hashtags,mediaBrief:save.brief,scheduledAt:save.scheduledAt,contentVersion:9};
+  pending.at(-1).resolve(json({post:saved}));await ui.settle();editorButton(ui,'Approve').props.onClick();await ui.settle();
+  assert.deepEqual(JSON.parse(calls.at(-1).opts.body),{action:'approve',contentVersion:9});
+  pending.at(-1).resolve(json({error:'Draft changed',post:{...saved,contentVersion:10}},409));await ui.settle();
+  assert.equal(calls.filter(c=>c.opts?.method==='PATCH'&&JSON.parse(c.opts.body).action==='approve').length,1,'stale approval is never retried implicitly');
+ });
+for(const initial of [false,true])test(`cancelled Instagram post is labelled truthfully and cannot be approved; reopened=${initial}`,async t=>{
+ const rejected={...editorPost(),status:'rejected',internalState:'draft',internalStateLabel:'Draft'};
+ const {ui,calls,pending}=await editorFixture(t,initial?rejected:{...editorPost(),status:'approved',internalState:'approved'});
+ if(!initial){editorButton(ui,'Cancel approval').props.onClick();pending[0].resolve(json({post:rejected}));await ui.settle();}
+ assert.ok(ui.all().some(n=>n.props.children==='Approval cancelled'));
+ assert.equal(editorButton(ui,'Approve').props.disabled,true);
+ assert.ok(ui.all().some(n=>typeof n.props.children==='string'&&n.props.children.includes('cannot be approved again')));
+ const before=calls.length;editorButton(ui,'Approve').props.onClick();await ui.settle();assert.equal(calls.length,before);
+ editorButton(ui,'Save changes').props.onClick();await ui.settle();pending.at(-1).resolve(json({post:rejected,message:'Saved as a draft. Approve it when ready.'}));await ui.settle();
+ assert.ok(ui.all().some(n=>n.props.role==='status'&&JSON.stringify(n.props.children).includes('Approval remains cancelled.')));
+ assert.equal(editorButton(ui,'Approve').props.disabled,true,'editing cannot restore rejected approval');
+});
+
+
+test('media upload takes current saved version authority; it never approves automatically',async t=>{
+ const {ui,calls,pending}=await editorFixture(t);uploadImage(ui);pending[0].resolve(json({post:{...editorPost(),contentVersion:8}}));await ui.settle();
+ assert.equal(calls.length,2);editorButton(ui,'Approve').props.onClick();await ui.settle();
+ assert.deepEqual(JSON.parse(calls.at(-1).opts.body),{action:'approve',contentVersion:8});
+ pending.at(-1).resolve(json({error:'Version changed'},409));await ui.settle();assert.equal(calls.length,3);
 });

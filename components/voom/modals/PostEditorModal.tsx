@@ -33,6 +33,7 @@ interface Post {
   format: PostFormat;
   origin: "mara" | "own_asset" | "existing_content";
   originLabel: string;
+  status: "draft" | "approved" | "rejected";
   internalState: "draft" | "approved" | "scheduled_internal" | "ready_to_publish";
   internalStateLabel: string;
   scheduledAt: string | null;
@@ -225,17 +226,24 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
       if (!response.ok) throw new Error(formatIngestionClientError({ error: body.error, code: body.code }, "That didn't work. Please retry."));
       if (body.post) {
         setPost(body.post);
-        setConcept(body.post.concept);
-        setCaption(body.post.caption);
-        setCta(body.post.cta);
-        setHashtags(body.post.hashtags.join(" "));
-        setFormat(body.post.format);
-        setMediaBrief(body.post.mediaBrief ?? "");
-        const when = body.post.scheduledAt ? new Date(body.post.scheduledAt) : null;
-        setDate(when ? isoToLocalDate(body.post.scheduledAt!, businessTimeZone) : "");
-        setTime(when ? toTimeInput(body.post.scheduledAt!, businessTimeZone) : "");
+        // Media responses update saved content/version authority, not the text
+        // or schedule the user is still editing (including during the request).
+        if (action !== "upload" && action !== "remove") {
+          setConcept(body.post.concept);
+          setCaption(body.post.caption);
+          setCta(body.post.cta);
+          setHashtags(body.post.hashtags.join(" "));
+          setFormat(body.post.format);
+          setMediaBrief(body.post.mediaBrief ?? "");
+          const when = body.post.scheduledAt ? new Date(body.post.scheduledAt) : null;
+          setDate(when ? isoToLocalDate(body.post.scheduledAt!, businessTimeZone) : "");
+          setTime(when ? toTimeInput(body.post.scheduledAt!, businessTimeZone) : "");
+        }
       }
-      setNotice(`${body.message ?? okMessage}${body.disclosure ? ` ${body.disclosure}` : ""}`);
+      const message = action === "save" && body.post?.status === "rejected"
+        ? "Changes saved. Approval remains cancelled."
+        : body.message ?? okMessage;
+      setNotice(`${message}${body.disclosure ? ` ${body.disclosure}` : ""}`);
       if (action === "cancel") window.dispatchEvent(new Event("voom:data-changed"));
       onChanged?.();
     } catch (reason) {
@@ -247,9 +255,15 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
 
   const endpoint = `/api/posts/${encodeURIComponent(postId)}`;
   const isStory = post?.kind === "story";
+  const approvalCancelled = post?.status === "rejected";
+  const cancelledExplanation = "This post was cancelled or rejected and cannot be approved again. Create a new post from Create, then save and review it before approving.";
 
   async function approveReviewedPost() {
     if (!post) return;
+    if (approvalCancelled) {
+      setError(cancelledExplanation);
+      return;
+    }
     const savedDate = post.scheduledAt ? isoToLocalDate(post.scheduledAt, businessTimeZone) : "";
     const savedTime = post.scheduledAt ? toTimeInput(post.scheduledAt, businessTimeZone) : "";
     if (concept !== post.concept || caption !== post.caption || cta !== post.cta || hashtags !== post.hashtags.join(" ")
@@ -352,7 +366,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
             <span className="mb-2 flex flex-wrap gap-1.5">
               {isStory ? <Tag tone="t-story">Story</Tag> : null}
               <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
-              {post ? <Tag tone={STATE_TONE[post.internalState]}>{post.internalStateLabel}</Tag> : null}
+              {post ? <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>{approvalCancelled ? "Approval cancelled" : post.internalStateLabel}</Tag> : null}
               {post ? <Tag tone="t-grey">{post.originLabel}</Tag> : null}
             </span>
             <div>{concept || "Untitled"}</div>
@@ -362,6 +376,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
         onClose={close}
       />
       <ModalBody>
+        {approvalCancelled ? <p className="mb-3.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm text-text-2">{cancelledExplanation}</p> : null}
         {error ? (
           <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
             {error}
@@ -637,7 +652,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
             <Btn variant="ghost" className="mr-auto text-red" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" size={14} /> Delete post
             </Btn>
-            {post.internalState !== "draft" ? (
+            {!approvalCancelled && post.internalState !== "draft" ? (
               <Btn
                 variant="outline"
                 disabled={busy !== null}
@@ -654,11 +669,11 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
               </Btn>
             ) : null}
             <Btn variant="outline" disabled={busy !== null} onClick={submitSave}>
-              {busy === "save" ? "Saving…" : "Save Draft"}
+              {busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save Draft"}
             </Btn>
             <Btn
               variant="primary"
-              disabled={busy !== null}
+              disabled={busy !== null || approvalCancelled}
               onClick={() =>
                 void approveReviewedPost()
               }

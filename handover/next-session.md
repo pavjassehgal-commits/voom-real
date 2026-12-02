@@ -1,3 +1,29 @@
+## Wave 0 final editor recovery — 2 December 2026 (local only)
+
+Recovered the existing three-file uncommitted patch on
+`fix/wave-0-staging-followup` at `069fd657805ca5bb7bdb24d5f35dcce2888d97bf`.
+No implementation was repeated. Media upload/removal retains unsaved fields,
+including typing during the request, while saved version authority and explicit
+save/review/approval remain intact. Rejected/cancelled Instagram posts show
+"Approval cancelled", disable approval and explain creating a new post, matching
+migration 0080. Regression tests cover success, refusal, network failure, retry,
+explicit saves, stale approval refusal and cancellation across save/reopen.
+
+Reused saved validation: `/tmp/voom-final-editor-regressions.log` **37/37 PASS**;
+`/tmp/voom-final-editor-typecheck.log` PASS; browser fixture bundle parse PASS in
+`/tmp/voom-final-editor-browser.log`. Browser acceptance remains unverified:
+Chrome failed before launch in the previous session. No suites or browser checks
+were rerun during recovery; fresh `git diff --check` passed.
+
+Exact focused browser command (run from this worktree):
+```sh
+VOOM_RUN_FOLLOWUP_BROWSER=1 VOOM_EDITOR_BROWSER_ONLY=1 node --test tests/wave0-staging-followup.browser.test.mjs
+```
+
+Local commit only; no push, merge, deployment or hosted database changes.
+Production, E1 and Release B were not touched. Identify the recovery commit with
+`git log -1` on this branch.
+
 ## Wave 0 staging P2 follow-up — 2 December 2026 (local only)
 
 Branch `fix/wave-0-staging-followup` is isolated from candidate
