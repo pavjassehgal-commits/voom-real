@@ -257,7 +257,7 @@ test("0045 backfills existing Campaigns v2 rows and leaves every one of them rea
   const applied = await applyPending();
   assert.ok(applied.includes(MIGRATION_0045), "0045 is applied to the legacy database");
   assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-  assert.equal(applied[applied.length - 1], "0084_tiktok_approval_sync.sql", "0084 approval synchronization is the newest checked-in migration");
+  assert.equal(applied[applied.length - 1], "0086_atomic_plan_weekly_note.sql", "0086 weekly-note persistence is the newest checked-in migration");
 
   const q = async (sql, params = []) => (await legacy.query(sql, params)).rows;
 

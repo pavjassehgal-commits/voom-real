@@ -1,10 +1,9 @@
 # Wave 2.0 — Plan weekly note
 
-> **Superseded readiness finding:** a0aabd9 is blocked before staging because its
-> whole-JSON CAS URL and retained note history are unbounded. See
-> [the atomic persistence proposal](wave-2-weekly-note-persistence-proposal.md).
-> A single additive service-only function requires approval before implementation.
-> The original validation below is historical and does not validate that correction.
+> **Updated persistence:** a0aabd9's unbounded JSON CAS/history is superseded by
+> the approved local 0086 correction. See [the correction report](wave-2-weekly-note-persistence-correction.md)
+> for current results and the pending native/PostgREST acceptance gates. The
+> original feature validation below is historical, not hosted acceptance.
 
 Baseline: `fc9cf6534f3154ee3514f9d3dffb0b9ba6cbcd4c`.
 Local branch: `feature/wave-2-plan-weekly-note`.

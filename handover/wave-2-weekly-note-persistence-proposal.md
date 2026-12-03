@@ -1,6 +1,8 @@
 # Wave 2.0 — Atomic weekly-note persistence proposal
 
-Status: **approval required before implementation; do not stage candidate a0aabd9**.
+Status: **Approved and implemented locally in migration 0086; this is the historical proposal.**
+See [the correction report](wave-2-weekly-note-persistence-correction.md) for current
+results and remaining native/PostgREST validation gates. Candidate a0aabd9 is superseded.
 Baseline: `fc9cf6534f3154ee3514f9d3dffb0b9ba6cbcd4c`.
 Reviewed candidate: `a0aabd9df1d784dd95787aea180428834cdef2c7`.
 Branch: `feature/wave-2-plan-weekly-note`.

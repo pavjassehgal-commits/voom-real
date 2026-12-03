@@ -753,3 +753,33 @@ RPC does not exist. Next: obtain approval for the linked proposal, implement onl
 that function and narrow service/test wiring, then run bounded-history/independent
 save races and a disposable real-PostgREST save/edit/clear/stale-conflict check.
 Separate authorization remains required for staging deployment or hosted migration.
+
+
+## Wave 2.0 approved atomic weekly-note correction (3 December 2026, local)
+
+The user approved the previous proposal and explicitly authorized local commit.
+Migration `0086_atomic_plan_weekly_note.sql` adds only the service-only invoker
+`save_plan_weekly_note(uuid,uuid,date,text,text)`. Owned business/Plan locks protect
+latest-JSON merging, stale-note detection and retention of current/previous business
+weeks. The application uses a bounded POST RPC with no JSON URL filter and no
+fallback if unavailable. UI, onboarding and week fencing are unchanged. No changes
+to 0085, approvals, credits, providers, queues or publishing.
+
+24 focused tests pass: 8 service/API/onboarding/MARA, 8 actual PostgreSQL SQL/role/
+retention/rollback/row-integrity checks via PGlite, 2 real SDK transport checks,
+6 selected migration-order checks. TypeScript and targeted lint pass. Every existing
+public function definition is unchanged, and note save/edit/clear leaves all other
+public-table rows unchanged. History of 520 weeks prunes to two; successive edits
+stay bounded. Actual client request URL stays 67 bytes with 2/52/520 stored weeks.
+
+Native PostgreSQL bootstrap failed on sandbox shmget EPERM before server start.
+No independent native-session or real PostgREST HTTP PASS is claimed. Prepared
+syntax-checked disposable native/optional PostgREST runners are under scripts/wave2.
+See `handover/wave-2-weekly-note-persistence-correction.md` for the exact safe command,
+results, missing evidence and cutover. No confirmed P0/P1/P2 implementation issue
+from local checks. Ready to enter isolated staging validation with separate hosted
+migration/deployment authorization; not staging-accepted or Production-ready.
+Next acceptance: native two-session races and actual HTTP save/edit/clear/conflict,
+then separately authorized isolated staging checks. Apply 0086 after 0085 before app
+cutover; keep 0085; do not roll back to unsafe feature candidate a0aabd9. No hosted
+write, staging deploy, GitHub push, paid AI or publishing occurred in this task.

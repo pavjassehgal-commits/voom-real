@@ -61,20 +61,19 @@ export async function savePlanWeeklyNote(db: AdminClient, ownerId: string,
     });
     plan = await activePlan(db, ownerId);
   }
-  // Compare-and-swap the JSON, retrying unrelated metadata changes. A stale
-  // tab cannot overwrite a different saved note for the same account/week.
-  for (let attempt = 0; attempt < 3 && plan; attempt++) {
-    const current = noteFromSummary(plan.source_summary, week);
-    if (current === note) return {ownerId, week, until: addDays(week, 6), note};
-    if (current !== previousNote) throw new Error('The saved note changed in another tab. Reload it before saving. Your typing is kept.');
-    const summary = object(plan.source_summary);
-    const notes = summary.weeklyNotes === undefined ? {} : object(summary.weeklyNotes);
-    const {data, error} = await db.from('marketing_plans').update({source_summary: {...summary, weeklyNotes: {...notes, [week]: note}}})
-      .eq('owner_user_id', ownerId).eq('id', plan.id).eq('status', 'active')
-      .eq('source_summary', JSON.stringify(summary)).select('id').maybeSingle();
-    if (error) throw new Error('Your weekly note could not be saved. Your typing is kept; retry.');
-    if (data) return {ownerId, week, until: addDays(week, 6), note};
-    plan = await activePlan(db, ownerId);
+  if (!plan) throw new Error('Your Plan changed while saving. Reload the weekly note; your typing is kept.');
+  // The database locks and merges the latest JSON. Note text belongs in the
+  // bounded POST body, never in a URL filter or a client-side JSON replacement.
+  const {data, error} = await db.rpc('save_plan_weekly_note', {
+    p_owner_user_id: ownerId, p_plan_id: plan.id, p_week: week,
+    p_note: note, p_previous_note: previousNote,
+  });
+  if (error) throw new Error('Your weekly note could not be saved. Your typing is kept; retry.');
+  if (data?.state === 'conflict') throw new Error('The saved note changed in another tab. Reload it before saving. Your typing is kept.');
+  if (data?.state === 'week_changed') throw new Error('The week changed. Reload the weekly note before saving.');
+  if (data?.state === 'invalid_note') throw new Error("Shorten this week's note to 800 characters.");
+  if (data?.state !== 'saved' || data.ownerId !== ownerId || data.week !== week || data.note !== note) {
+    throw new Error('Your Plan changed or could not be saved. Reload the weekly note; your typing is kept.');
   }
-  throw new Error('Your Plan changed while saving. Reload the weekly note; your typing is kept.');
+  return {ownerId, week, until: addDays(week, 6), note};
 }

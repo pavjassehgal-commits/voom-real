@@ -5,6 +5,18 @@ after the 2026-11-01 merge with `main`, 73 commits). The section "What `main` bu
 map of that work; each theme points at the document the other developer wrote for it. If the
 code and this file disagree, the code wins: update this file in the same change.
 
+## Local Wave 2.0 weekly-note persistence (3 December 2026)
+
+Plan weekly notes reuse `marketing_plans.source_summary.weeklyNotes`, keyed by the
+business-local Monday. Migration 0086 adds one service-only invoker function,
+`save_plan_weekly_note`: it locks the owned business/active Plan, checks the current
+business week and prior note, merges into the latest JSON, and retains only current/
+previous weeks. The existing route authenticates the owner; the server sends a
+bounded POST RPC body instead of putting JSON/history in a URL filter. No posts,
+approvals, media, credits or queues are written. Onboarding context keeps precedence.
+Local SQL/transport checks pass; native concurrency/real PostgREST acceptance remains
+open. No hosted migration/deployment. See `handover/wave-2-weekly-note-persistence-correction.md`.
+
 ## The big picture
 
 Voom is one Next.js app. The same project serves the website pages **and** the backend API.

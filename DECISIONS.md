@@ -16,7 +16,15 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
-## 2026-12-03: Weekly-note atomic persistence proposal — awaiting approval
+## 2026-12-03: Approved atomic weekly-note correction implemented locally
+- Decision: Implement the previously proposed single service-only database function and bounded POST-RPC application wiring. The user explicitly approved local implementation/testing and local commit; hosted changes remain unauthorized.
+- Result: Migration 0086 locks the owned Plan, retains current/previous business weeks, detects stale text and merges into the latest metadata. No new table/column/trigger. Keep the existing UI, onboarding, week fencing and 800-character behavior.
+- Validation: 24 focused SQL/service/transport/migration-order tests pass, TypeScript and targeted lint pass. Native PostgreSQL startup was blocked by sandbox shmget EPERM; independent-session and real PostgREST HTTP checks are prepared but unexecuted.
+- Status: Implemented locally, ready to enter separately authorized isolated staging validation; not staging-accepted or Production-ready. No confirmed P0/P1/P2 from local checks. Earlier proposal entry is superseded by this approval/implementation record.
+- Detail: handover/wave-2-weekly-note-persistence-correction.md.
+
+
+## 2026-12-03: Weekly-note atomic persistence proposal — superseded by approved correction
 - Finding: The full source_summary CAS serializes history into the PostgREST URL; the real client produces a 43,378-byte URL with 52 full notes. The history is unbounded.
 - Proposed decision: Add one service-only database function to lock the Plan row, check the previous note, merge into current metadata and retain only the current/previous business week atomically. No new table/column/trigger. Keep the accepted UI and validation.
 - Why: A note-only filter can lose concurrent metadata. The existing timestamp trigger has no strict uniqueness/version invariant; an isolated counterexample confirms it cannot replace the full-value guard safely.

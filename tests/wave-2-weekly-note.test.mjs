@@ -23,10 +23,15 @@ const pure=await importApp('lib/voom/workflow/weekly-note.ts');
 const workflow=await importApp('lib/voom/workflow/service.ts');
 const route=await importApp('app/api/plan/weekly-note/route.ts');
 const A='77777777-7777-4777-8777-777777777777',B='88888888-8888-4888-8888-888888888888';
-const NOW=new Date('2026-12-03T08:00:00Z'), WEEK='2026-11-30';
+const NOW=new Date(), WEEK=pure.planNoteWeek(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dubai'}).format(NOW));
 let pg, db, writes, failRead, beforeUpdate;
 const ident = value => {assert.match(value,/^[a-z_]+$/);return `"${value}"`};
-function client(){return {from(table){
+function client(){return {async rpc(name,args){
+  assert.equal(name,'save_plan_weekly_note');
+  if(beforeUpdate){const fn=beforeUpdate;beforeUpdate=null;await fn()}
+  writes.push('marketing_plans');
+  try{const result=await pg.query('select public.save_plan_weekly_note($1,$2,$3,$4,$5) as value',[args.p_owner_user_id,args.p_plan_id,args.p_week,args.p_note,args.p_previous_note]);return {data:result.rows[0].value,error:null}}catch(error){return {data:null,error}}
+},from(table){
   let filters=[],patch,insert,fields='*',ordering='',limit='';
   const q={
     select(value='*'){fields=value;return q},eq(k,v){filters.push([k,v]);return q},
@@ -56,6 +61,7 @@ before(async()=>{
     create table brand_kits(owner_user_id uuid,version int,answers jsonb,brief text,assets jsonb);
     create table mara_conversations(id uuid default gen_random_uuid(),owner_user_id uuid,title text);`);
   await pg.exec(await readFile(new URL('../supabase/migrations/0009_marketing_plans.sql',import.meta.url),'utf8'));
+  await pg.exec(await readFile(new URL('../supabase/migrations/0086_atomic_plan_weekly_note.sql',import.meta.url),'utf8'));
 });
 beforeEach(async()=>{
   await pg.exec('truncate marketing_plans,businesses,auth.users,brand_kits,mara_conversations cascade');
@@ -66,7 +72,7 @@ beforeEach(async()=>{
   }
   db=client();writes=[];failRead=false;beforeUpdate=null;
   globalThis.__noteDb=db;globalThis.__noteUser=A;globalThis.__noteRuns=[];
-  globalThis.__noteSlotDate='2026-12-03';
+  globalThis.__noteSlotDate=WEEK;
 });
 after(async()=>{await pg.close()});
 const save=(note,previousNote='',owner=A,week=WEEK)=>notes.savePlanWeeklyNote(db,owner,{week,note,previousNote},NOW);
@@ -103,13 +109,16 @@ test('server enforces 800 characters before writes and preserves whitespace-as-e
   assert.equal(writes.length,count);
   await save('\t  ','a'.repeat(800));assert.equal((await read()).note,'');
 });
-test('account timezone controls Monday rollover and old weeks remain separate',async()=>{
+test('account timezone controls Monday rollover and the database refuses a stale or future business week',async()=>{
   await save('This week');
-  assert.equal((await read(A,new Date('2026-12-06T19:59:00Z'))).note,'This week');
-  assert.equal((await read(A,new Date('2026-12-06T20:00:00Z'))).note,'');
-  await assert.rejects(()=>notes.savePlanWeeklyNote(db,A,{week:WEEK,note:'Late',previousNote:'This week'},new Date('2026-12-06T20:00:00Z')),/week changed/);
-  await notes.savePlanWeeklyNote(db,A,{week:'2026-12-07',note:'Next week',previousNote:''},new Date('2026-12-06T20:00:00Z'));
-  assert.equal((await read()).note,'This week');
+  const nextWeek=(await importApp('lib/voom/timezone.ts')).addDays(WEEK,7);
+  const beforeRollover=new Date(`${nextWeek}T00:00:00+04:00`);
+  beforeRollover.setMilliseconds(-1);
+  const afterRollover=new Date(`${nextWeek}T00:00:00+04:00`);
+  assert.equal((await read(A,beforeRollover)).note,'This week');
+  assert.equal((await read(A,afterRollover)).note,'');
+  await assert.rejects(()=>notes.savePlanWeeklyNote(db,A,{week:WEEK,note:'Late',previousNote:'This week'},afterRollover),/week changed/);
+  await assert.rejects(()=>notes.savePlanWeeklyNote(db,A,{week:nextWeek,note:'Early',previousNote:''},afterRollover),/week changed/);
   assert.equal(pure.planNoteWeek('2027-01-01'),'2026-12-28');
 });
 test('stale tabs cannot overwrite; compare-and-swap preserves concurrent metadata',async()=>{
@@ -119,7 +128,7 @@ test('stale tabs cannot overwrite; compare-and-swap preserves concurrent metadat
   assert.equal((await pg.query('select source_summary from marketing_plans where owner_user_id=$1',[A])).rows[0].source_summary.concurrent,true);
   await assert.rejects(()=>save('Stale','First'),/another tab/);
   assert.equal((await read()).note,'Second');
-  beforeUpdate=()=>pg.query(`update marketing_plans set source_summary=jsonb_set(source_summary,'{weeklyNotes,2026-11-30}','"Winner"') where owner_user_id=$1`,[A]);
+  beforeUpdate=()=>pg.query(`update marketing_plans set source_summary=jsonb_set(source_summary,'{weeklyNotes,${WEEK}}','"Winner"') where owner_user_id=$1`,[A]);
   await assert.rejects(()=>save('Loser','Second'),/another tab/);
   assert.equal((await read()).note,'Winner');
 });
@@ -140,10 +149,10 @@ test('MARA gets the saved note once per new-content prompt; explicit onboarding 
   assert.equal(JSON.stringify(prompts[0]).split('Terrace opens Saturday.').length-1,1);
   await run({weeklyNote:'Onboarding launch'});assert.equal(JSON.parse(prompts[1][1].content).weeklyNote,'Onboarding launch');
   await run({weeklyNote:'  '});assert.equal('weeklyNote' in JSON.parse(prompts[2][1].content),false);
-  await run({now:new Date('2026-12-07T08:00:00Z')});assert.equal('weeklyNote' in JSON.parse(prompts[3][1].content),false);
-  globalThis.__noteSlotDate='2026-12-07';
+  await run({now:new Date(`${(await importApp('lib/voom/timezone.ts')).addDays(WEEK,7)}T08:00:00Z`)});assert.equal('weeklyNote' in JSON.parse(prompts[3][1].content),false);
+  globalThis.__noteSlotDate=(await importApp('lib/voom/timezone.ts')).addDays(WEEK,7);
   await run({});assert.equal('weeklyNote' in JSON.parse(prompts[4][1].content),false,'current-week offer must not leak into next-week slots in the rolling horizon');
-  await assert.rejects(()=>run({weeklyNoteWeek:'2026-11-23'}),/week changed/);
+  await assert.rejects(()=>run({weeklyNoteWeek:'2000-01-03'}),/week changed/);
   assert.equal(prompts.length,5);
   assert.equal(globalThis.__noteRuns[0].stage,'planning_only');
 });
