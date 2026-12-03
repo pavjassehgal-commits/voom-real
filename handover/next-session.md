@@ -783,3 +783,33 @@ Next acceptance: native two-session races and actual HTTP save/edit/clear/confli
 then separately authorized isolated staging checks. Apply 0086 after 0085 before app
 cutover; keep 0085; do not roll back to unsafe feature candidate a0aabd9. No hosted
 write, staging deploy, GitHub push, paid AI or publishing occurred in this task.
+
+
+## Wave 2.1 starter credits/default approval — design gate (3 December 2026)
+
+New isolated branch `feature/wave-2-1-starter-credits`, worktree `.worktrees/wave-2-1-starter-credits`,
+from exact Production baseline c1d17d41a475e3c5c95a9e21c4d5f00383b523fe. Blueprint
+read. The user clarified that genuinely new Free accounts must run Assisted and
+actually spend 15 starter credits on three AI images; other Free entitlements and
+existing customers must be preserved. They explicitly required stopping before the
+exception if the current system cannot safely distinguish starter funds/eligibility.
+
+That condition is confirmed: the ledger pools grants/purchases monthly and records
+no funding origin per reservation; Free plan-only gates block both Assisted and
+media, and ordinary grants expire from balance at the UTC month boundary. No
+runtime or migration change is implemented. Do not claim the starter trial shipped.
+
+Concrete minimal proposal: `handover/wave-2-1-starter-credit-design.md`. Account-insert
+trigger with durable rollout cutoff/exactly-once grant receipt; one allocation column
+on the existing ledger; atomic starter-only explicit image spend (five credits),
+refund/idempotency handling and separate starter balance; new-cohort-only Assisted
+capability/default with no resume/concurrent-setup preference overwrite. Proposed
+one-time image gift remains available until spent, without resetting monthly.
+0087 is next locally, not reserved. No global Free entitlement flip or second ledger.
+
+3/3 diagnostic tests pass using actual baseline SQL/PGlite and application gates;
+targeted lint passes. These are design-gap evidence, not acceptance of a new trial.
+No broad tests, native/browser trial QA, paid providers, publishing, payment, hosted
+writes, migrations, deployments or push. Next: review/approve the linked tagged
+starter-funding design before implementing the exception, then its focused race,
+retry, existing-account, owner-isolation, settlement/refund and mode tests.

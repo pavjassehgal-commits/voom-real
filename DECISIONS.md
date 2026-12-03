@@ -16,6 +16,13 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+## 2026-12-03: Wave 2.1 scoped Free trial — clarification and design stop
+- Approved clarification: Genuinely new Free accounts may use Assisted and must be able to spend exactly 15 starter credits on three five-credit AI images. Preserve old customers and all other Free restrictions.
+- Finding: Current grants/purchases share a monthly balance with no reservation funding attribution. Plan-only gates cannot express a new-account-only trial. Ordinary grants also expire from balance at month rollover.
+- Proposed design: Account-creation-only receipt, one starter-funded allocation column on the existing ledger, atomic starter spending and account-aware Assisted/image gates. Recommend a nonexpiring one-time image gift; monthly allowances retain current behavior. No second credit ledger.
+- Status: Design only, awaiting review under the user's explicit stop condition. No grant, migration, entitlement or default-mode implementation. Proposal: handover/wave-2-1-starter-credit-design.md. Three isolated diagnostic checks and targeted lint pass.
+
+
 ## 2026-12-03: Approved atomic weekly-note correction implemented locally
 - Decision: Implement the previously proposed single service-only database function and bounded POST-RPC application wiring. The user explicitly approved local implementation/testing and local commit; hosted changes remain unauthorized.
 - Result: Migration 0086 locks the owned Plan, retains current/previous business weeks, detects stale text and merges into the latest metadata. No new table/column/trigger. Keep the existing UI, onboarding, week fencing and 800-character behavior.
