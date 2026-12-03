@@ -727,3 +727,29 @@ Reuse existing hosted acceptance and 9/9 native concurrency evidence; no broad s
 No hosted/provider call, migration, region/config edit, push or deployment. 0085, TikTok barriers,
 pricing and entitlements unchanged. Targeted hosted sign-out/resume and four-caption timing
 rechecks remain pending; this task stops after the local commit/report.
+
+
+## Wave 2.0 weekly-note persistence — migration approval gate (3 December 2026)
+
+On `feature/wave-2-plan-weekly-note`, reviewed candidate a0aabd9 is **blocked before
+staging**. Whole-JSON CAS URLs grow with all history: actual Supabase SDK capture
+measured 1,978 / 43,378 / 430,882 URL bytes for 2 / 52 / 520 stored 800-character
+notes. Note-only filters can lose unrelated metadata; updated_at is not a strict
+version token under the existing now() trigger (isolated counterexample reproduced).
+
+Prepared proposal: `handover/wave-2-weekly-note-persistence-proposal.md`. One additive
+service-only function, no table/column/trigger changes: lock the owned Plan row,
+check business-week/current-note conflicts, merge only the note map into current
+metadata and keep current/previous business weeks atomically. Existing UI, onboarding,
+800-character validation and weeklyNoteWeek fencing remain. Number 0086 is only
+locally next; coordinate before assigning. No migration or app change implemented:
+the user explicitly required stopping for approval if a migration is needed.
+
+Diagnostics: 3/3 passed (real SDK URL growth, proposed POST-RPC shape, timestamp
+counterexample); targeted lint passes. These do not certify an implemented fix.
+No broad suite, hosted write, credentials, paid AI, publish, push or deployment.
+Real PostgREST verification not achieved; local binaries are unavailable and proposed
+RPC does not exist. Next: obtain approval for the linked proposal, implement only
+that function and narrow service/test wiring, then run bounded-history/independent
+save races and a disposable real-PostgREST save/edit/clear/stale-conflict check.
+Separate authorization remains required for staging deployment or hosted migration.

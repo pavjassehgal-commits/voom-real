@@ -16,6 +16,14 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+## 2026-12-03: Weekly-note atomic persistence proposal — awaiting approval
+- Finding: The full source_summary CAS serializes history into the PostgREST URL; the real client produces a 43,378-byte URL with 52 full notes. The history is unbounded.
+- Proposed decision: Add one service-only database function to lock the Plan row, check the previous note, merge into current metadata and retain only the current/previous business week atomically. No new table/column/trigger. Keep the accepted UI and validation.
+- Why: A note-only filter can lose concurrent metadata. The existing timestamp trigger has no strict uniqueness/version invariant; an isolated counterexample confirms it cannot replace the full-value guard safely.
+- Status: PROPOSED, not implemented or approved. Per the task's requirement 9, stop before implementing a required migration. Candidate a0aabd9 is blocked for staging; hosted verification is pending.
+- Detail: handover/wave-2-weekly-note-persistence-proposal.md. Diagnostic tests are transport/design evidence only, not a completed persistence fix.
+
+
 ## 2026-12-03: Confirm Wave 2 follow-up decisions (not implemented in Wave 2.0)
 - Decision: New accounts will receive **15 starter credits**, enough for three pictures at five credits each.
 - Decision: Hide YouTube from **new customer setup only**; preserve existing connections, scheduled content, OAuth and publishing.
