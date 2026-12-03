@@ -9,6 +9,8 @@ import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
 import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
 import { PlanWordsReview } from "@/components/voom/operating/PlanWordsReview";
+import { PlanWeeklyNote } from "@/components/voom/operating/PlanWeeklyNote";
+import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
 // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
 // lib/voom/planning-only-preview.ts when the experiment ends.
 import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
@@ -94,6 +96,10 @@ export function PlanWorkspace({
   }, [reader]);
   const [cadence, setCadence] = useState<Cadence>(initial.cadence);
   const [busy, setBusy] = useState(false);
+  const [noteState, setNoteState] = useState<{ownerId: string; week: string | null} | null>(null);
+  const noteReady = noteState?.ownerId === ownerId ? noteState.week : null;
+  const setNoteReady = useCallback((week: string | null) => setNoteState({ownerId, week}), [ownerId]);
+  const noteWeek = planNoteWeek(snapshot.today);
   const [error, setError] = useState("");
   // AI Media Spend Control: the truthful reason a run left items waiting for
   // media (automatic generation off, or the month's budget reached).
@@ -103,11 +109,12 @@ export function PlanWorkspace({
   const refresh = useCallback((_next?: WorkflowSnapshot, passive = false) => { void reader.refresh(passive); }, [reader]);
 
   async function build(next: Cadence) {
+    if (!noteReady || noteReady !== noteWeek) return;
     reader.invalidate();
     setBusy(true); setError(""); setSpendNotice(""); setOutcome(null);
     try {
       const response = await fetch("/api/plan", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only" }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only", weeklyNoteWeek: noteReady }),
       });
       const body = await response.json() as {
         snapshot?: WorkflowSnapshot;
@@ -188,10 +195,11 @@ export function PlanWorkspace({
             <Icon name="cal" size={18} className="text-text-2" />
             <span><span className="block text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} post{snapshot.items.length === 1 ? "" : "s"} · {modeLabel(snapshot.mode)} · {snapshot.timeZone.replace("_", " ")}</span></span>
           </span>
-          <button type="button" className={BTN.primary} disabled={busy} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
+          <button type="button" className={BTN.primary} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
         </>}
       />
 
+      <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} />
       <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
 
       {snapshot.selectedChannels.length === 0 && (
@@ -258,7 +266,7 @@ export function PlanWorkspace({
           <QuietState icon="spark" title="Build your rolling marketing plan">
             <p>Voom creates one executable item per slot for the next 7 days, starting today, using your brand, goal and chosen posting frequency.</p>
             <p className="mt-1.5 text-text-3">{replenishPlanDescription(snapshot.mode)}</p>
-            <div className="mt-4"><button type="button" className={BTN.primary} disabled={busy} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{busy ? "Building your plan…" : "Build plan"}</button></div>
+            <div className="mt-4"><button type="button" className={BTN.primary} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{busy ? "Building your plan…" : "Build plan"}</button></div>
           </QuietState>
         ) : view === "week" ? (
           <div className="min-w-0">
@@ -282,7 +290,7 @@ export function PlanWorkspace({
                           <Icon name="warn" size={18} className="mx-auto text-[var(--coral)]" />
                           <p className="mt-1.5 text-[12.5px] font-medium text-[var(--coral)]">No content planned</p>
                           <button type="button" onClick={addContent} className="mt-2 w-full rounded-[10px] border border-[var(--brand-line)] bg-surface px-2 py-1.5 text-[12.5px] font-semibold text-[var(--brand-ink)]">Create post</button>
-                          <button type="button" disabled={busy} onClick={() => void build(cadence)} className="mt-1.5 w-full text-[12.5px] font-semibold text-[var(--coral)] hover:underline">Fill with MARA</button>
+                          <button type="button" disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)} className="mt-1.5 w-full text-[12.5px] font-semibold text-[var(--coral)] hover:underline">Fill with MARA</button>
                         </div>
                       ) : (
                         <button type="button" onClick={addContent} className="grid min-h-[96px] place-items-center rounded-[14px] border border-dashed border-line-2 text-[12.5px] text-text-2 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]">
@@ -327,7 +335,7 @@ export function PlanWorkspace({
               <p className="text-[14px] font-semibold text-[var(--coral)]">{uncoveredInHorizon.length} uncovered date{uncoveredInHorizon.length === 1 ? "" : "s"} in this horizon</p>
               <p className="mt-1 text-[13.5px] leading-relaxed text-text-2">{uncoveredInHorizon.map((day) => day.label).join(" · ")} — Voom has no executable item on these dates. Replenish asks the existing rolling planner to fill them.</p>
             </div>
-            <button type="button" className={BTN.outline} disabled={busy} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} /> Replenish plan</button>
+            <button type="button" className={BTN.outline} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} /> Replenish plan</button>
           </div>
         )}
       </section>
@@ -360,7 +368,7 @@ export function PlanWorkspace({
           <p className="mt-1 text-[13.5px] leading-relaxed text-text-2">{replenishPlanDescription(snapshot.mode)}</p>
           <div id="plan-frequency" className="mt-4 flex flex-wrap gap-2">
             {CADENCES.map((value) => (
-              <button key={value} type="button" disabled={busy} onClick={() => { setCadence(value); void build(value); }} aria-pressed={value === cadence}
+              <button key={value} type="button" disabled={busy || noteReady !== noteWeek} onClick={() => { setCadence(value); void build(value); }} aria-pressed={value === cadence}
                 className={cx("rounded-full border px-3.5 py-1.5 text-[13.5px] font-semibold transition disabled:opacity-50",
                   value === cadence ? "border-transparent voom-create-btn text-white" : "border-line bg-surface text-text-2 hover:border-[var(--brand-line)] hover:text-text")}>
                 {CADENCE_LABELS[value]}

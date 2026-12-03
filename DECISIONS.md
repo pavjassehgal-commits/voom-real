@@ -16,6 +16,15 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+## 2026-12-03: Confirm Wave 2 follow-up decisions (not implemented in Wave 2.0)
+- Decision: New accounts will receive **15 starter credits**, enough for three pictures at five credits each.
+- Decision: Hide YouTube from **new customer setup only**; preserve existing connections, scheduled content, OAuth and publishing.
+- Decision: Proceed with Gurnoor's unified post editor **after the Plan weekly-note feature**.
+- Prompted by: Explicit product decisions supplied with the Wave 2.0 weekly-note task.
+- Consequences: Separate subsequent slices. Wave 2.0 implements none of these three changes or the Creative Director.
+- Status: Approved for subsequent work; implementation pending.
+
+
 
 ## 2026-12-02: Notify existing readers and other tabs after successful mutations
 - Decision: Emit the existing data-change event after successful Post approval cancellation. Return from server sign-out only on success, then notify same-origin tabs for the same owner through BroadcastChannel and navigate to login.

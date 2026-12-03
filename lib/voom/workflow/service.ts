@@ -1,4 +1,7 @@
 import "server-only";
+import { ensureWorkflowPlanHeader } from "./plan-header";
+import { normalizeWeeklyNote, planNoteWeek } from "./weekly-note";
+import { noteFromSummary } from "./weekly-note-service";
 
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -88,8 +91,10 @@ export interface WorkflowRunInput {
    * planning-only regardless of what is requested.
    */
   stage?: WorkflowStage;
-  /** Optional owner context for this explicit run only, never a permanent brand fact. */
+  /** Optional explicit context (onboarding). Otherwise use the saved Plan week note; never a permanent brand fact. */
   weeklyNote?: string;
+  /** Optional fence for a Plan tab left open across the account's week boundary. */
+  weeklyNoteWeek?: string;
   /**
    * Test seam only: the provider-side effects of the media stage (see
    * lib/voom/workflow/media.ts). Production callers never pass this, so the
@@ -193,10 +198,16 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
   // any day, plans the same dates (the coordinator resolves the same anchor).
-  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("created_at")
+  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("created_at,source_summary")
     .eq("owner_user_id", input.ownerId).eq("status", "active")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (activePlanError) throw new Error("plan_read_failed");
+  const noteWeek = planNoteWeek(localDate(now, timeZone));
+  if (input.weeklyNoteWeek !== undefined && input.weeklyNoteWeek !== noteWeek) throw new Error("The week changed. Reload Plan before building.");
+  // Explicit onboarding context retains precedence, including an explicitly
+  // empty note. Otherwise read this week's saved context once for the run.
+  const weeklyNote = input.weeklyNote !== undefined ? normalizeWeeklyNote(input.weeklyNote)
+    : activePlan ? noteFromSummary(activePlan.source_summary, noteWeek) : '';
   const anchorDate = cadenceAnchorDate(activePlan?.created_at, timeZone, localDate(now, timeZone));
   // An explicit Replenish fills only dates that keep every rolling 7-day
   // window within the cadence, using the same evaluation as scheduled runs
@@ -220,7 +231,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     trigger,
     selectedChannels,
     brandKit,
-    weeklyNote: input.weeklyNote,
+    weeklyNote: weeklyNote || undefined,
+    savedNoteWeek: input.weeklyNote === undefined ? noteWeek : undefined,
     targetDates: input.targetDates,
     channelCoverage: input.channelCoverage,
     mediaDeps: input.mediaDeps,
@@ -245,6 +257,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
 
 interface PortContext {
   weeklyNote?: string;
+  /** Saved Plan notes apply to their own calendar week, even in a rolling horizon. Explicit onboarding input keeps its existing scope. */
+  savedNoteWeek?: string;
   ownerId: string;
   businessId: string;
   business: Record<string, unknown>;
@@ -327,48 +341,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     },
 
     async ensurePlan({ validFrom, validUntil, cadence, goal, selectedChannels }) {
-      const channelLabels = selectedChannels.map((channel) => PLAN_CHANNEL_LABELS[channel]);
-      const { data: existing, error: readError } = await admin.from("marketing_plans").select("id")
-        .eq("owner_user_id", context.ownerId).eq("status", "active")
-        .order("created_at", { ascending: false }).limit(1).maybeSingle();
-      if (readError) throw new Error("plan_read_failed");
-      if (existing?.id) {
-        const { error } = await admin.from("marketing_plans")
-          .update({
-            valid_from: validFrom,
-            valid_until: validUntil,
-            content_frequency: CADENCE_LABELS[cadence],
-            selected_channels: channelLabels,
-          })
-          .eq("owner_user_id", context.ownerId).eq("id", existing.id);
-        if (error) throw new Error("plan_update_failed");
-        return String(existing.id);
-      }
-      const channelSummary = channelLabels.length ? channelLabels.join(", ") : "no selected social channels";
-      const { data: created, error } = await admin.from("marketing_plans").insert({
-        owner_user_id: context.ownerId,
-        business_id: context.businessId,
-        status: "active",
-        business_goal: goal.slice(0, 1000) || "Grow awareness",
-        weekly_strategy: `Rolling ${CADENCE_LABELS[cadence]} social plan for ${channelSummary}, starting ${validFrom}.`,
-        selected_channels: channelLabels,
-        content_frequency: CADENCE_LABELS[cadence],
-        planned_posts: [],
-        planned_campaigns: [],
-        recommendations: [],
-        source_summary: { engine: "rolling_plan_v3", timezone: context.timeZone },
-        valid_from: validFrom,
-        valid_until: validUntil,
-      }).select("id").single();
-      if (error?.code === "23505") {
-        // A concurrent run (double click, or cron + Build) created the one
-        // active plan first; reuse it instead of failing this run.
-        const { data: winner } = await admin.from("marketing_plans").select("id")
-          .eq("owner_user_id", context.ownerId).eq("status", "active").limit(1).maybeSingle();
-        if (winner?.id) return String(winner.id);
-      }
-      if (error || !created) throw new Error("plan_store_failed");
-      return String(created.id);
+      return ensureWorkflowPlanHeader(admin, context, {validFrom, validUntil, cadence, goal, selectedChannels});
     },
 
     async listItems(planId) {
@@ -431,7 +404,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         slot,
         plannedConcepts,
         brandKit: context.brandKit ?? null,
-        weeklyNote: context.weeklyNote,
+        weeklyNote: !context.savedNoteWeek || planNoteWeek(slot.date) === context.savedNoteWeek ? context.weeklyNote : undefined,
         performance: slot.channel === "instagram" ? await performanceContextForPlanning() : null,
         ...(context.planningDeps?.provider ? { provider: context.planningDeps.provider } : {}),
       };
