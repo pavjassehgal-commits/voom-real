@@ -21,7 +21,7 @@ export function setupBlocker(draft: SetupDraft, step = draft.step): string | nul
     if (!draft.industry) return 'Pick the kind of business.';
     if (!draft.goal) return 'Choose your main marketing goal.';
   }
-  if (step === 2 && !draft.channels.some(channel => ['Instagram', 'TikTok', 'LinkedIn'].includes(channel))) return 'Choose at least one channel for your first week.';
+  if (step === 2 && !draft.channels.some(channel => ['Instagram', 'TikTok', 'LinkedIn', 'YouTube'].includes(channel))) return 'Choose at least one channel for your first week.';
   return null;
 }
 export function setupCacheKey(ownerId: string): string { return `voom:setup:v1:${ownerId}`; }

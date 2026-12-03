@@ -34,6 +34,28 @@ images use the gift first; paid videos/automatic jobs use ordinary funds only.
 No starter entitlement grants Autopilot, email work, approval or publishing.
 See `handover/wave-2-1-starter-credits.md` for evidence and isolated staging gates.
 
+## Local Wave 2.2 YouTube setup visibility (3 December 2026)
+
+New setup continues to offer Instagram, TikTok and LinkedIn. The shared
+`onboardingChannels` display helper reveals YouTube for owned prior selections
+or connection history. Incomplete setup reads only the owner's YouTube connection
+identity through authenticated RLS and passes a boolean; no tokens or providers
+are involved. Existing preferences/progress and local owner-bound recovery remain
+intact; YouTube-only legacy setup can complete. The full Channels/Brand/Settings
+vocabulary, publishing/compliance code and six-entry primary navigation are unchanged.
+No migration. See `handover/wave-2-2-youtube-onboarding.md` for focused evidence and
+outstanding browser acceptance.
+
+## Local combined Wave 2 candidate (3 December 2026)
+
+`integration/wave-2-starter-youtube` combines the exact accepted Wave 2.1 and
+Wave 2.2 commits from the same Production baseline. Receipt-backed funding and
+Assisted initialization remain independent of YouTube visibility/history. Existing
+preferences are not reset. Migration 0087 is byte-identical; no later migration or
+Creative Director/media-engine change is included. See
+`handover/wave-2-integration.md` for merge resolutions, combined SQL/application
+checks and open independent staging acceptance.
+
 ## The big picture
 
 Voom is one Next.js app. The same project serves the website pages **and** the backend API.

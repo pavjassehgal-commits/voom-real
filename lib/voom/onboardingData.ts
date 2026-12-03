@@ -56,6 +56,15 @@ export const ONBOARDING_CHANNELS: { label: string; available: boolean }[] = [
   { label: PLAN_CHANNEL_LABELS.linkedin, available: true },
 ];
 
+/** Visibility only: keep an owner's prior YouTube choice/connection reachable.
+ * Never filter saved preferences or change the full Channels/Brand vocabulary.
+ */
+export function onboardingChannels(selected: readonly string[], hasYouTubeHistory = false) {
+  return hasYouTubeHistory || selected.includes(PLAN_CHANNEL_LABELS.youtube)
+    ? [...ONBOARDING_CHANNELS, {label: PLAN_CHANNEL_LABELS.youtube, available: true}]
+    : ONBOARDING_CHANNELS;
+}
+
 export const Q_FREQ = ["A few times a month", "2–3 times a week", "Daily", "Multiple times a day"];
 /** Preselected on the pace screen so Skip is safe; matches the planner's default cadence. */
 export const DEFAULT_FREQ = "2–3 times a week";

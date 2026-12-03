@@ -687,3 +687,27 @@ checks stay in place. Keep final human approval and 0085/0086 safeguards unchang
 Migration 0087 and application wiring are local only. Focused embedded SQL checks
 pass; native PostgreSQL races, real PostgREST/GoTrue integration and browser checks
 remain acceptance gates because the local sandbox denies shared memory/listening.
+
+## 2026-12-03 — Hide YouTube in fresh setup while preserving owned history
+
+Use existing per-owner selection/connection evidence rather than adding a rollout
+marker or migration for a visibility decision. Fresh setup offers Instagram,
+TikTok and LinkedIn. Keep the YouTube option for prior owned business/kit/progress
+selections or a connection row (including disconnected), without auto-selecting
+connected accounts or filtering stored preferences. Read only connection identity
+under authenticated RLS; fail restoration on an unavailable read. Allow legacy
+YouTube-only setup through its existing validators. Keep full Channels/Brand access,
+OAuth, publishing, compliance and primary navigation unchanged. No starter/editor/
+Creative Director changes; 0088–0090 remain exclusively reserved for Track B.
+
+
+## 2026-12-03 — Integrate accepted Wave 2.1 and Wave 2.2 locally
+
+Combine exact f559fd9 and 51341f8 in a separate baseline-derived worktree, retaining
+both histories. Keep receipt-backed defaults/funding and owner-scoped YouTube
+history as independent decisions. Preserve both shared setup changes and both test
+fixtures, without copying either branch's shared files wholesale. Keep 0087 exact;
+0088–0090 and Creative Director/media-engine work remain outside this integration.
+No new product decision or production-code correction was needed. Local focused
+checks pass; browser, native concurrency and real auth/PostgREST acceptance remain
+for separately authorized independent isolated staging. No push or hosted change.

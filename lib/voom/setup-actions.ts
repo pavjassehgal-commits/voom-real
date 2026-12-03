@@ -29,11 +29,13 @@ async function ownerContext(expectedOwner?: string) {
 export async function loadSetupState() {
   const {user, db, business} = await ownerContext();
   if (business?.onboarding_completed) return {ownerId: user.id, completed: true, draft: emptySetupDraft(), previews: {}};
-  const [kitResult, profileResult] = await Promise.all([
+  const [kitResult, profileResult, youtubeResult] = await Promise.all([
     db.from('brand_kits').select('answers,brief,assets').eq('owner_user_id', user.id).order('version', {ascending: false}).limit(1).maybeSingle(),
     db.from('profiles').select('display_name').eq('user_id', user.id).maybeSingle(),
+    // Identity only, under the owner's RLS client: never read tokens or refresh OAuth.
+    db.from('youtube_connections').select('owner_user_id').eq('owner_user_id', user.id).maybeSingle(),
   ]);
-  if (kitResult.error || profileResult.error) throw new Error('Your saved setup could not be read. Reload to retry; nothing has been replaced.');
+  if (kitResult.error || profileResult.error || youtubeResult.error) throw new Error('Your saved setup could not be read. Reload to retry; nothing has been replaced.');
   const kit = kitResult.data;
   const values = brandHubValues(business, kit);
   const saved = parseSetupDraft(kit?.answers?.[SETUP_DRAFT_KEY], user.id);
@@ -48,7 +50,9 @@ export async function loadSetupState() {
   const draft = saved ?? base;
   // Fresh signed previews are screen-only and never stored in the progress record.
   const previews = draft.assets.length ? await signBrandAssetUrls(createAdminClient(), user.id, draft.assets.map(asset => asset.path)) : {};
-  return {ownerId: user.id, completed: false, draft, previews};
+  const hasYouTubeHistory = Boolean(youtubeResult.data) || [business?.preferred_channels, values.operate.channels, saved?.channels]
+    .some(channels => channels?.includes('YouTube'));
+  return {ownerId: user.id, completed: false, draft, previews, hasYouTubeHistory};
 }
 
 export async function saveSetupProgress(expectedOwner: string, raw: unknown): Promise<SaveResult> {
@@ -91,7 +95,7 @@ export async function completeSetupWeek(expectedOwner: string): Promise<SaveResu
     const {user, db, business} = await ownerContext(expectedOwner);
     if (business?.onboarding_completed) return {ok: true};
     if (!business || !business.brand_name?.trim() || (business.brand_description ?? '').trim().split(/\s+/).filter(Boolean).length < 5
-      || !business.industry || !business.main_goal || !business.preferred_channels?.some(channel => ['Instagram', 'TikTok', 'LinkedIn'].includes(channel))) {
+      || !business.industry || !business.main_goal || !business.preferred_channels?.some(channel => ['Instagram', 'TikTok', 'LinkedIn', 'YouTube'].includes(channel))) {
       return {ok: false, error: 'Confirm your business details and channels before finishing setup.'};
     }
     const snapshot = marketingPlanSnapshot(await loadWorkflowSnapshot(createAdminClient(), user.id));

@@ -60,7 +60,7 @@ import {
   AUTOMATION_CHOICES,
   OB_STEPS,
   OB_TONE,
-  ONBOARDING_CHANNELS,
+  onboardingChannels,
   Q_CUSTOMER,
   Q_FREQ,
   Q_GOAL,
@@ -1058,6 +1058,7 @@ const CHANNEL_STATUS_ENDPOINTS: Record<"instagram" | "tiktok" | "linkedin", stri
 
 function StepChannels({ igConnected }: { igConnected: boolean }) {
   const { onboard } = useVoomState();
+  const [hasYouTubeHistory] = useState(onboard.channels.includes("YouTube"));
   const { toggleOnboardArray } = useVoomActions();
   const [status, setStatus] = useState<Partial<Record<keyof typeof CHANNEL_STATUS_ENDPOINTS, ChannelStatus>>>({});
 
@@ -1087,7 +1088,7 @@ function StepChannels({ igConnected }: { igConnected: boolean }) {
     <div>
       <QBlock title="1. Which channels should MARA plan for?" help="Skip it and MARA plans nothing until you choose a channel on your Brand page.">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          {ONBOARDING_CHANNELS.map(({ label, available }) => (
+          {onboardingChannels(onboard.channels, hasYouTubeHistory).map(({ label, available }) => (
             <OptionCard
               key={label}
               icon={<ChannelGlyph channel={label} size={26} />}
