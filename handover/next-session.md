@@ -1,3 +1,34 @@
+## Wave 2 final Billing display correction — 3 December 2026 (local only)
+
+On `integration/wave-2-starter-youtube`, based on exact
+`a3b5415208837e3ad96e2c5d75c4db1cf6531918`; Production baseline remains
+`c1d17d41a475e3c5c95a9e21c4d5f00383b523fe`. Identify the new local SHA with
+`git log -1`. User explicitly requested local correction, checks, commit and stop.
+
+Billing now uses the existing credit summary and existing pure mode permission
+helper through `components/voom/settings/BillingModes.tsx`. Matching eligible Free
+accounts see “Modes: Manual, Assisted” and a note: Assisted drafts for approval;
+the one-time starter gift covers up to three owner-requested images in total; no
+monthly credits, AI video, automatic paid media or Autopilot. Legacy Free stays
+“Modes: Manual”; Pro/Max lists are unchanged. Eligibility does not depend on the
+remaining image balance, and absent/mismatched eligibility never enables the label.
+No permission, plan, pricing, credit, server enforcement or migration code changed.
+
+10/10 focused tests passed (five actual display/Settings wiring checks and five
+existing client/server-boundary/authorization/migration checks). Targeted ESLint
+has zero ESLint warnings/errors. The normal actual Next.js production Webpack
+build completed exit 0 with dummy public Supabase build settings, no font fixture
+or application stubs. Separate `npm run typecheck` passed with exit 0. No broad suites or database tests rerun. No browser or hosted test of
+this new correction was performed. Migration 0087 retains its accepted SHA-256
+`a6c10fe697b2e003902c9a70f599ffaa91b6029c9c0923e2cd0f1e0831b44cee`.
+
+Logs: `/tmp/voom-wave2-billing-{focused,lint,typecheck,build}.log`.
+Earlier untracked browser acceptance reports in docs/evidence were preserved and
+excluded from this correction commit. They describe a3b5415, not this new SHA.
+No Production/staging changes, provider calls, credit mutations, publishing,
+deployment, migration application or GitHub push. Reserved 0088–0090 and Creative
+Director work untouched. Stop after local commit/report.
+
 ## Wave 2 build boundary fixed locally — 3 December 2026
 
 On `integration/wave-2-starter-youtube`, starting at 9e750daeeb35f3b5e386fb1f8cc3bfbe4f3f2796.

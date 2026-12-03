@@ -16,6 +16,14 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+## 2026-12-03: Billing reflects the existing starter Assisted exception
+- Decision: Render the Billing mode list from the existing permission helper and the account's matching credit-summary eligibility. Eligible Free shows Manual and Assisted, with explicit limits on the one-time image gift; legacy Free and paid accounts retain their mode lists.
+- Before: Billing always used the generic plan mode list and contradicted the eligible Free account's effective Assisted mode.
+- Why: Correct the confirmed staging P2 without changing any authorization, pricing, allowances or cohort rules. Missing or unverifiable eligibility does not advertise Assisted. Exhausting image credits does not remove the receipt-based Assisted entitlement.
+- Prompted by: Explicit local-only Billing display correction request after browser acceptance.
+- Consequences: Pure display component and focused markup tests; no server billing imports enter its runtime graph. Migration 0087 stays byte-identical. Earlier protected-browser evidence covers the previous candidate; the corrected display has local rendered-markup/build verification only.
+- Status: Implemented locally; commit requested, no push or hosted changes.
+
 ## 2026-12-03: Wave 2.1 scoped Free trial — clarification and design stop
 - Approved clarification: Genuinely new Free accounts may use Assisted and must be able to spend exactly 15 starter credits on three five-credit AI images. Preserve old customers and all other Free restrictions.
 - Finding: Current grants/purchases share a monthly balance with no reservation funding attribution. Plan-only gates cannot express a new-account-only trial. Ordinary grants also expire from balance at month rollover.

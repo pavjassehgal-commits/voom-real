@@ -14,6 +14,7 @@ import { AdSepNote } from "@/components/voom/ui/Notes";
 import { getPlanConfig } from "@/lib/billing/plans";
 import type { CreditSummary } from "@/lib/billing/ledger";
 import { EmailIdentityCard } from "@/components/voom/modals/EmailIdentityCard";
+import { BillingModes } from "@/components/voom/settings/BillingModes";
 import { cx } from "@/lib/voom/cx";
 import { logout as logoutAction } from "@/app/app/actions";
 import { HAPTICS_STORAGE_KEY, MOTION_STORAGE_KEY, applyMotionPreference, beginHapticGesture, haptic, hapticsSupported } from "@/lib/voom/haptics";
@@ -296,7 +297,7 @@ export default function SettingsPage() {
                     <span className="text-[26px] font-bold tracking-[-0.03em] text-text">{planConfig.name}</span>
                     <span className="text-[14px] text-text-2">${planConfig.priceUsd} / month</span>
                   </div>
-                  <p className="mt-1.5 text-[13px] text-text-2">Modes: {planConfig.allowedModes.map((mode) => mode.charAt(0).toUpperCase() + mode.slice(1)).join(", ")}</p>
+                  <BillingModes plan={plan} summary={creditSummary} />
                   <Link href="/app/pricing" className={cx(BTN.primary, "mt-4")}>View plans</Link>
                 </div>
                 <div className="rounded-[16px] border border-line p-5">

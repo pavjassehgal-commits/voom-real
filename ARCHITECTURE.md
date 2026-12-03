@@ -17,6 +17,16 @@ approvals, media, credits or queues are written. Onboarding context keeps preced
 Local SQL/transport checks pass; native concurrency/real PostgREST acceptance remains
 open. No hosted migration/deployment. See `handover/wave-2-weekly-note-persistence-correction.md`.
 
+## Local Billing mode presentation correction (3 December 2026)
+
+Settings renders `components/voom/settings/BillingModes.tsx` using its existing
+credit summary. Only a matching Free summary with `starterEligible === true`
+includes Assisted, through the existing pure `canUseAutomationMode` helper.
+The note explains the one-time three-image gift, explicit requests, no monthly
+credits, AI video, automatic paid media or Autopilot. Missing/failed eligibility
+keeps Manual; paid mode lists are unchanged. This component only presents
+information; server authorization, plan definitions and migration 0087 are unchanged.
+
 ## Local Wave 2.1 starter image funding (3 December 2026)
 
 Migration 0087 grants newly inserted auth accounts one deterministic 15-credit
