@@ -1,3 +1,24 @@
+## Wave 2 build boundary fixed locally — 3 December 2026
+
+On `integration/wave-2-starter-youtube`, starting at 9e750daeeb35f3b5e386fb1f8cc3bfbe4f3f2796.
+The earlier verification missed a P0: Settings imported server-only starter billing
+through automation-safety. Pure effectiveAutomationMode now lives in a separate
+browser-safe module; Settings imports it directly. The server module retains a
+compatibility re-export, is explicitly server-only, and its enforcement functions
+are unchanged. No funding, YouTube or migration behavior changed.
+
+43 focused checks and zero-warning targeted lint pass. Actual Next production
+Webpack build completes with exit 0 using only a local font-fetch fixture and dummy
+public build settings; the ordinary font fetch is DNS-blocked (ENOTFOUND). No
+application/module/config stubs. Migration 0087 is byte-identical. Claude's reported
+native PostgreSQL 7/7 and real GoTrue/PostgREST 45/45 staging results are reused,
+not rerun locally. Ready for Claude to rebuild normally and resume protected-browser
+acceptance; local browser acceptance remains unclaimed.
+
+Exact commit: use `git log -1` after this local commit. Full evidence/limitations:
+`handover/wave-2-build-boundary-fix.md`. No hosted writes/deployment, push, provider
+calls, credit mutations or new migrations. User requested local commit and stop.
+
 ## Combined Wave 2 candidate — local integration complete, 3 December 2026
 
 Branch `integration/wave-2-starter-youtube`, worktree `.worktrees/wave-2-starter-youtube`.

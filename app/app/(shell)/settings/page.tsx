@@ -6,7 +6,7 @@ import { useVoomActions, useVoomState } from "@/lib/voom/store";
 import { Q_CHANNELS } from "@/lib/voom/onboardingData";
 import type { BusinessProfileInput } from "@/lib/voom/types";
 import { MANUAL_NEVER_AUTO_SPENDS } from "@/lib/mara/media-spend";
-import { effectiveAutomationMode } from "@/lib/voom/automation-safety";
+import { effectiveAutomationMode } from "@/lib/voom/effective-automation-mode";
 import { AUTOPILOT_POST_APPROVAL, automationModeDisplayLabel } from "@/lib/voom/automation";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, PageHeader } from "@/components/voom/redesign/ui";

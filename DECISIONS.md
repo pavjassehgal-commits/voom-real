@@ -711,3 +711,16 @@ fixtures, without copying either branch's shared files wholesale. Keep 0087 exac
 No new product decision or production-code correction was needed. Local focused
 checks pass; browser, native concurrency and real auth/PostgREST acceptance remain
 for separately authorized independent isolated staging. No push or hosted change.
+
+
+## 2026-12-03 — Separate pure automation mode display from server authorization
+
+Fix the confirmed Settings client-to-server-only build chain by moving the existing
+pure effective-mode function to its own browser-safe module. Keep the server
+compatibility export, seal automation-safety with server-only, and retain all
+server receipt/provenance and authorization logic. Add emitted-import regression
+coverage and run an actual production build; TypeScript alone was insufficient.
+No SQL/funding/YouTube/media-engine behavior changes. Local full build passes with
+only font transport mocked because Google Fonts DNS is unavailable. Normal hosted
+build and protected-browser acceptance remain Claude's next step, with no hosted
+action authorized or performed by this correction.

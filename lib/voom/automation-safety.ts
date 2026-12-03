@@ -1,23 +1,13 @@
+import "server-only";
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import { canUseAutomationMode, normalizePlan } from "@/lib/billing/plans";
 import type { AdminClient } from "@/lib/post/server-data";
-import { automationModeState, confirmedAutomationMode, normalizeAutomationMode, type AutomationModeValue } from "./automation";
+import { automationModeState, normalizeAutomationMode, type AutomationModeValue } from "./automation";
 
 export type AutonomousBlockReason = "automation_paused" | "mode_changed" | "subscription_restricted";
 
-/**
- * The mode automation may actually run with for a stored value and plan: only
- * a confirmed canonical mode, capped at what the plan includes (Autopilot on
- * Pro runs as Assisted; anything unentitled on Free runs as Manual). A forged
- * or stale value can therefore never act above the account's entitlement.
- */
-export function effectiveAutomationMode(value: string | null | undefined, plan: string | null | undefined, starterEligible = false): AutomationModeValue {
-  const mode = confirmedAutomationMode(value);
-  const planId = normalizePlan(plan);
-  if (canUseAutomationMode(planId, mode, starterEligible)) return mode;
-  if (mode === "autopilot" && canUseAutomationMode(planId, "assisted", starterEligible)) return "assisted";
-  return "manual";
-}
+// Compatibility for server callers; Client Components import the pure module directly.
+export { effectiveAutomationMode } from './effective-automation-mode';
 
 export async function assertAutonomousWorkAllowed(
   admin: AdminClient,

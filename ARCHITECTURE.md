@@ -56,6 +56,17 @@ Creative Director/media-engine change is included. See
 `handover/wave-2-integration.md` for merge resolutions, combined SQL/application
 checks and open independent staging acceptance.
 
+## Wave 2 client/server mode boundary correction (3 December 2026)
+
+The browser-safe `effectiveAutomationMode` calculation now lives in
+`lib/voom/effective-automation-mode.ts`, importing only pure mode/public plan
+definitions. Settings imports it directly. `automation-safety.ts` is explicitly
+server-only, retaining a compatibility re-export for server callers and all
+receipt, plan, pause/resume and authorization checks. No billing lookup enters
+the browser. The real production compiler passed with a local font-fetch fixture;
+normal Google Fonts fetches are DNS-blocked here. See
+`handover/wave-2-build-boundary-fix.md` for regression/build evidence and limitations.
+
 ## The big picture
 
 Voom is one Next.js app. The same project serves the website pages **and** the backend API.
