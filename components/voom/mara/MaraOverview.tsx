@@ -9,6 +9,7 @@ import { formatLocalDate } from "@/lib/voom/timezone";
 
 export interface MaraOverviewProps {
   mode: AutomationModeValue;
+  starterEligible?: boolean;
   planId: PlanId;
   timeZone: string;
   modeConfirmed: boolean;
@@ -34,13 +35,13 @@ export interface MaraOverviewProps {
  * and ad-spend figures are omitted: the chat API is retired and Voom does not
  * measure those.
  */
-export function MaraOverview({ mode, planId, timeZone, modeConfirmed, modeStatus, effectiveMode, pending, mediaActiveCount, credits, gapDates, disconnected, insights, days, knows, allowAutomaticPaidMedia, monthlyMediaBudgetUsd, activity }: MaraOverviewProps) {
+export function MaraOverview({ mode, starterEligible = false, planId, timeZone, modeConfirmed, modeStatus, effectiveMode, pending, mediaActiveCount, credits, gapDates, disconnected, insights, days, knows, allowAutomaticPaidMedia, monthlyMediaBudgetUsd, activity }: MaraOverviewProps) {
   const decisions = pending.length + (gapDates.length ? 1 : 0) + disconnected.length + insights.length;
   return <div className="min-w-0">
     <PageHeader
       title="Your AI marketing manager"
       subtitle={modeStatus}
-      actions={<div className="flex items-center gap-2"><span className="text-[13px] text-text-3">Mode</span><AutomationMode compact showPlanSummary={false} initial={mode} confirmed={modeConfirmed} plan={planId} /></div>}
+      actions={<div className="flex items-center gap-2"><span className="text-[13px] text-text-3">Mode</span><AutomationMode starterEligible={starterEligible} compact showPlanSummary={false} initial={mode} confirmed={modeConfirmed} plan={planId} /></div>}
     />
 
     <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

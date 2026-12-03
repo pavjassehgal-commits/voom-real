@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import { brandKitFailureResponse } from "@/lib/brand/context";
 import { randomUUID } from "node:crypto";
 import { createAiProvider, AiError } from "@/lib/ai";
@@ -51,7 +52,7 @@ async function loadBillingContext(admin: SupabaseClient, ownerId: string) {
     const plan = normalizePlan(business?.plan);
     const allowAutomatic = normalizeAllowAutomaticPaidMedia(business?.allow_automatic_paid_media);
     let mode = normalizeAutomationMode(business?.automation_level);
-    if (!canUseAutomationMode(plan, mode)) {
+    if (!canUseAutomationMode(plan, mode, plan === "free" && mode === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false)) {
       mode = plan === "pro" ? "assisted" : "manual";
     }
     return { plan, allowAutomatic, mode };

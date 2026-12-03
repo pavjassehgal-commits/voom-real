@@ -1,3 +1,5 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
+import { createAdminClient } from "@/utils/supabase/admin";
 import { cache } from "react";
 import { createClient } from "@/utils/supabase/server";
 import type { BusinessRecord, ProfileRecord } from "./types";
@@ -16,7 +18,9 @@ export const getBusinessRecord = cache(async (): Promise<BusinessRecord | null> 
   if (!user) return null;
   const supabase = await createClient();
   const { data } = await supabase.from("businesses").select("*").eq("owner_user_id", user.id).maybeSingle();
-  return (data as BusinessRecord | null) ?? null;
+  if(!data) return null;
+  const eligible=data.plan === "free" ? (await loadStarterCreditState(createAdminClient(),user.id)).eligible : false;
+  return {...data,starter_trial_eligible:eligible} as BusinessRecord;
 });
 
 export const getProfileRecord = cache(async (): Promise<ProfileRecord | null> => {

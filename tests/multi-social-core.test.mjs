@@ -854,7 +854,7 @@ test("migration 0046 backfills Instagram rows and keeps every channel on one cal
 
   const applied = await applyPending();
   assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-  assert.equal(applied[applied.length - 1], "0086_atomic_plan_weekly_note.sql", "0086 weekly-note persistence is the newest checked-in migration");
+  assert.equal(applied[applied.length - 1], "0087_new_account_starter_images.sql", "0087 starter funding is the newest checked-in migration");
   assert.ok(applied.includes("0072_coordinator_email_flow_authorization.sql"), "the coordinator email-flow guard follows the automation mode guard without rewriting installed migrations");
   assert.ok(applied.includes("0071_automation_mode_entitlement_guard.sql"), "the automation mode guard is retained");
   assert.ok(applied.includes("0070_plan_slot_generation_leases.sql"), "plan slot leases are retained");

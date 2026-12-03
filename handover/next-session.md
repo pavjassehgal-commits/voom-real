@@ -1,3 +1,24 @@
+## Wave 2.1 starter credits — local implementation complete, 3 December 2026
+
+Branch `feature/wave-2-1-starter-credits`, isolated worktree
+`.worktrees/wave-2-1-starter-credits`, from exact Production `c1d17d41a475e3c5c95a9e21c4d5f00383b523fe`.
+Approved design at `a22fa1a0` implemented by this commit. Migration 0087 adds the
+new-auth receipt, nonexpiring gift attribution and atomic funding, plus scoped
+Free Assisted initialization. No hosted migration, deployment or push.
+
+76/76 focused tests and 6/6 migration checks pass; TypeScript and changed-file lint
+pass. Native PostgreSQL initialization fails with shmget EPERM; isolated browser
+listener fails with listen EPERM. Actual SDK POST serialization is verified,
+not real PostgREST HTTP or GoTrue integration. Independent-session runner and
+mock-only browser test are checked in. These need isolated acceptance before
+release. See `handover/wave-2-1-starter-credits.md` for commands, exact behavior,
+evidence and cutover/rollback limitations. No P0/P1/P2 functional defect confirmed;
+unverified host acceptance must not be reported as passed.
+
+User asked to commit locally and stop. Do not push or perform staging/Production
+work without separate authorization. YouTube/editor/email/Creative Director work
+remains outside this slice.
+
 ## Wave 0 Studio cancelled-approval correction — 2 December 2026 (local only)
 
 On `fix/wave-0-staging-followup`, based on `384ca6defca08814a76d66cade8f53b9cafe9562`.

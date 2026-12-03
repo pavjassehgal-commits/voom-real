@@ -668,3 +668,22 @@ For words-only batches, reuse the exact words-validation/CAS mutation but omit u
 business-plan and credit-summary reads. Preserve withdrawal and pending-request checks, initial
 preflight, claims/results, partial failures and duplicate suppression. No parallel mutations,
 new RPC, migration, region change or hosted profiling. Hosted elapsed time needs remeasurement.
+
+
+## 2026-12-03 — Approve and implement new-account starter image funding locally
+
+Give genuinely new auth accounts exactly 15 nonexpiring image credits in the
+account-creation transaction. Use a deterministic grant receipt and locked rollout
+cutoff, with no old-account backfill or onboarding/login claim. Attribute starter
+funding on existing ledger reservations, separate from ordinary monthly funding.
+Free may spend only this pool on explicit five-credit pictures; paid images use
+it first, while paid video/automatic work uses ordinary funding. Refund reserved
+failure/cancellation once; do not restore a completed starter picture's allocation.
+
+New-cohort Free accounts may use Assisted even after the gift is exhausted. Default
+only the first workspace INSERT; preserve explicit Manual and all existing modes.
+Limit the new Assisted authorization to social planning; existing email/paid-feature
+checks stay in place. Keep final human approval and 0085/0086 safeguards unchanged.
+Migration 0087 and application wiring are local only. Focused embedded SQL checks
+pass; native PostgreSQL races, real PostgREST/GoTrue integration and browser checks
+remain acceptance gates because the local sandbox denies shared memory/listening.

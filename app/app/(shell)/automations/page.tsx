@@ -5,7 +5,7 @@ import { EmailFlowsPanel } from "@/components/voom/automations/EmailFlowsPanel";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
 import { automationModeConfirmed, automationModeStatusLine, normalizeAutomationMode } from "@/lib/voom/automation";
-import { normalizePlan, getPlanConfig } from "@/lib/billing/plans";
+import { canUseAutomationMode, normalizePlan, getPlanConfig } from "@/lib/billing/plans";
 import { accountTimezone } from "@/lib/voom/timezone";
 import { getOperatingData } from "@/lib/voom/operating-data";
 import { readAutomationPauseState } from "@/lib/voom/automation-pause-state";
@@ -48,7 +48,7 @@ export default async function AutomationsPage() {
   const mediaActive = items.filter((item) => MEDIA_ACTIVE.has(item.status));
   const mediaProblems = items.filter((item) => MEDIA_PROBLEM.has(item.status) || item.status === "failed");
   const waitingOnYou = data.actions.filter((action) => action.status === "pending").length;
-  const lockedModes = (["manual", "assisted", "autopilot"] as const).filter((value) => !plan.allowedModes.includes(value));
+  const lockedModes = (["manual", "assisted", "autopilot"] as const).filter((value) => !canUseAutomationMode(planId,value,data.business.starter_trial_eligible));
   const activity = data.actions.slice(0, 6);
 
   return <AutomationPauseProvider initialState={pause}><div className="min-w-0">
@@ -76,7 +76,7 @@ export default async function AutomationsPage() {
         <span className="rounded-full bg-[var(--brand-soft)] px-3 py-1 text-[12.5px] font-semibold text-[var(--brand-ink)]">{plan.name} plan</span>
       </div>
       <div className="mt-4">
-        <AutomationMode describe initial={normalizeAutomationMode(data.business.automation_level)} confirmed={automationModeConfirmed(data.business.automation_level)} plan={planId} />
+        <AutomationMode starterEligible={data.business.starter_trial_eligible} describe initial={normalizeAutomationMode(data.business.automation_level)} confirmed={automationModeConfirmed(data.business.automation_level)} plan={planId} />
       </div>
       {lockedModes.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--brand-line)] bg-[var(--brand-soft-2)] px-4 py-3">

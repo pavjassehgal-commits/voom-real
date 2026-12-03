@@ -5,11 +5,11 @@ Worktree: `/Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/wave-2-1-sta
 Exact starting Production baseline: `c1d17d41a475e3c5c95a9e21c4d5f00383b523fe`.
 Blueprint read: `/Users/pavjassingh/Downloads/3-final-plan.html`.
 
-**Status: design only; no starter-credit grant, migration, entitlement exception,
-automation initialization or application change has been implemented.** The user
-explicitly instructed stopping before the exception if current accounting cannot
-safely distinguish starter eligibility/funds from general Free access. The checks
-below establish that condition. This proposal is the concrete result for review.
+**Status: approved and implemented locally in migration 0087.** The user approved
+this architecture, including nonexpiring image funding and cohort-scoped Assisted.
+The analysis below records the proposal rationale; implementation, current evidence
+and remaining acceptance gates are in `handover/wave-2-1-starter-credits.md`.
+No hosted changes or GitHub push were made.
 
 ## Approved intent and newly established gap
 
@@ -90,8 +90,8 @@ No historical credit amounts, sources, statuses or timestamps are rewritten.
 - Exclude the identified starter grant and starter-funded debit portions from
   ordinary monthly grant/usage sums, avoiding double credit/double debit. Present
   the starter image balance separately from the monthly allowance.
-- Proposed gift policy: **unspent starter image credits do not expire/reset at
-  month end**. This is part of the proposal, not an implemented product assumption.
+- Approved gift policy: **unspent starter image credits do not expire/reset at
+  month end**. This is the approved and implemented policy.
   It makes the one-time three-picture gift usable after confirmation, resume or
   an upgrade. Ordinary monthly allowances/purchases retain their current rules.
 - Keep existing owner/generation identity, settlement and refund guards. Preserve
@@ -120,9 +120,9 @@ No historical credit amounts, sources, statuses or timestamps are rewritten.
 - Preserve existing final approval, content-version, cancellation, consent and
   publishing checks. No picture request grants approval or schedules/publishes.
 
-## Intended implementation surface after approval
+## Approved implementation surface
 
-- One additive migration (0087 is next locally, not reserved): new-account grant
+- One additive migration (0087): new-account grant
   trigger/receipt, one ledger allocation column/constraint, narrow credit-reservation
   accounting extension and cohort-aware new-workspace/mode protection. Leave old
   migration files and historical credit records unchanged.
@@ -159,7 +159,7 @@ No historical credit amounts, sources, statuses or timestamps are rewritten.
   feasible, actual PostgREST request/permissions checks, TypeScript and targeted
   lint. Mock every AI/payment/publishing boundary. No broad suite rerun.
 
-## Completed evidence in this design-only commit
+## Historical proposal evidence at a22fa1a0
 
 `tests/wave-2-1-starter-design-audit.test.mjs`: **3/3 PASS**, targeted lint PASS.
 It runs the real baseline SQL in isolated PostgreSQL/PGlite and the actual plan,
@@ -178,5 +178,5 @@ No new migration or application file is changed. No new grant/entitlement/defaul
 was partially shipped. No native, HTTP or browser acceptance of a trial is claimed.
 No hosted writes, payment, AI generation, publishing, deployment or push occurred.
 
-Review requested: approve the tagged starter-funding design, including the proposed
-nonexpiring image-only gift, before implementing the clarified Free exception.
+The tagged design was subsequently approved. See the implementation report for
+current tests and outstanding isolated acceptance.

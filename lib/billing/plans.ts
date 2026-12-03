@@ -80,8 +80,8 @@ export function getPlanConfig(planId: PlanId): PlanConfig {
   return PLAN_CONFIGS[planId] ?? PLAN_CONFIGS.free;
 }
 
-export function canUseAutomationMode(planId: PlanId, mode: AutomationModeValue): boolean {
-  return getPlanConfig(planId).allowedModes.includes(mode);
+export function canUseAutomationMode(planId: PlanId, mode: AutomationModeValue, starterEligible = false): boolean {
+  return getPlanConfig(planId).allowedModes.includes(mode) || (planId === "free" && starterEligible && mode === "assisted");
 }
 
 export function canGenerateExplicitMedia(planId: PlanId): boolean {

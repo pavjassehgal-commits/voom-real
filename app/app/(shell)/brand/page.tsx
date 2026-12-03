@@ -52,6 +52,7 @@ export default async function BrandPage() {
         history={history}
         plan={normalizePlan(business.plan)}
         automation={normalizeAutomationMode(business.automation_level)}
+        starterEligible={business.starter_trial_eligible}
         assetUrls={assetUrls}
         visionEnabled={isAiVisionConfigured()}
       />

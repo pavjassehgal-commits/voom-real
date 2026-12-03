@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import { canUseAutomationMode, normalizePlan } from "@/lib/billing/plans";
 import type { AdminClient } from "@/lib/post/server-data";
 import { automationModeState, confirmedAutomationMode, normalizeAutomationMode, type AutomationModeValue } from "./automation";
@@ -10,11 +11,11 @@ export type AutonomousBlockReason = "automation_paused" | "mode_changed" | "subs
  * Pro runs as Assisted; anything unentitled on Free runs as Manual). A forged
  * or stale value can therefore never act above the account's entitlement.
  */
-export function effectiveAutomationMode(value: string | null | undefined, plan: string | null | undefined): AutomationModeValue {
+export function effectiveAutomationMode(value: string | null | undefined, plan: string | null | undefined, starterEligible = false): AutomationModeValue {
   const mode = confirmedAutomationMode(value);
   const planId = normalizePlan(plan);
-  if (canUseAutomationMode(planId, mode)) return mode;
-  if (mode === "autopilot" && canUseAutomationMode(planId, "assisted")) return "assisted";
+  if (canUseAutomationMode(planId, mode, starterEligible)) return mode;
+  if (mode === "autopilot" && canUseAutomationMode(planId, "assisted", starterEligible)) return "assisted";
   return "manual";
 }
 
@@ -22,6 +23,7 @@ export async function assertAutonomousWorkAllowed(
   admin: AdminClient,
   ownerId: string,
   requiredMode: AutomationModeValue = "autopilot",
+  starterPlanning = false,
 ): Promise<void> {
   const { data, error } = await admin.from("businesses")
     .select("automation_level,automation_paused_at,plan")
@@ -35,7 +37,8 @@ export async function assertAutonomousWorkAllowed(
   if (state.kind !== "saved") throw new Error("automation_mode_unconfirmed");
   const mode = state.mode;
   if (mode !== requiredMode) throw new Error("automation_mode_changed");
-  if (!canUseAutomationMode(normalizePlan(data.plan), mode)) throw new Error("automation_subscription_restricted");
+  // Only social planning opts into starter Assisted; email and other paid work keep their existing gate.
+  if (!canUseAutomationMode(normalizePlan(data.plan), mode, starterPlanning && data.plan === "free" && mode === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false)) throw new Error("automation_subscription_restricted");
 }
 
 export interface PauseAutomationResult {
@@ -96,7 +99,7 @@ export async function resumeAllAutomation(
     wasPaused: Boolean(raw.wasPaused),
     pausedSince: raw.pausedSince ?? null,
     automationMode,
-    modeAllowedByPlan: canUseAutomationMode(normalizePlan(raw.plan), automationMode),
+    modeAllowedByPlan: canUseAutomationMode(normalizePlan(raw.plan), automationMode,raw.plan === "free" && automationMode === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false),
     notRestored: {
       cancelledAutopilotJobs: Number(raw.notRestored?.cancelledAutopilotJobs ?? 0),
       pausedLifecycleFlows: Number(raw.notRestored?.pausedLifecycleFlows ?? 0),

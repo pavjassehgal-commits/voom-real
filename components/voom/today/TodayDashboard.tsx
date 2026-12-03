@@ -69,6 +69,7 @@ export function TodayDashboard({
   automationMode,
   automationModeConfirmed = true,
   automationPlan = "free",
+  starterEligible = false,
 }: {
   firstName: string;
   greeting: string;
@@ -86,6 +87,7 @@ export function TodayDashboard({
   automationModeConfirmed?: boolean;
   /** The account's plan, so the compact control locks only the modes it really excludes. */
   automationPlan?: PlanId;
+  starterEligible?: boolean;
 }) {
   const todayCount = view.days[0]?.scheduledItems.length ?? 0;
   return (
@@ -112,7 +114,7 @@ export function TodayDashboard({
         {/* Left column (xl): Engagement, MARA */}
         <div className="contents wide:flex wide:min-w-0 wide:flex-col wide:gap-[18px]">
           <div className="order-3 min-w-0"><EngagementCard metrics={metrics} /></div>
-          <div className="order-5 min-w-0"><MaraCard ideas={ideas} ideaCount={ideaCount} insight={view.coordinatorInsight} automationMode={automationMode} automationModeConfirmed={automationModeConfirmed} automationPlan={automationPlan} /></div>
+          <div className="order-5 min-w-0"><MaraCard ideas={ideas} ideaCount={ideaCount} insight={view.coordinatorInsight} automationMode={automationMode} automationModeConfirmed={automationModeConfirmed} automationPlan={automationPlan} starterEligible={starterEligible} /></div>
         </div>
         {/* Middle column (xl): Next up, This week */}
         <div className="contents wide:flex wide:min-w-0 wide:flex-col wide:gap-[18px]">
@@ -193,7 +195,7 @@ function EngagementCard({ metrics }: { metrics: TodayMetrics }) {
   );
 }
 
-function MaraCard({ ideas, ideaCount, insight, automationMode, automationModeConfirmed, automationPlan }: { ideas: Idea[]; ideaCount: number; insight: View["coordinatorInsight"]; automationMode: AutomationModeValue; automationModeConfirmed: boolean; automationPlan: PlanId }) {
+function MaraCard({ ideas, ideaCount, insight, automationMode, automationModeConfirmed, automationPlan, starterEligible }: { ideas: Idea[]; ideaCount: number; insight: View["coordinatorInsight"]; automationMode: AutomationModeValue; automationModeConfirmed: boolean; automationPlan: PlanId; starterEligible: boolean }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-mara">
       <div className="flex items-center gap-3">
@@ -206,7 +208,7 @@ function MaraCard({ ideas, ideaCount, insight, automationMode, automationModeCon
       {/* The saved automation mode, changed through the one existing endpoint. */}
       <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
         <span className="text-[12.5px] font-medium text-text-3">Automation</span>
-        <AutomationMode compact showPlanSummary={false} initial={automationMode} confirmed={automationModeConfirmed} plan={automationPlan} />
+        <AutomationMode starterEligible={starterEligible} compact showPlanSummary={false} initial={automationMode} confirmed={automationModeConfirmed} plan={automationPlan} />
       </div>
       <div className="mt-4 rounded-[16px] bg-[var(--brand-soft-2)] p-3">
         {ideaCount > 0 ? <>

@@ -143,3 +143,15 @@ test('words-only confirmation retains CAS protection against a concurrent metada
  const racing={from(table){const q=db.from(table);if(table==='post_approval_revocations')q.maybeSingle=async()=>{row.updated_at='newer';row.content='Customer edit during confirmation';return {data:null,error:null};};return q;}};
  await assert.rejects(()=>service.confirmPlanWords(racing,OWNER,ID,input,batch),/changed while saving/);assert.equal(writes,0);assert.equal(row.content_meta.planWordsReview,undefined);assert.equal(row.content,'Customer edit during confirmation');
 });
+
+
+test('eligible Free starter pictures quote only image funds and retain separate final approval',async()=>{
+  plan='free';remaining=115;
+  const trialDeps={...deps,credits:async()=>({remaining,starterEligible:true,starterRemaining:15,imageRemaining:15})};
+  const quote=await service.readPlanWords(db,OWNER,ID,trialDeps);assert.equal(quote.entitled,true);assert.equal(quote.remaining,15);assert.equal(quote.credits,5);
+  await review();const result=await service.actOnPlanWords(db,OWNER,ID,{action:'image',version:1,credits:5},trialDeps);
+  assert.equal(produceCalls.length,1);assert.equal(row.status,'draft');assert.match(result.message,/final approval separately/);
+  hasMedia=false;const empty={...trialDeps,credits:async()=>({remaining:100,starterEligible:true,starterRemaining:0,imageRemaining:0})};
+  await assert.rejects(()=>service.actOnPlanWords(db,OWNER,ID,{action:'image',version:row.content_version,credits:5},empty),/requires 5 credits/);
+  assert.equal(produceCalls.length,1,'ordinary funds cannot extend Free picture generation');
+});

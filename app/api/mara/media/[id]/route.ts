@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import { createHash } from "node:crypto";
 import { createMediaProvider, getMediaConfig, MediaError } from "@/lib/media";
 import { MEDIA_SELECT, toMediaView } from "@/lib/media/data";
@@ -51,6 +52,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return Response.json({ media: await toMediaView(admin, data) });
   }
   if (action === "regenerate") {
+    const funding=await admin.from('voom_credit_ledger').select('starter_credits_used')
+      .eq('owner_user_id',owned.userId).eq('generation_id',String(row.id)).maybeSingle();
+    if(funding.error) return Response.json({error:'Credit provenance could not be verified.'},{status:503});
+    if(funding.data?.starter_credits_used>0) return Response.json({error:'Use a new picture attempt in Create or Plan. This starter-funded attempt cannot be regenerated under the same charge.'},{status:409});
     const nextStatus = row.media_type === "video" ? "pending_confirmation" : "queued";
     const { data, error } = await admin.from("mara_media_generations").update({ status: nextStatus, provider_job_id: null, storage_path: null, mime_type: null, byte_size: null, completed_at: null, error_code: null }).eq("id", row.id).eq("owner_user_id", owned.userId).select(MEDIA_SELECT).single();
     if (error) return mediaDatabaseError();
@@ -72,7 +77,7 @@ async function loadBilling(admin: ReturnType<typeof createAdminClient>, ownerId:
     const business = data as BusinessBillingRow;
     const planId = normalizePlan(business?.plan);
     let mode = normalizeAutomationMode(business?.automation_level);
-    if (!canUseAutomationMode(planId, mode)) {
+    if (!canUseAutomationMode(planId, mode, planId === "free" && mode === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false)) {
       mode = planId === "pro" ? "assisted" : "manual";
     }
     return {

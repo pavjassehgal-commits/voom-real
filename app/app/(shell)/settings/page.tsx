@@ -307,7 +307,8 @@ export default function SettingsPage() {
                       <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={creditSummary.used} aria-label="Credits used">
                         <div className="h-full rounded-full bg-[linear-gradient(90deg,#8645fa,#cc40ea)]" style={{ width: `${Math.min(100, (creditSummary.used / Math.max(1, total)) * 100)}%` }} />
                       </div>
-                      <div className="mt-2 flex justify-between text-[12.5px] text-text-2"><span>{creditSummary.used} used</span><span>{total} total this month</span></div>
+                      <div className="mt-2 flex justify-between text-[12.5px] text-text-2"><span>{creditSummary.used} used</span><span>{total} monthly total</span></div>
+                      {creditSummary.starterEligible && <p className="mt-2 text-[12px] text-text-3">{creditSummary.starterRemaining} starter image credits · no expiry · five per picture. Final approval is always separate.</p>}
                       <p className="mt-2 text-[12px] text-text-3">Resets {new Date(creditSummary.resetAt).toLocaleDateString("en-US", { month: "long", day: "numeric" })} · period from {new Date(creditSummary.periodStart).toLocaleDateString()}</p>
                     </> : <p className="mt-3 text-[13.5px] text-text-3">Credits are unavailable right now. Refresh to try again.</p>}
                 </div>

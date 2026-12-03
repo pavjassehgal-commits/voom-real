@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { normalizePlan, canGenerateExplicitMedia } from "@/lib/billing/plans";
 import { videoJobSafeError } from "@/lib/mara/video-job";
@@ -337,7 +338,7 @@ export async function loadWorkflowSnapshot(
   const planId = normalizePlan((business as { plan?: string | null } | null)?.plan);
   // The mode the plan actually runs with (confirmed and plan-capped), so the
   // Marketing Plan never promises automation the account cannot perform.
-  const mode = effectiveAutomationMode(business?.automation_level, planId);
+  const mode = effectiveAutomationMode(business?.automation_level, planId, planId === "free" && business?.automation_level === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false);
 
   const { data: plan } = planRead;
 

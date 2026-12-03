@@ -144,6 +144,8 @@ export interface ProfileRecord {
 }
 
 export interface BusinessRecord {
+  /** Server-derived display hint only; not a writable database column or spend authority. */
+  starter_trial_eligible?: boolean;
   timezone?: string | null;
   id: string;
   owner_user_id: string;

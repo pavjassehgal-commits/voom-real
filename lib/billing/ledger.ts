@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MONTHLY_CREDIT_ALLOWANCES, type PlanId, getPlanConfig, normalizePlan } from "./plans";
+import { MONTHLY_CREDIT_ALLOWANCES, type PlanId, getPlanConfig } from "./plans";
 import { creditCostForMedia, type CreditMediaType } from "./credits";
 
 export type CreditSource = "user_request" | "autopilot";
@@ -29,6 +29,10 @@ export interface CreditSummary {
   resetAt: string;
   periodStart: string;
   label: string;
+  starterRemaining?: number;
+  starterEligible?: boolean;
+  ordinaryRemaining?: number;
+  imageRemaining?: number;
 }
 
 export interface ReserveInput {
@@ -42,18 +46,12 @@ export interface ReserveInput {
 }
 
 export type ReserveResult =
-  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; reservationId?: string }
+  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; reservationId?: string; starterFunded?: boolean }
   | { ok: false; reason: "insufficient_credits" | "plan_not_allowed" | "invalid"; remaining: number; allowance: number; used: number; message: string };
 
-interface LedgerSummaryRow {
-  credits: number | string | null;
-  source: string | null;
-  status: string | null;
-  created_at: string;
-}
 
 type ReserveCreditsRpcResult =
-  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number }
+  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; starterFunded?: boolean }
   | { ok: false; reason?: string; remaining?: number | null; allowance?: number | null; used?: number | null };
 
 interface RefundCreditsRpcResult {
@@ -146,43 +144,21 @@ export async function getCreditSummary(
   const periodStart = monthStartUtc(now);
   const resetAt = nextMonthStartUtc(now);
 
-  let used = 0;
-  let additional = 0;
   try {
-    const { data, error } = await admin
-      .from("voom_credit_ledger")
-      .select("credits,source,status,created_at")
-      .eq("owner_user_id", ownerId)
-      .gte("created_at", periodStart.toISOString());
-
-    if (options.strict && (error || !Array.isArray(data))) throw new Error("credit_summary_unavailable");
-    if (!error && data) {
-      for (const row of data as LedgerSummaryRow[]) {
-        if (row.status === "refunded") continue;
-        if (row.source === "grant" || row.source === "purchase") {
-          if (row.status === "granted") additional += Number(row.credits ?? 0);
-        } else if (row.status === "reserved" || row.status === "settled") {
-          used += Number(row.credits ?? 0);
-        }
-      }
-    }
-  } catch (reason) {
-    if (options.strict) throw reason;
-    used = 0;
+    const {data,error}=await admin.rpc('media_credit_balance',{p_owner_user_id:ownerId,p_now:now.toISOString()});
+    if(error || !data || typeof data.starterEligible!=='boolean'
+      || !['allowance','additional','used','remaining','ordinaryRemaining','starterRemaining','imageRemaining'].every(key=>Number.isSafeInteger(data[key])&&data[key]>=0)
+      || data.starterRemaining>15 || (!data.starterEligible&&data.starterRemaining!==0)
+      || data.remaining!==data.ordinaryRemaining+data.starterRemaining) throw new Error('credit_summary_unavailable');
+    const label = data.starterEligible
+      ? `${data.starterRemaining} starter image credits · ${data.ordinaryRemaining} monthly credits remaining`
+      : `${data.remaining} / ${data.allowance+data.additional} remaining this month`;
+    return {...data,plan:planId,resetAt:resetAt.toISOString(),periodStart:periodStart.toISOString(),label};
+  } catch(reason) {
+    if(options.strict) throw reason;
+    return {plan:planId,allowance,additional:0,used:0,remaining:0,ordinaryRemaining:0,starterRemaining:0,starterEligible:false,imageRemaining:0,
+      resetAt:resetAt.toISOString(),periodStart:periodStart.toISOString(),label:'Credits unavailable — retry to refresh'};
   }
-
-  const remaining = Math.max(0, allowance + additional - used);
-
-  return {
-    plan: planId,
-    allowance,
-    additional,
-    used,
-    remaining,
-    resetAt: resetAt.toISOString(),
-    periodStart: periodStart.toISOString(),
-    label: `${remaining} / ${allowance + additional} remaining this month`,
-  };
 }
 
 export async function reserveCredits(admin: SupabaseClient, input: ReserveInput): Promise<ReserveResult> {
@@ -191,7 +167,7 @@ export async function reserveCredits(admin: SupabaseClient, input: ReserveInput)
   const config = getPlanConfig(planId);
   const credits = input.credits ?? creditCostForMedia({ mediaType: input.mediaType });
 
-  if (!config.allowsExplicitMedia && input.source === "user_request") {
+  if (!config.allowsExplicitMedia && input.source === "user_request" && input.mediaType !== "image") {
     return { ok: false, reason: "plan_not_allowed", remaining: 0, allowance: config.monthlyCredits, used: 0, message: `Your ${config.name} plan does not include AI media generation. Upgrade to Pro or Max to generate with MARA.` };
   }
   if (input.source === "autopilot" && !config.allowsAutomaticMedia) {
@@ -210,11 +186,16 @@ export async function reserveCredits(admin: SupabaseClient, input: ReserveInput)
     if (data) {
       const result = data as ReserveCreditsRpcResult;
       if (result.ok) {
+        if(!['remaining','allowance','used'].every(key=>Number.isSafeInteger((result as unknown as Record<string,unknown>)[key])&&Number((result as unknown as Record<string,unknown>)[key])>=0)
+          || typeof result.starterFunded!=='boolean'
+          || (planId==='free'&&result.starterFunded!==true)) throw new Error('credit_provenance_unavailable');
         if (result.already) {
           const summary = await getCreditSummary(admin, input.ownerId, planId, now);
-          return { ok: true, already: true, remaining: summary.remaining, allowance: summary.allowance, used: summary.used };
+          return { ok: true, already: true, remaining: summary.remaining, allowance: summary.allowance, used: summary.used, starterFunded: result.starterFunded };
         }
-        return { ok: true, remaining: result.remaining, allowance: result.allowance, used: result.used };
+        return { ok: true, remaining: result.remaining, allowance: result.allowance, used: result.used, starterFunded: result.starterFunded };
+      } else if (result.reason === "plan_not_allowed") {
+        return {ok:false,reason:"plan_not_allowed",remaining:0,allowance:config.monthlyCredits,used:0,message:"Your plan or starter image allocation does not permit this request."};
       } else if (result.reason === "insufficient_credits") {
         return {
           ok: false,
@@ -226,7 +207,7 @@ export async function reserveCredits(admin: SupabaseClient, input: ReserveInput)
         };
       }
     }
-  } catch (err) {
+  } catch {
     // Failing closed on credit accounting
     const summary = await getCreditSummary(admin, input.ownerId, planId, now);
     return {

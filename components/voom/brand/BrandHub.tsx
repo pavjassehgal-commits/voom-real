@@ -38,6 +38,7 @@ export interface BrandHubProps {
   history: BrandKitVersionView[];
   plan: PlanId;
   automation: AutomationModeValue;
+  starterEligible?: boolean;
   /** Onboarding mode only: "Looks right". */
   onDone?: () => void;
   /**
@@ -141,7 +142,7 @@ function Pick({ options, value, onChange, disabled }: { options: readonly string
   );
 }
 
-export function BrandHub({ mode, initialValues, history, plan, automation, onDone, persist = "server", onLocalSave, assetUrls, visionEnabled = false }: BrandHubProps) {
+export function BrandHub({ mode, initialValues, history, plan, automation, starterEligible = false, onDone, persist = "server", onLocalSave, assetUrls, visionEnabled = false }: BrandHubProps) {
   const [values, setValues] = useState<BrandSectionValues>(initialValues);
   const [editing, setEditing] = useState<BrandSectionId | null>(null);
   const [draft, setDraft] = useState<BrandSectionValues[BrandSectionId] | null>(null);
@@ -305,7 +306,7 @@ export function BrandHub({ mode, initialValues, history, plan, automation, onDon
                 <SectionEditor id={section.id} draft={draft} onChange={setDraft} disabled={busy} values={values} />
               )
             ) : (
-              <SectionView id={section.id} values={values} plan={plan} automation={automation} mode={mode} onConfirmFact={oneTapConfirm} previews={previews} />
+              <SectionView id={section.id} values={values} plan={plan} automation={automation} starterEligible={starterEligible} mode={mode} onConfirmFact={oneTapConfirm} previews={previews} />
             )}
           </section>
         );
@@ -434,7 +435,7 @@ function AssetThumb({ url, label }: { url?: string; label: string }) {
     : <div aria-label={label} className="grid h-16 w-16 flex-none place-items-center rounded-xl border border-line bg-surface-2 text-text-3"><Icon name="img" size={16} /></div>;
 }
 
-function SectionView({ id, values, plan, automation, mode, onConfirmFact, previews }: { id: BrandSectionId; values: BrandSectionValues; plan: PlanId; automation: AutomationModeValue; mode: "hub" | "onboarding"; onConfirmFact?: (fact: string) => void; previews?: Record<string, string> }) {
+function SectionView({ id, values, plan, automation, starterEligible, mode, onConfirmFact, previews }: { id: BrandSectionId; values: BrandSectionValues; plan: PlanId; automation: AutomationModeValue; starterEligible?: boolean; mode: "hub" | "onboarding"; onConfirmFact?: (fact: string) => void; previews?: Record<string, string> }) {
   switch (id) {
     case "assets": {
       const { assets, colours } = values.assets;
@@ -552,7 +553,7 @@ function SectionView({ id, values, plan, automation, mode, onConfirmFact, previe
           <p className="text-[13.5px] text-text-2">Channels: <b className="text-text">{values.operate.channels.length ? values.operate.channels.join(", ") : "none selected"}</b></p>
           <div>
             <div className="mb-1.5 text-[12px] font-semibold text-text-2">Automation level · {AUTOMATION_MODE_LABELS[automation]}</div>
-            {mode === "hub" ? <AutomationMode initial={automation} plan={plan} compact showPlanSummary={false} /> : null}
+            {mode === "hub" ? <AutomationMode starterEligible={starterEligible} initial={automation} plan={plan} compact showPlanSummary={false} /> : null}
           </div>
         </div>
       );

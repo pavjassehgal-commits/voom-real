@@ -11,6 +11,7 @@ import { cleanBrandAssets, cleanBrandColours, isOwnBrandAssetPath } from "@/lib/
 import { syncBrandToEmail } from "@/lib/brand/email-sync";
 import { removeUnreferencedBrandAssets } from "@/lib/brand/asset-storage";
 import { onboardingAutomationMode } from "./automation";
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import { canGenerateAutomaticMedia, canUseAutomationMode, normalizePlan } from "@/lib/billing/plans";
 import type { BusinessProfileInput, OnboardingInput } from "./types";
 
@@ -52,8 +53,13 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   // Do not guess whether to insert when the owner-scoped read is unavailable.
   if (planError) return { ok: false, error: saveError(planError) };
   if (input.setupFlow && currentPlan?.onboarding_completed) return {ok: false, error: "Setup is already complete. Open your Plan."};
+  let starterEligible=false;
+  if(requestedMode==='assisted' && normalizePlan(currentPlan?.plan)==='free') {
+    try {starterEligible=(await loadStarterCreditState(createAdminClient(),user.id)).eligible;}
+    catch {return {ok:false,error:'Your account eligibility could not be verified. Retry safely.'};}
+  }
   const onboardingMode = requestedMode && !planError
-    && canUseAutomationMode(normalizePlan((currentPlan as { plan?: string | null } | null)?.plan), requestedMode)
+    && canUseAutomationMode(normalizePlan((currentPlan as { plan?: string | null } | null)?.plan), requestedMode, starterEligible)
     ? requestedMode : null;
   const businessValues = {
       owner_user_id: user.id,
@@ -76,10 +82,14 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   // business without a plan would therefore validate Assisted against the
   // candidate row's default Free plan. Never send or trust a client plan:
   // update the existing owner row under RLS; only genuinely new rows insert.
+  const insertValues={...businessValues};
+  // Initialization is INSERT-only. Resume and a concurrent INSERT-conflict
+  // recovery must never reapply a default over a subsequently chosen mode.
+  if(input.setupFlow) delete businessValues.automation_level;
   let saved = currentPlan
     ? await supabase.from("businesses").update(businessValues)
         .eq("owner_user_id", user.id).select("id").maybeSingle()
-    : await supabase.from("businesses").insert(businessValues).select("id").single();
+    : await supabase.from("businesses").insert(insertValues).select("id").single();
   // The unique owner key prevents two tabs from inserting two businesses.
   // An ambiguous/retried INSERT reuses the owner row, without sending a client plan.
   if (input.setupFlow && saved.error?.code === "23505") {

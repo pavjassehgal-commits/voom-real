@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -64,7 +65,7 @@ export async function buildMarketingState(
   const planId = normalizePlan((businessRow as { plan?: string | null }).plan);
   // The coordinator decides autonomous work from the EFFECTIVE mode: confirmed
   // and capped at the plan, so a forged or unconfirmed value is never acted on.
-  const mode = effectiveAutomationMode((businessRow as { automation_level?: string | null }).automation_level, planId);
+  const mode = effectiveAutomationMode((businessRow as { automation_level?: string | null }).automation_level, planId, planId === "free" && businessRow.automation_level === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false);
   const allowAutomaticPaidMedia = Boolean((businessRow as { allow_automatic_paid_media?: boolean }).allow_automatic_paid_media);
 
   // Compute 7-day horizon: today up to today + 6
@@ -85,7 +86,7 @@ export async function buildMarketingState(
   // internal follow-up queries overlap this wave too. Nothing about the data,
   // the filters or the derived state changes — only the await order.
   const creditSummaryPromise = getCreditSummary(admin, ownerId, planId, now)
-    .catch(() => ({ allowance: 0, additional: 0, used: 0, remaining: 0 }));
+    .catch(() => ({ allowance: 0, additional: 0, used: 0, remaining: 0, starterRemaining:0, starterEligible:false, imageRemaining:0 }));
   const perfContextPromise = (async () => {
     try {
       return options.performanceReport
@@ -173,7 +174,7 @@ export async function buildMarketingState(
     monthlyAllowance: creditSummary.allowance,
     usedThisMonth: creditSummary.used,
     remainingCredits: creditSummary.remaining,
-    canGenerateMedia: canGenerateExplicitMedia(planId) && creditSummary.remaining >= 5,
+    canGenerateMedia: (canGenerateExplicitMedia(planId) || creditSummary.starterEligible === true) && (creditSummary.imageRemaining ?? creditSummary.remaining) >= 5,
     canUseAutopilot: canUseAutopilot(planId) && allowAutomaticPaidMedia && creditSummary.remaining >= 5,
   };
 

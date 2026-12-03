@@ -74,7 +74,7 @@ export async function prepareSetupWeek(expectedOwner: string, raw: unknown): Pro
     if (blocker) return {ok: false, error: blocker};
     const progress = await saveSetupProgress(expectedOwner, draft);
     if (!progress.ok) return progress;
-    // Existing entitlement checks cap Assisted at the saved plan. No Autopilot or credit gift.
+    // The database receipt scopes the new-account Assisted default; no grant occurs during setup.
     return await saveOnboarding({setupFlow: 'three_screen', displayName: draft.displayName.trim() || draft.name.trim(),
       brandName: draft.name, brandDescription: draft.description, industry: draft.industry,
       targetCustomer: draft.audience, mainGoal: draft.goal, brandPersonality: draft.tone,

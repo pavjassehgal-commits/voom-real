@@ -1,3 +1,4 @@
+import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { ensureWorkflowPlanHeader } from "./plan-header";
 import { normalizeWeeklyNote, planNoteWeek } from "./weekly-note";
@@ -187,7 +188,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   const planId = normalizePlan((business as { plan?: string | null }).plan);
   // Only a confirmed mode, capped at the plan, may act: an unconfirmed answer
   // or a forged/stale value runs as Manual (or Assisted for Autopilot on Pro).
-  const mode = effectiveAutomationMode(business.automation_level, planId);
+  const mode = effectiveAutomationMode(business.automation_level, planId, planId === "free" && business.automation_level === "assisted" ? (await loadStarterCreditState(admin,input.ownerId)).eligible : false);
   const trigger: WorkflowTrigger = input.trigger === "replenish" ? "replenish" : "scheduled";
   if (trigger === "scheduled" && (business as { automation_paused_at?: string | null }).automation_paused_at) {
     throw new Error("automation_paused");
@@ -532,7 +533,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // Re-check the authoritative mode, plan entitlement and emergency pause
       // immediately before opening automated approval work. A coordinator run
       // that started before a downgrade or pause must fail closed here.
-      await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode);
+      await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode, true);
       await ensureApprovalAction(admin, {
         ownerId: context.ownerId, conversationId, item, timeZone: context.timeZone,
       });
@@ -661,7 +662,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // the owner's own request; its paid media and approvals re-check at
       // their own boundaries.
       if (context.trigger !== "scheduled") return;
-      await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode);
+      await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode, true);
     },
   };
 }

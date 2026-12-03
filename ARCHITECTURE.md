@@ -17,6 +17,23 @@ approvals, media, credits or queues are written. Onboarding context keeps preced
 Local SQL/transport checks pass; native concurrency/real PostgREST acceptance remains
 open. No hosted migration/deployment. See `handover/wave-2-weekly-note-persistence-correction.md`.
 
+## Local Wave 2.1 starter image funding (3 December 2026)
+
+Migration 0087 grants newly inserted auth accounts one deterministic 15-credit
+ledger receipt in the account-creation transaction. A lock-protected rollout
+cutoff excludes existing/backdated accounts; there is no login/onboarding claim or
+backfill. The receipt also enables the new cohort's Free Assisted mode, including
+a first-workspace INSERT-only default. Existing preferences are not reinitialized.
+
+`starter_credits_used` attributes each five-credit explicit image reservation to
+the nonexpiring gift. Service-only balance/reservation RPCs separate this from
+ordinary monthly funding and serialize reservations/refunds with the existing
+owner lock. Reserved failures refund once; successful settled starter images stay
+consumed. Free can spend only gift funding on explicit images. Paid explicit
+images use the gift first; paid videos/automatic jobs use ordinary funds only.
+No starter entitlement grants Autopilot, email work, approval or publishing.
+See `handover/wave-2-1-starter-credits.md` for evidence and isolated staging gates.
+
 ## The big picture
 
 Voom is one Next.js app. The same project serves the website pages **and** the backend API.

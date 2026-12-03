@@ -50,6 +50,7 @@ export default async function TodayPage() {
     recent={recentContent(data.snapshot.items, performance.items, now)}
     automationMode={normalizeAutomationMode(data.business.automation_level)}
     automationModeConfirmed={automationModeConfirmed(data.business.automation_level)}
+    starterEligible={data.business.starter_trial_eligible}
     automationPlan={normalizePlan((data.business as { plan?: string | null }).plan)}
   />;
 }

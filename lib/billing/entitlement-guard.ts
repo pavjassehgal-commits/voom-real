@@ -31,10 +31,11 @@
  * Missing any condition = do not call provider. Planning must continue even when media is blocked.
  */
 
+import { loadStarterCreditState } from "./starter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getPlanConfig, type PlanId, canUseAutomationMode, canGenerateExplicitMedia, canGenerateAutomaticMedia } from "./plans";
 import { creditCostForMedia, type CreditMediaType } from "./credits";
-import { reserveCredits, refundCredits, settleCredits, getCreditSummary } from "./ledger";
+import { reserveCredits, refundCredits, settleCredits } from "./ledger";
 
 export type AutomationModeValue = "manual" | "assisted" | "autopilot";
 export type GenerationSource = "user_request" | "autopilot";
@@ -130,8 +131,15 @@ export async function guardAndReserveMedia(
       };
     }
   } else {
+    let starter = null;
+    if(input.planId === "free") {
+      try {starter=await loadStarterCreditState(admin,input.ownerId);}
+      catch {return {allow:false,reason:'starter_eligibility_unavailable',code:'safety_blocked',credits,message:'Your credit eligibility could not be verified. Retry safely.'};}
+    }
+    const trialImage = starter?.eligible === true && input.mediaType === "image";
+    // Balance remains an atomic SQL decision; this narrows only the plan gate.
     // Explicit user request path
-    if (!canGenerateExplicitMedia(input.planId)) {
+    if (!canGenerateExplicitMedia(input.planId) && !trialImage) {
       return {
         allow: false,
         reason: "plan does not allow explicit media",
@@ -140,9 +148,8 @@ export async function guardAndReserveMedia(
         message: `Your ${planConfig.name} plan does not include AI image/video generation. Upgrade to Pro or Max to generate with MARA.`,
       };
     }
-    // Mode check: free can only use manual, but explicit generation is still blocked by plan above
-    // Pro can use manual+assisted, Max can use all — explicit is allowed in any allowed mode
-    if (!canUseAutomationMode(input.planId, input.mode)) {
+    // Receipt-scoped Free Assisted does not unlock video or automatic media.
+    if (!canUseAutomationMode(input.planId, input.mode,starter?.eligible)) {
       return {
         allow: false,
         reason: "mode not allowed for plan",
@@ -182,6 +189,11 @@ export async function guardAndReserveMedia(
       message: reserve.message,
     };
   }
+
+  // A retry is not a new provider authorization. Existing attempt/asset readers
+  // handle it; never submit a second starter-funded job under one debit.
+  if(reserve.already && reserve.starterFunded) return {allow:false,reason:'starter_attempt_already_reserved',code:'safety_blocked',credits,
+    message:'This picture attempt already reserved starter credits. Refresh its status; use a new attempt for a new picture.'};
 
   return {
     allow: true,

@@ -17,11 +17,11 @@ const {parseSetupDraft} = await importApp('lib/voom/setup-schema.ts');
 const actions = await importApp('lib/voom/setup-actions.ts');
 const {ThreeScreenOnboarding} = await importApp('components/voom/onboarding/ThreeScreenOnboarding.tsx');
 const OWNER='77777777-7777-4777-8777-777777777777', OTHER='88888888-8888-4888-8888-888888888888';
-let tables, writes, unavailable, race;
+let tables, writes, unavailable, race, trial, trialUnavailable;
 function client() {
   return {
     auth:{signOut:async()=>{globalThis.__setupUser=null;return {error:null};},getClaims:async()=>({data:{claims:globalThis.__setupUser?{sub:globalThis.__setupUser}:null},error:null})},
-    async rpc(){return {error:null}},
+    async rpc(name){if(name==='starter_credit_state')return trialUnavailable?{data:null,error:{code:'unavailable'}}:{data:{eligible:trial,remaining:trial?15:0,used:0},error:null};return {error:null}},
     storage:{from(){return {createSignedUrls:async paths=>({data:paths.map(path=>({path,signedUrl:'https://signed.invalid/'+path})),error:null})}}},
     from(table) {
       let op='read', payload, criteria=[];
@@ -39,9 +39,9 @@ function client() {
         }
         if(op==='insert') {
           if(table==='businesses') {
-            if(race){race=false;rows.push({id:'raced-business',plan:'free',onboarding_completed:false,owner_user_id:payload.owner_user_id})}
+            if(race){race=false;rows.push({id:'raced-business',plan:'free',automation_level:'manual',onboarding_completed:false,owner_user_id:payload.owner_user_id})}
             if(rows.some(row=>row.owner_user_id===payload.owner_user_id)) return {data:null,error:{code:'23505'}};
-            const row={id:'business-1',plan:'free',onboarding_completed:false,...payload};rows.push(row);return {data:row,error:null};
+            const row={id:'business-1',plan:'free',onboarding_completed:false,...payload};if(trial&&row.automation_level==null)row.automation_level='assisted';rows.push(row);return {data:row,error:null};
           }
           if(rows.some(row=>row.owner_user_id===payload.owner_user_id&&row.version===payload.version))return {data:null,error:{code:'23505'}};
           rows.push(structuredClone(payload));return {data:payload,error:null};
@@ -61,7 +61,7 @@ const full = () => ({...setup.emptySetupDraft('Alex'), updatedAt:123,step:2,name
 beforeEach(()=>{
   globalThis.__setupUser=OWNER;globalThis.__setupSnapshotError=false;
   globalThis.__setupSnapshot={today:'2026-12-02',planValidUntil:'2026-12-08',items:[{localDate:'2026-12-03',status:'draft',failedStage:null}]};
-  tables={businesses:[],profiles:[],brand_kits:[]};writes=[];unavailable=null;race=false;globalThis.__setupDb=client();
+  tables={businesses:[],profiles:[],brand_kits:[]};writes=[];unavailable=null;race=false;trial=false;trialUnavailable=false;globalThis.__setupDb=client();
 });
 
 test('exact three blueprint screens, decisions and cadence; required validation remains',()=>{
@@ -191,4 +191,43 @@ test('onboarding sign-out uses authenticated logout, resumes durable progress an
  await actions.saveSetupProgress(OWNER,full());await actions.signOutSetup(OWNER);assert.equal(globalThis.__setupUser,null);await assert.rejects(actions.loadSetupState());
  globalThis.__setupUser=OTHER;await assert.rejects(actions.signOutSetup(OWNER),/account changed/);assert.equal(globalThis.__setupUser,OTHER);assert.equal((await actions.loadSetupState()).draft.name,'');
  globalThis.__setupUser=OWNER;assert.deepEqual((await actions.loadSetupState()).draft,full());
+});
+
+
+test('new-cohort setup defaults Assisted; resume and concurrent insert fallback preserve a chosen Manual mode',async()=>{
+  trial=true;assert.equal((await actions.prepareSetupWeek(OWNER,full())).ok,true);
+  assert.equal(tables.businesses[0].automation_level,'assisted');
+  tables.businesses[0].automation_level='manual';
+  assert.equal((await actions.prepareSetupWeek(OWNER,full())).ok,true);assert.equal(tables.businesses[0].automation_level,'manual');
+  tables.businesses=[];race=true;
+  assert.equal((await actions.prepareSetupWeek(OWNER,full())).ok,true);assert.equal(tables.businesses[0].automation_level,'manual');
+  const updates=writes.filter(write=>write.table==='businesses'&&write.op==='update');
+  assert.ok(updates.every(write=>!('automation_level' in write.payload)),'setup updates cannot reapply defaults');
+  assert.equal(writes.some(write=>write.table==='voom_credit_ledger'),false,'onboarding never grants or rewrites credits');
+});
+test('unavailable cohort evidence blocks new Assisted initialization without a business write',async()=>{
+  trialUnavailable=true;assert.equal((await actions.prepareSetupWeek(OWNER,full())).ok,false);assert.equal(tables.businesses.length,0);
+});
+const modeRoute=await importApp('app/api/automation-mode/route.ts');
+test('mode API admits only the new Free cohort and never admits Autopilot, forged ownership or absent sessions',async()=>{
+  tables.businesses.push({id:'existing',owner_user_id:OWNER,plan:'free',automation_level:'manual',onboarding_completed:false});
+  const request=value=>new Request('http://local/api/automation-mode',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+  assert.equal((await modeRoute.PATCH(request({mode:'assisted'}))).status,403);
+  trial=true;assert.equal((await modeRoute.PATCH(request({mode:'assisted'}))).status,200);
+  assert.equal(tables.businesses[0].automation_level,'assisted');
+  assert.equal((await modeRoute.PATCH(request({mode:'autopilot'}))).status,403);
+  assert.equal((await modeRoute.PATCH(request({mode:'manual',ownerId:OTHER}))).status,400);
+  globalThis.__setupUser=OTHER;assert.equal((await modeRoute.PATCH(request({mode:'manual'}))).status,503);
+  assert.equal(tables.businesses[0].automation_level,'assisted');
+  globalThis.__setupUser=null;assert.equal((await modeRoute.PATCH(request({mode:'manual'}))).status,401);
+});
+
+
+test('Assisted controls unlock only for a verified starter cohort; Autopilot stays locked',async()=>{
+  const {AutomationMode}=await importApp('components/voom/operating/AutomationMode.tsx');
+  const render=starterEligible=>renderToStaticMarkup(react.createElement(AutomationMode,{initial:'assisted',plan:'free',starterEligible}));
+  const eligible=render(true),legacy=render(false);
+  assert.equal((eligible.match(/<button\b[^>]*\sdisabled=""/g)??[]).length,1);
+  assert.equal((legacy.match(/<button\b[^>]*\sdisabled=""/g)??[]).length,2);
+  assert.match(eligible,/Starter pictures require explicit requests and your final approval/);
 });

@@ -14,7 +14,7 @@ import {
   type AutomationModeCard,
   type AutomationModeValue,
 } from "@/lib/voom/automation";
-import { getPlanConfig, type PlanId } from "@/lib/billing/plans";
+import { canUseAutomationMode, getPlanConfig, type PlanId } from "@/lib/billing/plans";
 
 /**
  * The mode the SERVER confirmed is the authoritative one. Broadcasting it lets
@@ -30,6 +30,7 @@ export function AutomationMode({
   initial,
   confirmed: initiallyConfirmed = true,
   plan = "free",
+  starterEligible = false,
   compact = false,
   describe = false,
   showPlanSummary = true,
@@ -42,6 +43,7 @@ export function AutomationMode({
    */
   confirmed?: boolean;
   plan?: PlanId;
+  starterEligible?: boolean;
   compact?: boolean;
   describe?: boolean;
   showPlanSummary?: boolean;
@@ -55,7 +57,7 @@ export function AutomationMode({
   const planConfig = getPlanConfig(plan);
 
   function isModeAllowed(value: AutomationModeValue): boolean {
-    return planConfig.allowedModes.includes(value);
+    return canUseAutomationMode(plan,value,starterEligible);
   }
 
   async function choose(next: AutomationModeValue) {
@@ -128,7 +130,7 @@ export function AutomationMode({
       {error && <p role="alert" className="mt-1.5 min-w-0 max-w-full break-words text-xs text-red">{error}</p>}
       {/* One text node: the server and the client must render identical text. */}
       {showPlanSummary && <p className="mt-2 min-w-0 max-w-full break-words text-[11px] leading-relaxed text-text-3">
-        {`Current plan: ${planConfig.name} · Allowed modes: ${planConfig.allowedModes.join(", ")} · ${planConfig.blurb}`}
+        {`Current plan: ${planConfig.name} · Allowed modes: ${AUTOMATION_MODES.filter(isModeAllowed).join(", ")} · ${starterEligible && plan === "free" ? "Starter pictures require explicit requests and your final approval." : planConfig.blurb}`}
       </p>}
       {describe && (
         <div className="mt-6 grid gap-3 md:grid-cols-3">

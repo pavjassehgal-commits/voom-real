@@ -75,7 +75,7 @@ export async function runCoordinatorForOwner(
   let authorizationBlock: string | null = null;
   if (trigger !== "ui_read" && state.mode !== "manual") {
     try {
-      await assertAutonomousWorkAllowed(admin as AdminClient, ownerId, state.mode);
+      await assertAutonomousWorkAllowed(admin as AdminClient, ownerId, state.mode, true);
     } catch (err) {
       authorizationBlock = err instanceof Error ? err.message : "automation_not_authorized";
       actionsTaken.push({ type: "automation_not_authorized", details: { reason: authorizationBlock } });
