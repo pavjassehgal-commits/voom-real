@@ -8,15 +8,15 @@ import { VoomLogo } from '@/components/voom/shell/VoomLogo';
 import { withAddedAsset, withAssetText, withoutAsset, coloursAfterLogo } from '@/lib/brand/assets-client';
 import { extractBrandDescription } from '@/lib/brand/extract-actions';
 import { readBrandWebsiteLook, readBrandWebsiteText } from '@/lib/brand/website-actions';
-import { Q_GOAL, Q_INDUSTRY, Q_CUSTOMER, OB_TONE, ONBOARDING_CHANNELS } from '@/lib/voom/onboardingData';
+import { Q_GOAL, Q_INDUSTRY, Q_CUSTOMER, OB_TONE, onboardingChannels } from '@/lib/voom/onboardingData';
 import { saveSetupProgress, prepareSetupWeek, completeSetupWeek, signOutSetup } from '@/lib/voom/setup-actions';
 import { SETUP_STEPS, emptySetupDraft, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
 import { signOutAcrossTabs } from '@/lib/voom/account-boundary';
 import { workflowCountStore } from '@/lib/voom/workflow-counts';
 import type { BrandLearned } from '@/lib/voom/types';
 
-export function ThreeScreenOnboarding({ownerId, completed, initial, initialPreviews = {}, visionEnabled = false}: {
-  ownerId: string; completed: boolean; initial: SetupDraft; initialPreviews?: Record<string, string>; visionEnabled?: boolean;
+export function ThreeScreenOnboarding({ownerId, completed, initial, initialPreviews = {}, hasYouTubeHistory = false, visionEnabled = false}: {
+  ownerId: string; completed: boolean; initial: SetupDraft; initialPreviews?: Record<string, string>; hasYouTubeHistory?: boolean; visionEnabled?: boolean;
 }) {
   const router = useRouter();
   // Completion from a save's revalidation must not tear down the in-flight handoff.
@@ -24,6 +24,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const initialAtMount = useRef(initial);
   const [draft, setDraft] = useState(initial);
   const [hydrated, setHydrated] = useState(false);
+  const [resumedYouTube, setResumedYouTube] = useState(false);
   const [busy, setBusy] = useState(false);
   const [assetBusy, setAssetBusy] = useState(false);
   const [error, setError] = useState('');
@@ -40,7 +41,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     const timer = window.setTimeout(() => {
       let next = initialAtMount.current;
       try { next = localSetupDraft(localStorage.getItem(setupCacheKey(ownerId)), ownerId, initialAtMount.current); } catch { /* Durable server snapshot remains available. */ }
-      setDraft(next); setHydrated(true);
+      setDraft(next); setResumedYouTube(next.channels.includes('YouTube')); setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [completedAtMount, ownerId, router]);
@@ -214,7 +215,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
             <p className="text-sm text-text-2">Sample captions, things to avoid, banned words and facts MARA may state can be added on Brand after your first week. Existing Brand Kit answers are kept.</p>
           </>}
           {draft.step === 2 && <>
-            <fieldset><legend className="text-sm font-semibold">Channels</legend><div className="mt-3 grid gap-3 sm:grid-cols-3">{ONBOARDING_CHANNELS.map(({label}) => <label key={label} className="flex min-h-14 items-center gap-3 rounded-xl border border-line p-4 text-sm"><input type="checkbox" checked={draft.channels.includes(label)} onChange={() => toggle('channels', label)} /><ChannelGlyph channel={label} size={24} />{label}</label>)}</div><p className="mt-2 text-sm text-text-2">Choose where to plan. Connect your accounts from Channels after setup. LinkedIn supports personal-profile text posts.</p></fieldset>
+            <fieldset><legend className="text-sm font-semibold">Channels</legend><div className="mt-3 grid gap-3 sm:grid-cols-3">{onboardingChannels(draft.channels, hasYouTubeHistory || resumedYouTube || initial.channels.includes('YouTube')).map(({label}) => <label key={label} className="flex min-h-14 items-center gap-3 rounded-xl border border-line p-4 text-sm"><input type="checkbox" checked={draft.channels.includes(label)} onChange={() => toggle('channels', label)} /><ChannelGlyph channel={label} size={24} />{label}</label>)}</div><p className="mt-2 text-sm text-text-2">Choose where to plan. Connect your accounts from Channels after setup. LinkedIn supports personal-profile text posts.</p></fieldset>
             <fieldset><legend className="text-sm font-semibold">How often?</legend><div className="mt-3 flex flex-wrap gap-3">{[['weekly','1 a week'],['3x_week','3 a week'],['daily','Daily']].map(([value,label]) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-xl border border-line px-4"><input type="radio" name="cadence" value={value} checked={draft.cadence === value} onChange={() => change('cadence', value)} />{label}</label>)}</div></fieldset>
             <label className="block text-sm font-semibold">Anything to feature this week? (optional)<textarea className={FORM.area} rows={3} maxLength={800} placeholder="Opening our terrace on Saturday…" value={draft.weekNote} onChange={event => change('weekNote', event.target.value)} /></label>
             <p className="text-sm text-text-2">This button asks MARA to draft real ideas and captions. No pictures or videos are generated, no image or video credits are spent, and nothing is approved, scheduled or published. Your current plan&apos;s automation limits stay in place.</p>

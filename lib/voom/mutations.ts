@@ -32,7 +32,7 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
 
   if (input.setupFlow === "three_screen" && (!input.displayName.trim() || !input.brandName.trim()
     || input.brandDescription.trim().split(/\s+/).filter(Boolean).length < 5 || !input.industry || !input.mainGoal
-    || !input.preferredChannels.some(channel => ["Instagram", "TikTok", "LinkedIn"].includes(channel)))) {
+    || !input.preferredChannels.some(channel => ["Instagram", "TikTok", "LinkedIn", "YouTube"].includes(channel)))) {
     return {ok: false, error: "Confirm your business details and choose a channel before building the week."};
   }
   const supabase = await createClient();

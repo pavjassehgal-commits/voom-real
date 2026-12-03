@@ -17,6 +17,18 @@ approvals, media, credits or queues are written. Onboarding context keeps preced
 Local SQL/transport checks pass; native concurrency/real PostgREST acceptance remains
 open. No hosted migration/deployment. See `handover/wave-2-weekly-note-persistence-correction.md`.
 
+## Local Wave 2.2 YouTube setup visibility (3 December 2026)
+
+New setup continues to offer Instagram, TikTok and LinkedIn. The shared
+`onboardingChannels` display helper reveals YouTube for owned prior selections
+or connection history. Incomplete setup reads only the owner's YouTube connection
+identity through authenticated RLS and passes a boolean; no tokens or providers
+are involved. Existing preferences/progress and local owner-bound recovery remain
+intact; YouTube-only legacy setup can complete. The full Channels/Brand/Settings
+vocabulary, publishing/compliance code and six-entry primary navigation are unchanged.
+No migration. See `handover/wave-2-2-youtube-onboarding.md` for focused evidence and
+outstanding browser acceptance.
+
 ## The big picture
 
 Voom is one Next.js app. The same project serves the website pages **and** the backend API.

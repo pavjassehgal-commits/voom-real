@@ -661,3 +661,16 @@ For words-only batches, reuse the exact words-validation/CAS mutation but omit u
 business-plan and credit-summary reads. Preserve withdrawal and pending-request checks, initial
 preflight, claims/results, partial failures and duplicate suppression. No parallel mutations,
 new RPC, migration, region change or hosted profiling. Hosted elapsed time needs remeasurement.
+
+
+## 2026-12-03 — Hide YouTube in fresh setup while preserving owned history
+
+Use existing per-owner selection/connection evidence rather than adding a rollout
+marker or migration for a visibility decision. Fresh setup offers Instagram,
+TikTok and LinkedIn. Keep the YouTube option for prior owned business/kit/progress
+selections or a connection row (including disconnected), without auto-selecting
+connected accounts or filtering stored preferences. Read only connection identity
+under authenticated RLS; fail restoration on an unavailable read. Allow legacy
+YouTube-only setup through its existing validators. Keep full Channels/Brand access,
+OAuth, publishing, compliance and primary navigation unchanged. No starter/editor/
+Creative Director changes; 0088–0090 remain exclusively reserved for Track B.

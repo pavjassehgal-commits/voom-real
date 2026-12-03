@@ -1,3 +1,23 @@
+## Wave 2.2 YouTube onboarding visibility — local candidate, 3 December 2026
+
+Branch `feature/wave-2-2-youtube-onboarding`, worktree
+`.worktrees/wave-2-2-youtube-onboarding`, based directly on exact Production
+`c1d17d41a475e3c5c95a9e21c4d5f00383b523fe`, independently of Wave 2.1.
+Fresh setup keeps the three blueprint channels; prior owned YouTube selections or
+connection history reveal the legacy option without selecting it automatically.
+YouTube-only resume is valid. No saved records were migrated/filtered and no
+OAuth/publishing/navigation code changed. No migration, push or hosted change.
+
+37 focused checks pass (32 setup/legacy, four selected YouTube regressions and one
+navigation check); TypeScript and changed-file lint pass. Browser fixture compiled
+but local listener failed with `listen EPERM`; desktop/375px interactions are still
+unverified. See `handover/wave-2-2-youtube-onboarding.md` for behavior, files, commands
+and integration risks. Do not claim browser acceptance or run hosted work without
+separate authorization. Preserve Wave 2.1 changes when later combining its shared
+setup/mutations/docs files; Track B paths and reserved 0088–0090 are untouched.
+
+User requested local commit and stop. Identify this candidate with `git log -1`.
+
 ## Wave 0 Studio cancelled-approval correction — 2 December 2026 (local only)
 
 On `fix/wave-0-staging-followup`, based on `384ca6defca08814a76d66cade8f53b9cafe9562`.

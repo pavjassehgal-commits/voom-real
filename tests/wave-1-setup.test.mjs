@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, {beforeEach} from 'node:test';
 import {registerHooks} from 'node:module';
+import {createClient} from '@supabase/supabase-js';
 registerHooks({resolve(specifier, context, next) {
   const doubles = {
     '@/lib/voom/server-data': 'export async function getCurrentUser(){return globalThis.__setupUser ? {id:globalThis.__setupUser,email:"test@example.invalid"} : null}',
@@ -61,7 +62,7 @@ const full = () => ({...setup.emptySetupDraft('Alex'), updatedAt:123,step:2,name
 beforeEach(()=>{
   globalThis.__setupUser=OWNER;globalThis.__setupSnapshotError=false;
   globalThis.__setupSnapshot={today:'2026-12-02',planValidUntil:'2026-12-08',items:[{localDate:'2026-12-03',status:'draft',failedStage:null}]};
-  tables={businesses:[],profiles:[],brand_kits:[]};writes=[];unavailable=null;race=false;globalThis.__setupDb=client();
+  tables={businesses:[],profiles:[],brand_kits:[],youtube_connections:[]};writes=[];unavailable=null;race=false;globalThis.__setupDb=client();
 });
 
 test('exact three blueprint screens, decisions and cadence; required validation remains',()=>{
@@ -73,7 +74,7 @@ test('exact three blueprint screens, decisions and cadence; required validation 
   assert.equal(setup.setupBlocker(full(),2),null);
 });
 test('fresh signup loads an empty draft without creating a business',async()=>{
-  const state=await actions.loadSetupState();assert.equal(state.ownerId,OWNER);assert.equal(state.completed,false);assert.equal(state.draft.step,0);assert.deepEqual(writes,[]);
+  const state=await actions.loadSetupState();assert.equal(state.ownerId,OWNER);assert.equal(state.completed,false);assert.equal(state.draft.step,0);assert.equal(state.hasYouTubeHistory,false);assert.deepEqual(writes,[]);
 });
 test('progress persists across refresh/sign-out/return without creating a business or overwriting confirmed kit fields',async()=>{
   tables.brand_kits.push({owner_user_id:OWNER,version:1,answers:{avoid:{words:['cheap']},notes:'Keep me'},brief:'Existing brief',assets:[]});
@@ -108,8 +109,70 @@ test('completed customers bypass draft reads and cannot be changed by stale prog
   assert.equal(renderToStaticMarkup(react.createElement(ThreeScreenOnboarding,{ownerId:OWNER,completed:true,initial:full()})),'');
 });
 test('unavailable business/profile/kit reads fail closed rather than returning empty editable data',async()=>{
-  for(const table of ['businesses','profiles','brand_kits']){unavailable=table;await assert.rejects(actions.loadSetupState());}
+  for(const table of ['businesses','profiles','brand_kits','youtube_connections']){unavailable=table;await assert.rejects(actions.loadSetupState());}
   unavailable='brand_kits';assert.equal((await actions.saveSetupProgress(OWNER,full())).ok,false);assert.equal(tables.businesses.length,0);
+});
+
+test('YouTube resumes from owner preferences, confirmed kit answers or saved progress without read-time writes',async()=>{
+  for(const source of ['business','kit','progress']){
+    tables={businesses:[],profiles:[],brand_kits:[],youtube_connections:[]};writes=[];
+    if(source==='business')tables.businesses.push({id:'existing',owner_user_id:OWNER,preferred_channels:['YouTube'],onboarding_completed:false});
+    else tables.brand_kits.push({owner_user_id:OWNER,version:1,answers:source==='kit'?{channels:['YouTube']}:{[setup.SETUP_DRAFT_KEY]:{...full(),channels:['YouTube']}},assets:[]});
+    const before=structuredClone(tables),state=await actions.loadSetupState();
+    assert.equal(state.hasYouTubeHistory,true,source);assert.deepEqual(state.draft.channels,['YouTube']);
+    assert.deepEqual(tables,before);assert.deepEqual(writes,[]);
+    const markup=renderToStaticMarkup(react.createElement(ThreeScreenOnboarding,{ownerId:OWNER,completed:false,initial:{...state.draft,step:2},hasYouTubeHistory:state.hasYouTubeHistory}));
+    assert.match(markup,/<input type="checkbox" checked=""\/>.*?YouTube/);
+  }
+});
+
+test('own connected or disconnected YouTube remains reachable but is never selected automatically; foreign connection is invisible',async()=>{
+  for(const status of ['connected','disconnected','reauth_required']){
+    tables.youtube_connections=[{owner_user_id:OWNER,status,access_token_encrypted:'synthetic-ciphertext',channel_id:'synthetic-channel'}];
+    const before=structuredClone(tables),state=await actions.loadSetupState();
+    assert.equal(state.hasYouTubeHistory,true);assert.deepEqual(state.draft.channels,[]);
+    assert.deepEqual(tables,before);assert.deepEqual(writes,[]);
+  }
+  globalThis.__setupUser=OTHER;const state=await actions.loadSetupState();assert.equal(state.hasYouTubeHistory,false);assert.deepEqual(state.draft.channels,[]);
+  assert.equal((await actions.saveSetupProgress(OWNER,{...full(),channels:['YouTube']})).ok,false);assert.deepEqual(writes,[]);
+});
+
+test('legacy YouTube-only setup prepares/completes without touching connections and the saved selection survives reload',async()=>{
+  tables.businesses.push({id:'existing',owner_user_id:OWNER,plan:'pro',preferred_channels:['YouTube'],onboarding_completed:false});
+  tables.youtube_connections.push({owner_user_id:OWNER,status:'connected',channel_id:'legacy-channel',access_token_encrypted:'synthetic-ciphertext'});
+  const connection=structuredClone(tables.youtube_connections),value={...full(),channels:['YouTube']};
+  assert.equal(setup.setupBlocker(value,2),null);
+  assert.equal((await actions.prepareSetupWeek(OWNER,value)).ok,true);
+  assert.deepEqual(tables.businesses[0].preferred_channels,['YouTube']);assert.deepEqual((await actions.loadSetupState()).draft.channels,['YouTube']);
+  assert.equal((await actions.completeSetupWeek(OWNER)).ok,true);assert.deepEqual(tables.youtube_connections,connection);
+  assert.ok(writes.every(write=>['businesses','profiles','brand_kits'].includes(write.table)));
+});
+
+test('all fresh setup screens omit YouTube; prior selection and history reveal only the legacy option',async()=>{
+  const {ONBOARDING_CHANNELS,onboardingChannels,Q_CHANNELS}=await importApp('lib/voom/onboardingData.ts');
+  assert.deepEqual(onboardingChannels([]),ONBOARDING_CHANNELS);assert.equal(Q_CHANNELS.includes('YouTube'),true);
+  assert.deepEqual(onboardingChannels(['YouTube']).map(value=>value.label),['Instagram','TikTok','LinkedIn','YouTube']);
+  for(const step of [0,1,2]){
+    const markup=renderToStaticMarkup(react.createElement(ThreeScreenOnboarding,{ownerId:OTHER,completed:false,initial:{...full(),step}}));
+    assert.doesNotMatch(markup,/YouTube/);
+  }
+  const markup=renderToStaticMarkup(react.createElement(ThreeScreenOnboarding,{ownerId:OWNER,completed:false,initial:full(),hasYouTubeHistory:true}));
+  assert.match(markup,/YouTube/);assert.equal((markup.match(/checked=""/g)??[]).length,3,'two selected channels plus cadence; YouTube stays unchecked');
+});
+
+test('actual SDK setup history read is owner-bound, identity-only and GET-only across account switches',async()=>{
+  const calls=[];
+  const sdk=createClient('https://setup-youtube-test.invalid','isolated-test-key',{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:async(input,options)=>{
+    const url=new URL(String(input));calls.push({url,method:options.method});assert.equal(options.method,'GET');
+    const data=url.pathname.endsWith('/youtube_connections')&&url.searchParams.get('owner_user_id')===`eq.${OWNER}`?[{owner_user_id:OWNER}]:[];
+    return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+  }}});
+  globalThis.__setupDb={auth:client().auth,from:sdk.from.bind(sdk)};
+  assert.equal((await actions.loadSetupState()).hasYouTubeHistory,true);
+  globalThis.__setupUser=OTHER;assert.equal((await actions.loadSetupState()).hasYouTubeHistory,false);
+  const connections=calls.filter(call=>call.url.pathname.endsWith('/youtube_connections'));
+  assert.equal(connections.length,2);assert.deepEqual(connections.map(call=>call.url.searchParams.get('select')),['owner_user_id','owner_user_id']);
+  assert.deepEqual(connections.map(call=>call.url.searchParams.get('owner_user_id')),[`eq.${OWNER}`,`eq.${OTHER}`]);
 });
 test('preparation preserves existing kit rules, facts, voice, unknown fields and business entitlement/consent',async()=>{
   tables.businesses.push({id:'existing',owner_user_id:OWNER,plan:'pro',automation_level:'assisted',onboarding_completed:false,monthly_ad_budget:'Existing budget',publishing_permission:'Existing consent'});

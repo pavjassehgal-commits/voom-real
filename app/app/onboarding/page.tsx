@@ -8,5 +8,5 @@ export default async function OnboardingPage() {
   // An unavailable read throws into the existing error boundary, never an empty editable kit.
   const state = await loadSetupState();
   return <ThreeScreenOnboarding key={state.ownerId} ownerId={state.ownerId} completed={state.completed}
-    initial={state.draft} initialPreviews={state.previews} visionEnabled={isAiVisionConfigured()} />;
+    initial={state.draft} initialPreviews={state.previews} hasYouTubeHistory={state.hasYouTubeHistory} visionEnabled={isAiVisionConfigured()} />;
 }
