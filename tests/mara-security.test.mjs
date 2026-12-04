@@ -162,7 +162,9 @@ test("content drafts render with persistent, explicit actions", async () => {
   const editor = await read("components/voom/modals/PostEditorModal.tsx");
   assert.match(studio, /PostEditorModal/);
   assert.match(editor, /"Save Draft"/);
-  assert.match(editor, /"Approve"/);
+  // Wave 2.3: the approve label is shared by every channel's editor.
+  assert.match(editor, /primaryApproveLabel\(/);
+  assert.match(await read("lib/voom/editor/channel-rules.ts"), /"Approve"/);
   // The editor previews the concept as a heading inside the modal.
   assert.match(editor, /\{concept \|\| "Untitled"\}/);
   assert.match(editor, /Saved inside Voom only\. Nothing is published to Instagram\./);

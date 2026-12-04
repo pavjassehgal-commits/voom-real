@@ -8,7 +8,7 @@ import * as jsx from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { importApp } from './helpers/rendered-surface.mjs';
 const real = {};
-for (const name of ['calendar-events', 'cx', 'workflow/presentation', 'workflow/state', 'schedule-guard']) {
+for (const name of ['calendar-events', 'cx', 'workflow/presentation', 'workflow/state', 'schedule-guard', 'editor/channel-rules', 'editor/change-request']) {
   real['/voom/' + name] = await importApp('lib/voom/' + name + '.ts');
 }
 for (const name of ['voom/timezone', 'post/core', 'media/ingestion-error']) real['/' + name] = await importApp('lib/' + name + '.ts');
@@ -226,8 +226,10 @@ const editorButton = (ui,label) => {
   const button=ui.all().find(n=>n.props.onClick&&text(n.props.children).trim()===label);assert.ok(button,label);return button;
 };
 async function editorFixture(t,post=editorPost()){
-  const calls=[],pending=[];
+  const calls=[],pending=[],versionReads=[];
   const ui=mount(EDITOR,{postId:'draft'},async(url,opts)=>{
+    // Wave 2.3 version strip: a read-only GET, tracked apart from the mutation/request counts below.
+    if(url==='/api/posts/draft/versions'){assert.equal(opts?.method,undefined,'version strip never mutates');versionReads.push(url);return json({versions:[]});}
     calls.push({url,opts});
     if(!opts?.method)return json({post});
     const d=deferred();pending.push(d);return d.promise;
@@ -258,9 +260,10 @@ for(const action of ['upload','remove'])for(const outcome of ['success','refusal
   else pending[0].resolve(outcome==='refusal'?json({error:'Synthetic refusal'},409):json({post:next}));
   await ui.settle();
   for(const[label,value]of Object.entries(values))assert.equal(fieldNode(ui,label).props.value,value,label);
-  const before=calls.length;editorButton(ui,'Approve').props.onClick();await ui.settle();
-  assert.equal(calls.length,before,'unsaved text cannot be approved or saved implicitly');
-  assert.ok(ui.all().some(n=>n.props.role==='alert'&&JSON.stringify(n.props.children).includes('Save your changes, then review the saved post before approving.')));
+  // Wave 2.3 "Approve saves first": a dirty editor says so on the primary action
+  // (exercised in wave2-3-unified-editor.test.mjs); nothing was sent implicitly.
+  assert.ok(editorButton(ui,'Save and approve'),'dirty editor names the save');
+  assert.ok(!ui.all().some(n=>n.props.onClick&&n.props.children==='Approve'),'plain Approve is never shown over unsaved text');
   if(outcome!=='success'){
     uploadImage(ui);pending.at(-1).resolve(json({post:{...editorPost(),contentVersion:8}}));await ui.settle();
     for(const[label,value]of Object.entries(values))assert.equal(fieldNode(ui,label).props.value,value,'retry: '+label);

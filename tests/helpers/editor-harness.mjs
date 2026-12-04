@@ -13,6 +13,8 @@ const creditCosts = await importApp('lib/billing/credits.ts');
 const tiktokSettings = await importApp('lib/tiktok/post-settings.ts');
 const tiktokPublishing = await importApp('lib/tiktok/publishing.ts');
 const scheduleGuard = await importApp('lib/voom/schedule-guard.ts');
+const editorRules = await importApp('lib/voom/editor/channel-rules.ts');
+const changeRequest = await importApp('lib/voom/editor/change-request.ts');
 
 // Run the real component and event handlers with controlled hooks and I/O.
 // This deliberately does not claim DOM/browser coverage. Hook state, effect
@@ -82,6 +84,8 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name.endsWith('/billing/credits')) return creditCosts;
       if (name.endsWith('/post-settings')) return tiktokSettings;
       if (name.endsWith('/publishing')) return tiktokPublishing;
+      if (name.endsWith('/editor/channel-rules')) return editorRules;
+      if (name.endsWith('/editor/change-request')) return changeRequest;
       if (name.endsWith('/schedule-guard')) return {...scheduleGuard,isPastInstant:()=>false};
       return generic;
     }, fetch, Date, Intl, console, AbortController, Event, FormData, File, URL, URLSearchParams, setTimeout, clearTimeout, crypto:{randomUUID:()=>"11111111-1111-4111-8111-111111111111"},

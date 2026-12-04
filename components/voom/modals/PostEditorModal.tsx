@@ -11,6 +11,10 @@ import { checkSchedule, minScheduleDate, minScheduleTime } from "@/lib/voom/sche
 import { DEFAULT_TIMEZONE, formatLocalTime, isoToLocalDate } from "@/lib/voom/timezone";
 import { GenerationPanel, type ClientGeneration } from "./GenerationPanel";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
+import { primaryApproveLabel } from "@/lib/voom/editor/channel-rules";
+import { UNAVAILABLE_CHANGE_PORT, type ChangeRequestPort } from "@/lib/voom/editor/change-request";
+import { VersionStrip, type StripVersion } from "@/components/voom/editor/VersionStrip";
+import { ChangeBox } from "@/components/voom/editor/ChangeBox";
 
 interface PostVisual {
   displayName: string;
@@ -53,7 +57,19 @@ const STORY_ASPECT = 9 / 16;
 const STORY_ASPECT_TOLERANCE = 0.34;
 const STORY_MAX_VIDEO_SECONDS = 60;
 
-export function PostEditorModal({ postId, onChanged }: { postId: string; onChanged?: () => void }) {
+/**
+ * Wave 2.3 unified editor (Instagram Post / Reel / Story).
+ *
+ * - Media operations (upload, remove, generate, format, source, video
+ *   completion) refresh the saved post but never replace title, caption,
+ *   CTA, hashtags, brief or schedule the owner is still typing.
+ * - Approve saves first: unsaved edits are saved against the version the
+ *   owner opened, then exactly that newly saved version is approved.
+ * - The version strip and the change box (Meeting point 2) share the same
+ *   frame for every channel; the change box stays hidden until Track B's
+ *   engine provides a port for the account.
+ */
+export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CHANGE_PORT }: { postId: string; onChanged?: () => void; changePort?: ChangeRequestPort }) {
   const { close } = useModal();
   const fileRef = useRef<HTMLInputElement>(null);
   const [businessTimeZone, setBusinessTimeZone] = useState(DEFAULT_TIMEZONE);
@@ -74,6 +90,8 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
   /** Instagram Posts only: where the visual comes from. Sent with the next upload; switched on the server once a visual exists. */
   const [source, setSource] = useState<"own_asset" | "existing_content">("own_asset");
   const [videoJob, setVideoJob] = useState<{ preparing: boolean; generation: ClientGeneration | null } | null>(null);
+  const [versions, setVersions] = useState<StripVersion[]>([]);
+  const [viewingVersion, setViewingVersion] = useState<string | null>(null);
 
   const applyPost = useCallback((view: Post, preserveEditor = false) => {
     if (view.timeZone) setBusinessTimeZone(view.timeZone);
@@ -93,12 +111,12 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
     setTime(when ? toTimeInput(view.scheduledAt!, timeZone) : "");
   }, [businessTimeZone]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveEditor = false) => {
     try {
       const response = await fetch(`/api/posts/${encodeURIComponent(postId)}`, { cache: "no-store" });
       const body = (await response.json()) as { post?: Post; error?: string };
       if (!response.ok || !body.post) throw new Error(body.error ?? "That post couldn't load.");
-      applyPost(body.post);
+      applyPost(body.post, preserveEditor);
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "That post couldn't load.");
@@ -123,6 +141,23 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
       active = false;
     };
   }, [post, postId]);
+
+  // Version strip: read-only picture history for image posts. A failed read
+  // only hides the strip; it never blocks editing.
+  const versionKey = post && post.kind === "instagram_post" && post.visualReady ? `${post.contentVersion}:${post.visual?.displayName ?? ""}` : null;
+  useEffect(() => {
+    if (!versionKey) return;
+    let active = true;
+    void fetch(`/api/posts/${encodeURIComponent(postId)}/versions`, { cache: "no-store" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { versions?: StripVersion[] }) : null))
+      .then((body) => {
+        if (!active) return;
+        setVersions(Array.isArray(body?.versions) ? body.versions : []);
+        setViewingVersion(null);
+      })
+      .catch(() => { if (active) setVersions([]); });
+    return () => { active = false; };
+  }, [postId, versionKey]);
 
   async function startVideoJob() {
     if (!post) return;
@@ -226,9 +261,12 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
       if (!response.ok) throw new Error(formatIngestionClientError({ error: body.error, code: body.code }, "That didn't work. Please retry."));
       if (body.post) {
         setPost(body.post);
-        // Media responses update saved content/version authority, not the text
-        // or schedule the user is still editing (including during the request).
-        if (action !== "upload" && action !== "remove") {
+        // Only a save or approval writes the owner's text, so only those
+        // responses refresh the fields. Media, format, source and cancel
+        // responses update saved authority (version, visual, state) but never
+        // the text or schedule the owner is still editing.
+        if (action === "format") setFormat(body.post.format);
+        if (action === "save" || action === "approve") {
           setConcept(body.post.concept);
           setCaption(body.post.caption);
           setCta(body.post.cta);
@@ -258,21 +296,57 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
   const approvalCancelled = post?.status === "rejected";
   const cancelledExplanation = "This post was cancelled or rejected and cannot be approved again. Create a new post from Create, then save and review it before approving.";
 
+  function hasUnsavedEdits(): boolean {
+    if (!post) return false;
+    const savedDate = post.scheduledAt ? isoToLocalDate(post.scheduledAt, businessTimeZone) : "";
+    const savedTime = post.scheduledAt ? toTimeInput(post.scheduledAt, businessTimeZone) : "";
+    return concept !== post.concept || caption !== post.caption || cta !== post.cta || hashtags !== post.hashtags.join(" ")
+      || format !== post.format || mediaBrief !== (post.mediaBrief ?? "") || date !== savedDate || time !== savedTime;
+  }
+
+  /**
+   * Approve saves first. Unsaved edits are saved against the content version
+   * the owner opened (a newer version elsewhere is refused, not overwritten);
+   * then exactly the version that save produced is approved. If the save
+   * fails, nothing is approved.
+   */
   async function approveReviewedPost() {
     if (!post) return;
     if (approvalCancelled) {
       setError(cancelledExplanation);
       return;
     }
-    const savedDate = post.scheduledAt ? isoToLocalDate(post.scheduledAt, businessTimeZone) : "";
-    const savedTime = post.scheduledAt ? toTimeInput(post.scheduledAt, businessTimeZone) : "";
-    if (concept !== post.concept || caption !== post.caption || cta !== post.cta || hashtags !== post.hashtags.join(" ")
-      || format !== post.format || mediaBrief !== post.mediaBrief || date !== savedDate || time !== savedTime) {
-      setError("Save your changes, then review the saved post before approving.");
-      return;
+    let version = post.contentVersion;
+    if (hasUnsavedEdits()) {
+      setError("");
+      setNotice("");
+      const attempt = validatedSchedule();
+      if (!attempt.ok) return;
+      setBusy("approve");
+      try {
+        const response = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(attempt.body), contentVersion: post.contentVersion }) });
+        const body = (await response.json()) as { post?: Post; error?: string };
+        if (!response.ok || !body.post) throw new Error(body.error ?? "Voom couldn't save your changes, so nothing was approved. Please retry.");
+        applyPost(body.post);
+        if (body.post.status === "rejected") throw new Error(cancelledExplanation);
+        onChanged?.();
+        if (body.post.status === "approved") {
+          // A schedule-only change of an approved post keeps the owner's approval.
+          setNotice("Rescheduled. Your approval still covers this post.");
+          setBusy(null);
+          return;
+        }
+        version = body.post.contentVersion;
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Voom couldn't save your changes, so nothing was approved. Please retry.");
+        setBusy(null);
+        return;
+      }
+      setBusy(null);
     }
     await send(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "approve", contentVersion: post.contentVersion }) }, "approve", "Approved inside Voom.");
+      body: JSON.stringify({ action: "approve", contentVersion: version }) }, "approve", "Approved inside Voom.");
   }
 
   function validatedSchedule(): { body: string; ok: true } | { body: null; ok: false } {
@@ -354,6 +428,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
   }
 
   const isPost = post?.kind === "instagram_post";
+  const viewedOlder = versions.find((version) => version.id === viewingVersion && !version.current) ?? null;
   const isReel = post?.kind === "reel";
   const videoKind: "reel" | "story" | null = isReel ? "reel" : isStory ? "story" : null;
   const formatChoices = post?.kind === "story" ? (["9:16"] as PostFormat[]) : (POST_FORMATS as readonly PostFormat[]).filter((value) => value !== "9:16");
@@ -402,7 +477,10 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
               <h3 className="mb-2 text-xs font-semibold text-text-2">Preview</h3>
               <div className="overflow-hidden rounded-2xl border border-line bg-surface-2">
                 <div className={`grid w-full place-items-center bg-black/90 ${isStory ? "mx-auto max-w-[260px]" : ""}`} style={{ aspectRatio: formatAspectRatio(format) }}>
-                  {post.visual?.previewUrl ? (
+                  {viewedOlder?.previewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={viewedOlder.previewUrl} alt={`Picture ${viewedOlder.label}`} className="h-full w-full object-cover" />
+                  ) : post.visual?.previewUrl ? (
                     post.visual.mimeType.startsWith("video/") ? (
                       <video src={post.visual.previewUrl} controls playsInline className="h-full w-full object-cover" />
                     ) : (
@@ -414,6 +492,20 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
                   )}
                 </div>
               </div>
+              <VersionStrip versions={versions} viewingId={viewingVersion} onView={setViewingVersion} />
+              <ChangeBox
+                port={changePort}
+                draftId={postId}
+                savedContentVersion={post.contentVersion}
+                dirty={hasUnsavedEdits()}
+                baseVersionId={versions.find((version) => version.current)?.id ?? null}
+                disabled={busy !== null || post.kind !== "instagram_post"}
+                onUpload={() => fileRef.current?.click()}
+                onResult={(result) => {
+                  if (result.ok) { setNotice(result.message); void load(true); onChanged?.(); }
+                  else setError(result.message);
+                }}
+              />
               <p className="mt-2 text-[11.5px] leading-relaxed text-text-3">
                 {isStory
                   ? "Instagram Story · 9:16 full screen · expires 24 hours after publishing"
@@ -555,7 +647,8 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
                     initial={videoJob.generation}
                     preparing={videoJob.preparing}
                     onSettled={() => {
-                      void load();
+                      // Refresh the finished video without wiping typed text.
+                      void load(true);
                       onChanged?.();
                     }}
                   />
@@ -678,7 +771,7 @@ export function PostEditorModal({ postId, onChanged }: { postId: string; onChang
                 void approveReviewedPost()
               }
             >
-              {busy === "approve" ? "Approving…" : "Approve"}
+              {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
             </Btn>
           </>
           )

@@ -8,6 +8,7 @@ import { TIKTOK_PRIVACY_LABELS, isTikTokPrivacy } from "@/lib/tiktok/publishing"
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
 import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
+import { primaryApproveLabel } from "@/lib/voom/editor/channel-rules";
 import { TikTokVideoUpload } from "./TikTokVideoUpload";
 import { YouTubeVideoUpload } from "./YouTubeVideoUpload";
 
@@ -165,6 +166,14 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   }
 
   const isYouTubeVideo = draft.kind === "youtube_video";
+  // Wave 2.3: same "Approve saves first" wording as every other channel. Here
+  // the typed fields and the decision travel in ONE version-checked request.
+  const dirty = title !== draft.title || caption !== draft.caption || description !== (draft.description ?? "")
+    || script !== (draft.script ?? []).join("\n") || schedule !== editorScheduleInput(draft.scheduledAt, timeZone)
+    || (draft.channel === "youtube" && (
+      madeForKids !== (draft.madeForKids === null || draft.madeForKids === undefined ? "" : String(draft.madeForKids))
+      || privacy !== (draft.privacy ?? "")
+      || synthetic !== (typeof draft.containsSyntheticMedia === "boolean" ? String(draft.containsSyntheticMedia) : "")));
 
   if (posting && draft.channel === "tiktok") {
     return (
@@ -332,7 +341,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
                 {draft.tiktokPost ? "Review TikTok post" : "Post to TikTok…"}
               </Btn>
             : draft.status !== "approved"
-              ? <Btn variant="primary" disabled={busy || uploading} onClick={() => void save("approved")}>Approve</Btn>
+              ? <Btn variant="primary" disabled={busy || uploading} onClick={() => void save("approved")}>{primaryApproveLabel({ dirty })}</Btn>
               : null}
         </div>
       </ModalFoot>
