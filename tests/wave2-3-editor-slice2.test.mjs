@@ -449,3 +449,81 @@ test('the Creative Director change box stays switched off and Track B files are 
     assert.doesNotMatch(read(file), /lib\/creative|creative-lab|api\/creative/, file);
   }
 });
+
+// ---------------------------------------------------------------- LinkedIn: a text save keeps the time (staging F1)
+const FUTURE = '2035-01-06T08:00:00+00:00';
+const PAST = '2020-01-06T08:00:00+00:00';
+const saveBody = (requests) => requests.filter((r) => r.method === 'PATCH').map((r) => r.body);
+
+test('LinkedIn: a text-only save keeps the recommended future time exactly', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: FUTURE }), patch: (body) => ({ res: response({ message: 'Saved.' }), next: liDraft({ content: body.text, content_version: 5, proposed_publish_at: body.scheduledAt }) }) });
+  await ui.settle(); await ui.settle();
+  assert.equal(ui.field('When').props.value, '2035-01-06T12:00', 'future time prefilled in business time');
+  ui.change('Post text', 'Edited text');
+  await ui.click('Save draft'); await ui.settle();
+  assert.deepEqual(saveBody(requests), [{ action: 'save', version: 4, text: 'Edited text', scheduledAt: FUTURE }]);
+  assert.equal(ui.field('When').props.value, '2035-01-06T12:00', 'time still shown after save');
+  ui.unmount();
+});
+
+test('LinkedIn: a text-only save keeps a past time that was not prefilled', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: PAST }) });
+  await ui.settle(); await ui.settle();
+  assert.equal(ui.field('When').props.value, '', 'past recommendation is not offered as a time');
+  ui.change('Post text', 'Edited text');
+  await ui.click('Save draft');
+  assert.equal(saveBody(requests)[0].scheduledAt, PAST, 'never silently cleared by a text save');
+  ui.unmount();
+});
+
+test('LinkedIn: clearing "When" on purpose clears the time, and is saveable on its own', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: FUTURE }) });
+  await ui.settle(); await ui.settle();
+  assert.equal(ui.button('Save draft').props.disabled, true, 'nothing to save yet');
+  ui.change('When', '');
+  assert.equal(ui.button('Save draft').props.disabled, false, 'a time-only change can be saved');
+  await ui.click('Save draft');
+  assert.deepEqual(saveBody(requests), [{ action: 'save', version: 4, text: 'Saved LinkedIn text', scheduledAt: null }]);
+  ui.unmount();
+});
+
+test('LinkedIn: changing "When" saves the new business-time instant', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: FUTURE }) });
+  await ui.settle(); await ui.settle();
+  ui.change('When', '2035-01-07T09:30');
+  await ui.click('Save draft');
+  assert.equal(saveBody(requests)[0].scheduledAt, '2035-01-07T05:30:00.000Z', 'Asia/Dubai 09:30 = 05:30Z');
+  ui.unmount();
+});
+
+test('LinkedIn: re-entering the same time is not a change; an invalid time cannot be saved', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: FUTURE }) });
+  await ui.settle(); await ui.settle();
+  ui.change('When', '2035-01-06T12:00');
+  assert.equal(ui.button('Save draft').props.disabled, true);
+  ui.change('When', '2035-02-30T10:00');
+  assert.equal(ui.button('Save draft').props.disabled, true);
+  ui.change('Post text', 'Edited text');
+  assert.equal(ui.button('Save draft').props.disabled, true, 'invalid time blocks the save rather than guessing');
+  assert.match(ui.text(), /Choose a valid/);
+  assert.equal(saveBody(requests).length, 0);
+  ui.unmount();
+});
+
+test('LinkedIn: a refused (stale) save leaves the stored time untouched and sends nothing else', async () => {
+  const { ui, requests } = liEditor({ draft: liDraft({ proposed_publish_at: FUTURE }), patch: () => ({ res: response({ error: 'This draft changed. Refresh it and review the latest text before approving.' }, 409) }) });
+  await ui.settle(); await ui.settle();
+  ui.change('Post text', 'Edited text');
+  await ui.click('Save draft'); await ui.settle();
+  const writes = saveBody(requests);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].version, 4, 'version-checked against the loaded draft');
+  assert.equal(writes[0].scheduledAt, FUTURE);
+  assert.match(ui.text(), /This draft changed/);
+  ui.unmount();
+});
+
+test('LinkedIn save body still matches the strict route schema', () => {
+  const http = read('lib/linkedin/http.ts');
+  assert.match(http, /action: z\.enum\(\["save","reject"\]\), version: z\.number\(\)\.int\(\)\.positive\(\)\.safe\(\),\s*text: z\.string\(\)\.trim\(\)\.min\(1\)\.max\(3000\), scheduledAt: z\.string\(\)\.datetime\(\{offset:true\}\)\.nullable\(\) \}\)\.strict\(\)/);
+});

@@ -44,6 +44,8 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const [connection, setConnection] = useState<LinkedInConnection | null>(null);
   const [text, setText] = useState("");
   const [schedule, setSchedule] = useState("");
+  /** True only after the owner edits "When"; an untouched field keeps the saved time. */
+  const [scheduleTouched, setScheduleTouched] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -62,6 +64,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     setJob((rows.queue as LinkedInQueue[] | undefined)?.find((row) => row.draft_id === draftId) ?? null);
     setConfirmed(false);
     if (!keepTyping) {
+      setScheduleTouched(false);
       setText(found.content);
       // A recommended time is not approval; only a future one is prefilled.
       const when = found.proposed_publish_at ? Date.parse(found.proposed_publish_at) : NaN;
@@ -106,6 +109,17 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const locked = Boolean(job && LOCKED.has(job.status));
   const rejected = draft.status === "rejected";
   const saved = text.trim() === draft.content;
+  // What a save sends for the time. A text-only save keeps the time this
+  // version was loaded with (including a past or not-prefilled one); only an
+  // explicit edit of "When" changes or clears it. The save is version-checked,
+  // so a time changed elsewhere is never overwritten by stale data.
+  let saveSchedule: string | null = draft.proposed_publish_at;
+  let scheduleError = "";
+  if (scheduleTouched) {
+    try { saveSchedule = editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at); }
+    catch (reason) { scheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time."; }
+  }
+  const scheduleDirty = scheduleTouched && !scheduleError && saveSchedule !== draft.proposed_publish_at;
   const blocker = !connection?.configured ? "LinkedIn isn't set up on this server yet."
     : !connection.connected ? "Connect or reconnect LinkedIn on the LinkedIn page before approving."
     : locked ? "This post is already claimed, submitting, published or awaiting LinkedIn. Voom will not resend it."
@@ -131,13 +145,14 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
         </Field>
         <Field label="When" hint={`Business time · ${timeZone}. Leave empty to post as soon as approved. Approved posts are picked up within about five minutes.`}>
           <Input type="datetime-local" value={schedule} disabled={busy !== null || locked}
-            onChange={(event) => { setSchedule(event.target.value); setConfirmed(false); }} />
+            onChange={(event) => { setSchedule(event.target.value); setScheduleTouched(true); setConfirmed(false); }} />
         </Field>
         <label className="mb-2 flex items-start gap-3 text-sm text-text-2">
           <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy !== null || locked || !saved || rejected || !connection?.connected}
             onChange={(event) => setConfirmed(event.target.checked)} />
           <span>I approve this exact saved text for public posting to {connection?.displayName ?? "my connected profile"}{schedule ? " at the selected time" : " now"}. Saving alone does not publish it.</span>
         </label>
+        {scheduleError ? <p role="alert" className="text-[12.5px] text-red">{scheduleError}</p> : null}
         {blocker ? <p role="status" className="text-[12.5px] text-text-3">{blocker}</p> : null}
         {job?.provider_ref ? <p className="mt-2 break-all text-xs text-text-3">LinkedIn confirmed: {job.provider_ref}</p> : null}
       </ModalBody>
@@ -152,10 +167,11 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
               return result.message ?? "Rejected. Unsubmitted publishing was cancelled.";
             })}>Reject</Btn>
           ) : null}
-          <Btn variant="outline" disabled={busy !== null || locked || !text.trim() || saved} onClick={() => void act("save", async () => {
+          <Btn variant="outline" disabled={busy !== null || locked || !text.trim() || Boolean(scheduleError) || (saved && !scheduleDirty)} onClick={() => void act("save", async () => {
             const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "save", version: Number(draft.content_version), text: text.trim(), scheduledAt: null }) });
+              body: JSON.stringify({ action: "save", version: Number(draft.content_version), text: text.trim(), scheduledAt: saveSchedule }) });
             await load(true);
+            setScheduleTouched(false);
             return result.message ?? "Saved. Review and approve this version before publishing.";
           })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
           <Btn variant="primary" disabled={busy !== null || Boolean(blocker)} onClick={() => void act("approve", async () => {
