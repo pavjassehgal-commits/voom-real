@@ -13,7 +13,8 @@ test("Calendar opens on Month, offers Week, and both read the one real workflow 
   assert.match(page, /fetch\("\/api\/voom\/workflow\?view=calendar"/);
   assert.match(page, /<WeekView/);
   assert.match(page, /onOpen=\{selectEvent\}/, "week cards open the same editors as the month view");
-  for (const editor of ["SocialEditorModal", "SavedCalendarDetailModal", "CreateContentModal"]) assert.match(page, new RegExp(editor));
+  // Wave 2.3: social drafts open through the one UnifiedEditor (channel-resolved).
+  for (const editor of ["<UnifiedEditor draftId=\\{event\\.item\\.draftId\\} channel=\\{event\\.item\\.channel\\}", "SavedCalendarDetailModal", "CreateContentModal"]) assert.match(page, new RegExp(editor));
   assert.match(page, /const DOW = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/, "weeks start on Monday, as in the reference");
   assert.doesNotMatch(page, /Best time|>List<|All channels|Ask MARA/, "no invented best-time, list view, channel menu or chat");
   assert.doesNotMatch(page, /\.(insert|update|upsert|delete)\(/, "the calendar only reads; edits stay in the existing modals");

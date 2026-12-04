@@ -130,6 +130,42 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  if (action === "restore_version") {
+    // Wave 2.3 "go back to a version". Exact version check; restoring a
+    // picture withdraws any approval (media trigger), so the owner reviews again.
+    const versionId = body.versionId;
+    const expected = body.contentVersion;
+    if (typeof versionId !== "string" || !UUID_RE.test(versionId)
+      || typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 1) {
+      return Response.json({ error: "That request was not valid." }, { status: 400 });
+    }
+    try {
+      // Loaded only for this action, so every other post action keeps its existing dependencies.
+      const { restorePictureVersion } = await import("@/lib/post/versions");
+      const result = await restorePictureVersion(admin, user.id, id, { versionId, expectedContentVersion: expected });
+      if (result.ok) {
+        return Response.json({
+          post: result.post,
+          message: result.approvalWithdrawn
+            ? `${result.label} is now this post's picture. Its approval was withdrawn, so review and approve it again before it can publish.`
+            : `${result.label} is now this post's picture. Nothing was published and no credits were used.`,
+        });
+      }
+      const refusal = {
+        not_found: [404, "That post was not found."],
+        unsupported: [409, "Only Instagram picture posts keep picture versions."],
+        stale: [409, "This post changed since you opened it. Nothing was changed; refresh and try again."],
+        in_flight: [409, "Instagram is publishing or has published this post, so its picture can't change."],
+        version_not_found: [404, "That picture version is no longer available. Nothing was changed."],
+        already_current: [409, "That version is already this post's picture."],
+      } as const;
+      const [status, error] = refusal[result.reason];
+      return Response.json({ error }, { status });
+    } catch {
+      return Response.json({ error: "Voom couldn't switch the picture. Nothing was published; please retry." }, { status: 503 });
+    }
+  }
+
   if (action !== "save") return Response.json({ error: "Unknown post action." }, { status: 400 });
 
   const concept = typeof body.concept === "string" ? body.concept.trim().slice(0, 160) : undefined;

@@ -1,0 +1,174 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Btn, Field, Tag, Textarea, Input } from "@/components/voom/ui/primitives";
+import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
+import { useModal } from "@/lib/voom/modal";
+import { useVoomState } from "@/lib/voom/store";
+import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
+import { editorRulesFor } from "@/lib/voom/editor/channel-rules";
+
+/**
+ * Wave 2.3 — LinkedIn in the shared editor.
+ *
+ * Same frame as every channel (title + status, text, When, Close / Save /
+ * Approve) while keeping LinkedIn's own rules, enforced by the existing
+ * version-checked routes and database functions:
+ * - Text only, up to 3,000 characters, public on the connected personal profile.
+ * - Approval covers the exact SAVED text, with an explicit consent tick.
+ *   Unsaved text can never be approved; there is no implicit save here.
+ * - A claimed, submitting, published or uncertain post is locked; Voom never
+ *   resends it.
+ * Connecting or disconnecting LinkedIn stays on the LinkedIn page.
+ */
+
+interface LinkedInDraft { id: string; title?: string | null; content: string; status: string; content_version: number; proposed_publish_at: string | null }
+interface LinkedInQueue { draft_id: string; status: string; scheduled_at: string; provider_ref: string | null; failure_code: string | null }
+interface LinkedInConnection { configured: boolean; connected: boolean; id: string | null; memberSub: string | null; displayName: string | null; status: string }
+
+const LOCKED = new Set(["claimed", "submitting", "published", "uncertain"]);
+const MAX = editorRulesFor("linkedin_text")?.captionMax ?? 3000;
+
+async function call(path: string, init?: RequestInit) {
+  const response = await fetch(`/api/integrations/linkedin/${path}`, { cache: "no-store", ...init });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || "The action could not be confirmed. Refresh before retrying.");
+  return body;
+}
+
+export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; onChanged?: () => void }) {
+  const { close } = useModal();
+  const { timeZone } = useVoomState();
+  const [draft, setDraft] = useState<LinkedInDraft | null>(null);
+  const [job, setJob] = useState<LinkedInQueue | null>(null);
+  const [connection, setConnection] = useState<LinkedInConnection | null>(null);
+  const [text, setText] = useState("");
+  const [schedule, setSchedule] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  /** keepTyping: refresh saved authority without replacing what is being typed. */
+  const load = useCallback(async (keepTyping = false) => {
+    const [status, rows] = await Promise.all([
+      call("status"),
+      call(`drafts?draft=${encodeURIComponent(draftId)}`),
+    ]);
+    const found = (rows.drafts as LinkedInDraft[] | undefined)?.find((row) => row.id === draftId) ?? null;
+    if (!found) throw new Error("That LinkedIn draft is unavailable.");
+    setConnection(status.connection as LinkedInConnection);
+    setDraft(found);
+    setJob((rows.queue as LinkedInQueue[] | undefined)?.find((row) => row.draft_id === draftId) ?? null);
+    setConfirmed(false);
+    if (!keepTyping) {
+      setText(found.content);
+      // A recommended time is not approval; only a future one is prefilled.
+      const when = found.proposed_publish_at ? Date.parse(found.proposed_publish_at) : NaN;
+      setSchedule(Number.isFinite(when) && when > Date.now() ? editorScheduleInput(found.proposed_publish_at, timeZone) : "");
+    }
+  }, [draftId, timeZone]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      load().catch((reason) => setError(reason instanceof Error ? reason.message : "LinkedIn could not be loaded."));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  async function act(name: string, action: () => Promise<string>) {
+    if (busy) return;
+    setBusy(name); setError(""); setNotice("");
+    try {
+      setNotice(await action());
+      onChanged?.();
+      window.dispatchEvent(new Event("voom:data-changed"));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The action did not complete.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const head = <ModalHead title={editorRulesFor("linkedin_text")?.label ?? "LinkedIn Post"} sub="Text post · public on your personal LinkedIn profile" onClose={close} />;
+  if (!draft) {
+    return (
+      <ModalShell wide maxWidth={640}>
+        {head}
+        <ModalBody>
+          {error ? <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>
+            : <p className="text-sm text-text-3">Loading your draft…</p>}
+        </ModalBody>
+      </ModalShell>
+    );
+  }
+
+  const locked = Boolean(job && LOCKED.has(job.status));
+  const rejected = draft.status === "rejected";
+  const saved = text.trim() === draft.content;
+  const blocker = !connection?.configured ? "LinkedIn isn't set up on this server yet."
+    : !connection.connected ? "Connect or reconnect LinkedIn on the LinkedIn page before approving."
+    : locked ? "This post is already claimed, submitting, published or awaiting LinkedIn. Voom will not resend it."
+    : rejected ? "This draft was rejected. Save a revised draft before approving again."
+    : !saved ? "Save your text first. LinkedIn approval covers the exact saved text."
+    : !confirmed ? "Tick the confirmation to approve this exact saved text." : "";
+  const statusLabel = job ? job.status.replaceAll("_", " ") : draft.status === "approved" ? "approved" : rejected ? "rejected" : "draft";
+
+  return (
+    <ModalShell wide maxWidth={640}>
+      {head}
+      <ModalBody>
+        {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
+        {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Tag tone="t-grey">LinkedIn</Tag>
+          <Tag tone={draft.status === "approved" ? "t-blue" : "t-amber"}>{statusLabel}</Tag>
+          {connection?.displayName ? <Tag tone="t-grey">{connection.displayName}</Tag> : null}
+        </div>
+        <Field label="Post text" hint={`${text.length}/${MAX.toLocaleString()} characters · text only · public`}>
+          <Textarea rows={8} maxLength={MAX} value={text} disabled={busy !== null || locked}
+            onChange={(event) => { setText(event.target.value); setConfirmed(false); }} />
+        </Field>
+        <Field label="When" hint={`Business time · ${timeZone}. Leave empty to post as soon as approved. Approved posts are picked up within about five minutes.`}>
+          <Input type="datetime-local" value={schedule} disabled={busy !== null || locked}
+            onChange={(event) => { setSchedule(event.target.value); setConfirmed(false); }} />
+        </Field>
+        <label className="mb-2 flex items-start gap-3 text-sm text-text-2">
+          <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy !== null || locked || !saved || rejected || !connection?.connected}
+            onChange={(event) => setConfirmed(event.target.checked)} />
+          <span>I approve this exact saved text for public posting to {connection?.displayName ?? "my connected profile"}{schedule ? " at the selected time" : " now"}. Saving alone does not publish it.</span>
+        </label>
+        {blocker ? <p role="status" className="text-[12.5px] text-text-3">{blocker}</p> : null}
+        {job?.provider_ref ? <p className="mt-2 break-all text-xs text-text-3">LinkedIn confirmed: {job.provider_ref}</p> : null}
+      </ModalBody>
+      <ModalFoot className="justify-between">
+        <Btn variant="ghost" onClick={close}>Close</Btn>
+        <div className="flex flex-wrap gap-2">
+          {!locked && !rejected ? (
+            <Btn variant="ghost" disabled={busy !== null} onClick={() => void act("reject", async () => {
+              const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reject", version: Number(draft.content_version), text: draft.content, scheduledAt: null }) });
+              await load();
+              return result.message ?? "Rejected. Unsubmitted publishing was cancelled.";
+            })}>Reject</Btn>
+          ) : null}
+          <Btn variant="outline" disabled={busy !== null || locked || !text.trim() || saved} onClick={() => void act("save", async () => {
+            const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "save", version: Number(draft.content_version), text: text.trim(), scheduledAt: null }) });
+            await load(true);
+            return result.message ?? "Saved. Review and approve this version before publishing.";
+          })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
+          <Btn variant="primary" disabled={busy !== null || Boolean(blocker)} onClick={() => void act("approve", async () => {
+            if (!connection?.id || !connection.memberSub) throw new Error("Connect LinkedIn before approving.");
+            const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "approve", version: Number(draft.content_version), confirmed: true,
+                connectionId: connection.id, memberSub: connection.memberSub,
+                scheduledAt: editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at) }) });
+            await load(true);
+            return result.message ?? "Approved in Voom. Nothing is Published until LinkedIn confirms.";
+          })}>{busy === "approve" ? "Approving…" : schedule ? "Approve and schedule" : "Approve and post now"}</Btn>
+        </div>
+      </ModalFoot>
+    </ModalShell>
+  );
+}

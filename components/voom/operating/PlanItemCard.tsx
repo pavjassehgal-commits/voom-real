@@ -2,9 +2,9 @@
 /* eslint-disable @next/next/no-img-element -- private signed URLs expire and must bypass the public image optimizer */
 
 import { useEffect, useRef, useState } from "react";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import Link from "next/link";
 import { useModal } from "@/lib/voom/modal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { Icon } from "@/components/voom/icons";
 import { Btn, Input, Tag } from "@/components/voom/ui/primitives";
 import { ChannelPill, Disclosure, ProgressDots, StatePill } from "@/components/voom/workspace/ui";
@@ -132,6 +132,15 @@ function InstagramPlanItemCard({
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [polling, onChanged]);
 
+  const { open: openModal } = useModal();
+  async function refreshSnapshot() {
+    try {
+      const response = await fetch("/api/plan", { cache: "no-store" });
+      const body = await response.json() as { snapshot?: WorkflowSnapshot };
+      if (body.snapshot) onChanged(body.snapshot);
+    } catch { /* the next refresh shows the truth */ }
+  }
+
   async function run(key: string, effect: () => Promise<{ ok: boolean; message?: string; error?: string }>) {
     setBusy(key); setMessage("");
     try {
@@ -182,6 +191,13 @@ function InstagramPlanItemCard({
             message below reports what actually happened. */}
         <Icon name="spark" size={13} /> {busyNow ? "Working…" : action.label}
       </Btn>;
+    }
+    if (action.id === "change_picture") {
+      // Opens the same editor as everywhere else. Restoring a version or
+      // uploading there withdraws approval server-side; opening changes nothing.
+      return <Btn key={action.id} variant="outline" size={size} disabled={busy !== null} onClick={() => openModal(
+        <UnifiedEditor draftId={item.draftId} kind="instagram_post" onChanged={() => void refreshSnapshot()} />,
+      )}>{action.label}</Btn>;
     }
     if (action.id === "change_time" || action.id === "reschedule") {
       return <Btn key={action.id} variant="outline" size={size} disabled={busy !== null} onClick={() => { setRescheduling((value) => !value); setMessage(""); }}>{action.label}</Btn>;
@@ -391,11 +407,9 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
               onClick={() => void generate()}><Icon name="spark" size={13} />
               {busy ? "Starting…" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
             </Btn>}
-            {item.channel === "linkedin" ? <Link href={`/app/linkedin?draft=${encodeURIComponent(item.draftId)}`} className="inline-flex items-center rounded-xl border border-line px-3 py-2 text-sm font-semibold text-text">
-              Review LinkedIn draft
-            </Link> : <Btn variant="outline" size="sm" onClick={() => open(<SocialEditorModal draftId={item.draftId} onChanged={() => void refresh()} />)}>
-              Open {identity.label} draft
-            </Btn>}
+            <Btn variant="outline" size="sm" onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
+              {item.channel === "linkedin" ? "Review LinkedIn draft" : `Open ${identity.label} draft`}
+            </Btn>
           </div>
         </div>
 

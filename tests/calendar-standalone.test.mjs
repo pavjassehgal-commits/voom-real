@@ -248,7 +248,7 @@ test('the workflow route bounds Calendar reads to the validated window and fails
 
 test('standalone items open the Post editor; saved entries open the saved-entry detail', () => {
   const page = source('app/app/(shell)/calendar/page.tsx');
-  assert.match(page, /if \(event\.type === "standalone"\) \{\s*open\(<PostEditorModal postId=\{event\.item\.draftId\}/);
+  assert.match(page, /if \(event\.type === "standalone"\) \{\s*open\(<UnifiedEditor draftId=\{event\.item\.draftId\} channel="instagram"/);
   assert.match(page, /if \(event\.type === "saved"\) \{\s*open\(<SavedCalendarDetailModal itemId=\{event\.item\.calendarItemId\} \/>\)/);
   assert.match(page, /from=\$\{range\.from\}&until=\$\{range\.until\}/);
 });

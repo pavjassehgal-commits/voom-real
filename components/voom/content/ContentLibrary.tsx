@@ -5,13 +5,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/voom/icons";
 import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, EmptyPanel, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
 import { compactNumber } from "@/lib/voom/today-metrics";
 import { CONTENT_TABS, filterContent, type ContentBucket, type ContentItem, type ContentPeriod } from "@/lib/voom/content-library-core";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 type Tab = "all" | ContentBucket;
 
@@ -64,9 +63,7 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
 
   function edit(item: ContentItem) {
     const onChanged = () => router.refresh();
-    open(item.editor === "social"
-      ? <SocialEditorModal draftId={item.id} onChanged={onChanged} />
-      : <PostEditorModal postId={item.id} onChanged={onChanged} />);
+    open(<UnifiedEditor draftId={item.id} editor={item.editor} onChanged={onChanged} />);
   }
 
   return (

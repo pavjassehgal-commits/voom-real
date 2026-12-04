@@ -9,8 +9,6 @@ import { draftApprovalTarget } from "@/lib/mara/approval-target";
 import { checkSchedule } from "@/lib/voom/schedule-guard";
 import { localDate, localMinutes } from "@/lib/voom/timezone";
 import { useRouter } from "next/navigation";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
@@ -20,6 +18,7 @@ import { Panel } from "@/components/voom/workspace/ui";
 import { REEL_ASSET_ACCEPT, REEL_ASSET_MAX_BYTES, REEL_ASSET_PACK_LIMIT } from "@/lib/media/reel-asset";
 import { formatIngestionClientError } from "@/lib/media/ingestion-error";
 import { ReelCompositionPlayer } from "@/components/voom/operating/ReelCompositionPlayer";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 export interface ApprovalItem { id: string; tool_name: string; summary: string; old_value: Record<string, unknown> | null; new_value: Record<string, unknown> | null; status: string; result_summary: string | null; error_summary: string | null; created_at: string; updated_at?: string | null; executed_at?: string | null; }
 
@@ -132,7 +131,7 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
     : undefined;
   function openEditor(draft: ApprovalDraftFacts) {
     const onChanged = () => router.refresh();
-    openModal(draft.channel === "tiktok" || draft.channel === "youtube" ? <SocialEditorModal draftId={draft.draftId} onChanged={onChanged} /> : <PostEditorModal postId={draft.draftId} onChanged={onChanged} />);
+    openModal(<UnifiedEditor draftId={draft.draftId} channel={draft.channel} onChanged={onChanged} />);
   }
 
   return <div className="min-w-0">

@@ -296,6 +296,36 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const approvalCancelled = post?.status === "rejected";
   const cancelledExplanation = "This post was cancelled or rejected and cannot be approved again. Create a new post from Create, then save and review it before approving.";
 
+  /**
+   * "Go back to a version": the server switches the picture only if the post
+   * is still at the version the owner sees. Typed text and schedule are kept
+   * (this is a media operation). A refusal re-reads the saved post so the
+   * strip and state are truthful, again without touching typed text.
+   */
+  async function restoreVersion(versionId: string) {
+    if (!post) return;
+    setBusy("restore");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore_version", versionId, contentVersion: post.contentVersion }) });
+      const body = (await response.json()) as { post?: Post; error?: string; message?: string };
+      if (!response.ok || !body.post) throw new Error(body.error ?? "Voom couldn't switch the picture. Nothing was published; please retry.");
+      applyPost(body.post, true);
+      setNotice(body.message ?? "Picture switched. Review and approve the post again before it can publish.");
+      onChanged?.();
+      window.dispatchEvent(new Event("voom:data-changed"));
+    } catch (reason) {
+      // Re-read saved authority first (keeping typed text), then show why the
+      // switch was refused — load() clears errors when it succeeds.
+      await load(true);
+      setError(reason instanceof Error ? reason.message : "Voom couldn't switch the picture. Nothing was published; please retry.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function hasUnsavedEdits(): boolean {
     if (!post) return false;
     const savedDate = post.scheduledAt ? isoToLocalDate(post.scheduledAt, businessTimeZone) : "";
@@ -492,7 +522,15 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   )}
                 </div>
               </div>
-              <VersionStrip versions={versions} viewingId={viewingVersion} onView={setViewingVersion} />
+              <VersionStrip
+                versions={versions}
+                viewingId={viewingVersion}
+                onView={setViewingVersion}
+                onRestore={(versionId) => void restoreVersion(versionId)}
+                restoring={busy === "restore"}
+                restoreDisabled={busy !== null}
+                approved={post.status === "approved"}
+              />
               <ChangeBox
                 port={changePort}
                 draftId={postId}

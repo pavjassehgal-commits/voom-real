@@ -1,18 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "@/components/voom/icons";
 import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
 import { SavedCalendarDetailModal } from "@/components/voom/modals/SavedCalendarDetailModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { Btn, Tag } from "@/components/voom/ui/primitives";
 import { BTN, ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { cx } from "@/lib/voom/cx";
 import { currentScheduleDate } from "@/lib/voom/schedule-guard";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
 import { calendarByDate, calendarNeedsApproval, calendarSummary, type CalendarEvent } from "@/lib/voom/calendar-events";
 import type { ScheduledPost } from "@/lib/voom/today-schedule";
 import type { SavedCalendarEntry, StandaloneCalendarItem } from "@/lib/voom/calendar-standalone-view";
@@ -589,7 +588,7 @@ function StateNote({ status, label, text }: { status: string; label: string; tex
 function openEvent(event: CalendarEvent, open: ReturnType<typeof useModal>["open"], load: () => Promise<void> | void) {
   // Standalone Instagram drafts open their existing Post editor.
   if (event.type === "standalone") {
-    open(<PostEditorModal postId={event.item.draftId} onChanged={() => void load()} />);
+    open(<UnifiedEditor draftId={event.item.draftId} channel="instagram" onChanged={() => void load()} />);
     return;
   }
   if (event.type === "saved") {
@@ -597,17 +596,15 @@ function openEvent(event: CalendarEvent, open: ReturnType<typeof useModal>["open
     return;
   }
   if (event.type === "scheduled") {
-    open(event.item.channel === "instagram"
-      ? <PostEditorModal postId={event.item.draftId} onChanged={() => void load()} />
-      : <SocialEditorModal draftId={event.item.draftId} onChanged={() => void load()} />);
+    open(<UnifiedEditor draftId={event.item.draftId} channel={event.item.channel} onChanged={() => void load()} />);
     return;
   }
   if (event.type === "social") {
-    open(<SocialEditorModal draftId={event.item.draftId} onChanged={() => void load()} />);
+    open(<UnifiedEditor draftId={event.item.draftId} channel={event.item.channel} onChanged={() => void load()} />);
     return;
   }
   if (event.item.channel !== "instagram") {
-    open(<SocialEditorModal draftId={event.item.draftId} onChanged={() => void load()} />);
+    open(<UnifiedEditor draftId={event.item.draftId} channel={event.item.channel} onChanged={() => void load()} />);
     return;
   }
   if (event.item.calendarItemId) {

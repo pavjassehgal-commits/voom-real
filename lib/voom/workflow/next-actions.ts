@@ -23,6 +23,8 @@ import type { InstagramConnectionIssue } from "@/lib/instagram/publish-readiness
 export type PlanActionId =
   | "produce_with_mara"
   | "regenerate_media"
+  /** Wave 2.3: opens the unified editor (versions, own upload, change box). Never spends credits by itself. */
+  | "change_picture"
   | "film_yourself"
   | "upload_asset"
   | "approve_schedule"
@@ -285,6 +287,8 @@ function reviewActions(item: PlanItemFacts): PlanAction[] {
     { id: "approve_schedule", label: item.connectionReady === false ? "Approve inside Voom" : "Approve & schedule", hint: item.connectionReady === false ? "Connection is required before publishing can be scheduled." : item.publishAt ? `Schedules for ${item.dayLabel ?? ""} ${item.localTime ?? ""}`.trim() : undefined, tone: "primary" },
   ];
   if (item.connectionReady === false) actions.push({ id: "connect_channel", label: "Connect Instagram", tone: "outline" });
+  // Blueprint stage 2: "Approve" or "Change picture". Picture posts only.
+  if (item.contentType === "post") actions.push({ id: "change_picture", label: "Change picture", hint: "Opens the editor: earlier versions or your own upload. Opening it changes nothing.", tone: "outline" });
   if (item.contentType === "reel" && !item.hasMedia) {
     actions.push({ id: "choose_production", label: "Production options", hint: "Create with MARA, film it yourself, or upload a clip.", tone: "outline" });
   }

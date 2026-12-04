@@ -1107,7 +1107,7 @@ test("the ONE Studio and calendar surfaces present every channel truthfully", as
   const connections = await read("app/app/(shell)/connections/page.tsx");
   const performance = (await read("app/app/(shell)/performance/page.tsx")) + (await read("components/voom/performance/PerformanceView.tsx"));
 
-  assert.match(studio, /SocialEditorModal/, "the Studio opens the social editor for social drafts");
+  assert.match(studio, /<UnifiedEditor draftId=\{body\.id\} kind=\{kind\}/, "the Studio opens the kind-resolved editor (social for social drafts)");
   assert.match(studio, /isSocialVideoDraftKind/, "the Studio routes by kind");
   assert.match(calendar, /YouTube Short|YouTube Video/, "the calendar filters include the social formats");
   assert.match(calendar, /statusLabel/, "social cells use the authoritative queue-derived state");

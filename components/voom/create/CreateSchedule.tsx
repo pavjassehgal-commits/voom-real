@@ -7,12 +7,12 @@ import { DEFAULT_TIMEZONE, localDate, localMinutes } from "@/lib/voom/timezone";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/voom/icons";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import { CANCELLED_APPROVAL_EXPLANATION, isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { StepFooter } from "./CreatePreview";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
 
@@ -79,7 +79,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       try {
         await patch({ scheduledAt: iso, contentVersion: draft.contentVersion });
         window.dispatchEvent(new Event("voom:data-changed"));
-        open(<SocialEditorModal draftId={draft.id} onChanged={() => router.refresh()} />);
+        open(<UnifiedEditor draftId={draft.id} editor="social" onChanged={() => router.refresh()} />);
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "Voom couldn't save that time. Please retry.");
       } finally {

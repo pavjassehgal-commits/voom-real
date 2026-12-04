@@ -30,13 +30,21 @@ test('new local midnight/year value is business-based; an unchanged fold stays e
 // Execute the actual JSX open-call expression from each entry point, rather
 // than replacing it with a hand-written launcher. Then run its real editor.
 const entries=[['Create','components/voom/modals/CreateContentModal.tsx'],['Plan','components/voom/operating/PlanItemCard.tsx'],['Calendar','app/app/(shell)/calendar/page.tsx'],['Approvals','components/voom/operating/ApprovalsBoard.tsx'],['Library','components/voom/content/ContentLibrary.tsx'],['content details','components/voom/content/ContentDetailActions.tsx']];
+// Wave 2.3: every entry point opens the ONE UnifiedEditor; the real shared
+// channel rules must resolve the social (TikTok/YouTube) surface from what the
+// entry point passes. Then the real social editor runs.
+const {editorSurfaceFrom}=await importApp('lib/voom/editor/channel-rules.ts');
 for(const [name,file] of entries)for(const state of ['loading','loaded','error'])test(`${name} entry opens the right social editor; Close dismisses ${state} without history navigation`,async()=>{
-  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let expression;
-  function visit(node){if(!expression&&ts.isCallExpression(node)&&['open','openModal'].includes(node.expression.getText(ast))&&node.getText(ast).includes('<SocialEditorModal'))expression=node.getText(ast);ts.forEachChild(node,visit);}visit(ast);assert.ok(expression,file);
-  let opened;function SocialEditorModal(){}function PostEditorModal(){}
-  const context={exports:{},SocialEditorModal,PostEditorModal,open:n=>opened=n,openModal:n=>opened=n,body:{id:'video-1'},item:{id:'video-1',draftId:'video-1',editor:'social'},event:{item:{draftId:'video-1',editor:'social'}},draft:{id:'video-1',draftId:'video-1',channel:'youtube'},id:'video-1',editor:'social',onChanged(){},refresh(){},router:{refresh(){}},require:()=>jsx};
-  vm.runInNewContext(ts.transpileModule('exports.run=()=>'+expression,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText,context);context.exports.run();assert.equal(opened.type,SocialEditorModal);assert.equal(opened.props.draftId,'video-1');
-  const ui=editor('components/voom/modals/SocialEditorModal.tsx',opened.props,async()=>state==='loading'?new Promise(()=>{}):state==='error'?response({error:'Read failed'},503):response({draft:social()}));if(state!=='loading')await ui.settle();ui.close();assert.equal(ui.closes,1);assert.equal(ui.backs,0);ui.unmount();
+  const source=readFileSync(new URL('../'+file,import.meta.url),'utf8'),ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);const expressions=[];
+  function visit(node){if(ts.isCallExpression(node)&&['open','openModal'].includes(node.expression.getText(ast))&&node.getText(ast).includes('<UnifiedEditor'))expressions.push(node.getText(ast));ts.forEachChild(node,visit);}visit(ast);assert.ok(expressions.length,file);
+  assert.doesNotMatch(source,/<(SocialEditorModal|PostEditorModal)\b/,'entry points never pick an editor themselves');
+  let opened;function UnifiedEditor(){}
+  const context={exports:{},UnifiedEditor,open:n=>opened=n,openModal:n=>opened=n,body:{id:'video-1'},kind:'youtube_video',item:{id:'video-1',draftId:'video-1',editor:'social',channel:'youtube'},event:{item:{draftId:'video-1',editor:'social',channel:'youtube'}},draft:{id:'video-1',draftId:'video-1',channel:'youtube',editor:'social'},id:'video-1',editor:'social',onChanged(){},refresh(){},refreshSnapshot(){},load(){},router:{refresh(){}},require:()=>jsx};
+  let chosen=null;
+  for(const expression of expressions){opened=undefined;vm.runInNewContext(ts.transpileModule('exports.run=()=>'+expression,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS}}).outputText,context);context.exports.run();
+    assert.equal(opened.type,UnifiedEditor);if(editorSurfaceFrom(opened.props)==='social'){chosen=opened;break;}}
+  assert.ok(chosen,`${name} can open a TikTok/YouTube draft in the social editor`);assert.equal(chosen.props.draftId,'video-1');
+  const ui=editor('components/voom/modals/SocialEditorModal.tsx',{draftId:chosen.props.draftId,onChanged:chosen.props.onChanged},async()=>state==='loading'?new Promise(()=>{}):state==='error'?response({error:'Read failed'},503):response({draft:social()}));if(state!=='loading')await ui.settle();if(state==='loaded')assert.equal(ui.field('Caption').props.value,'Saved caption','the real draft loaded');ui.close();assert.equal(ui.closes,1);assert.equal(ui.backs,0);ui.unmount();
 });
 
 for(const device of ['UTC','America/Los_Angeles'])test('LinkedIn schedules in business time on a '+device+' device',async()=>{

@@ -5,12 +5,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "@/components/voom/icons";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import { isSocialVideoDraftKind, type SocialVideoDraftKind } from "@/lib/post/core";
 import { channelIdentity } from "@/lib/voom/workflow/presentation";
 import { cx } from "@/lib/voom/cx";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 type StudioKind = "instagram_post" | "reel" | "story" | SocialVideoDraftKind;
 
@@ -119,9 +118,7 @@ export default function StudioPage() {
       } else {
         router.push(`/app/studio/${body.id}`);
         // Compose happens in the existing editor for this format.
-        open(isSocialVideoDraftKind(kind)
-          ? <SocialEditorModal draftId={body.id} onChanged={() => router.refresh()} />
-          : <PostEditorModal postId={body.id} onChanged={() => router.refresh()} />);
+        open(<UnifiedEditor draftId={body.id} kind={kind} onChanged={() => router.refresh()} />);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't start that draft.");

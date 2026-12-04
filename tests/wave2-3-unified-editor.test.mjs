@@ -18,7 +18,7 @@ const KEY = '11111111-1111-4111-8111-111111111111';
 
 // ---------------------------------------------------------------- channel rules
 test('every supported kind has one editor contract; unknown kinds fail closed', () => {
-  for (const kind of ['instagram_post', 'reel', 'story', 'tiktok_video', 'youtube_short', 'youtube_video', 'linkedin_post']) {
+  for (const kind of ['instagram_post', 'reel', 'story', 'tiktok_video', 'youtube_short', 'youtube_video', 'linkedin_text']) {
     const r = rules.editorRulesFor(kind);
     assert.equal(r.kind, kind);
     assert.ok(['post', 'social', 'linkedin'].includes(rules.editorSurfaceFor(kind)));
@@ -33,11 +33,11 @@ test('channel restrictions are preserved, not flattened', () => {
   assert.equal(rules.editorRulesFor('story').captionMax, 0, 'Instagram Stories carry no caption');
   assert.equal(rules.editorRulesFor('tiktok_video').approval, 'tiktok_post_sheet', 'TikTok keeps per-post confirmation');
   assert.equal(rules.editorRulesFor('tiktok_video').schedulesInEditor, false);
-  assert.equal(rules.editorRulesFor('linkedin_post').approval, 'linkedin_workspace', 'LinkedIn consent stays in its workspace');
+  assert.equal(rules.editorRulesFor('linkedin_text').approval, 'linkedin_consent', 'LinkedIn keeps its exact-saved-text consent');
   assert.equal(rules.editorRulesFor('instagram_post').approval, 'approve_saved_version');
   assert.equal(rules.editorRulesFor('youtube_video').approval, 'save_with_decision');
   // Only image posts have picture versions in this slice.
-  assert.deepEqual(['instagram_post', 'reel', 'story', 'tiktok_video', 'youtube_short', 'youtube_video', 'linkedin_post'].filter((k) => rules.editorRulesFor(k).pictureVersions), ['instagram_post']);
+  assert.deepEqual(['instagram_post', 'reel', 'story', 'tiktok_video', 'youtube_short', 'youtube_video', 'linkedin_text'].filter((k) => rules.editorRulesFor(k).pictureVersions), ['instagram_post']);
 });
 
 test('primary action names the save whenever edits are unsaved', () => {

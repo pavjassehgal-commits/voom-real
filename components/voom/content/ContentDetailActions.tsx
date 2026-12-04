@@ -2,11 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN } from "@/components/voom/redesign/ui";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 /**
  * Post-detail actions. Edit, Reschedule and Replace all open the existing
@@ -23,7 +22,7 @@ export function ContentDetailActions({ id, editor, canReschedule = true, variant
   const { open } = useModal();
   const openEditor = () => {
     const onChanged = () => router.refresh();
-    open(editor === "social" ? <SocialEditorModal draftId={id} onChanged={onChanged} /> : <PostEditorModal postId={id} onChanged={onChanged} />);
+    open(<UnifiedEditor draftId={id} editor={editor} onChanged={onChanged} />);
   };
   if (variant === "replace") {
     return <button type="button" onClick={openEditor} className="shrink-0 font-semibold text-[var(--brand-ink)] hover:underline">Replace media</button>;

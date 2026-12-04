@@ -74,7 +74,7 @@ test("Create schedule approves through the existing route and hands social posts
   assert.match(schedule, /scheduleReviewedPost/);
   assert.match(await read("lib/voom/create-scheduling.ts"), /action: "approve", contentVersion: expected/);
   assert.match(schedule, /contentVersion/, "approval is bound to the saved content version");
-  assert.match(schedule, /SocialEditorModal/, "TikTok/YouTube consent stays in the existing publishing editor");
+  assert.match(schedule, /<UnifiedEditor draftId=\{draft\.id\} editor="social"/, "TikTok/YouTube consent stays in the existing publishing editor (Wave 2.3 unified entry)");
   assert.doesNotMatch(schedule, /Best time|MARA PICK|higher engagement|Publish now/i, "no invented best-time or instant-publish claims");
 });
 

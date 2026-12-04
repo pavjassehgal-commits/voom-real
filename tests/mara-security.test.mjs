@@ -160,7 +160,7 @@ test("content drafts render with persistent, explicit actions", async () => {
   // Drafts now live in the Create Content studio with an explicit editor.
   const studio = await read("app/app/(shell)/studio/page.tsx");
   const editor = await read("components/voom/modals/PostEditorModal.tsx");
-  assert.match(studio, /PostEditorModal/);
+  assert.match(studio, /<UnifiedEditor draftId=\{body\.id\} kind=\{kind\}/);
   assert.match(editor, /"Save Draft"/);
   // Wave 2.3: the approve label is shared by every channel's editor.
   assert.match(editor, /primaryApproveLabel\(/);

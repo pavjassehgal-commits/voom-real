@@ -64,7 +64,8 @@ test("the Content detail page routes through the resolver and the social editor"
   assert.match(page, /resolveContentDetail\(id,/);
   assert.doesNotMatch(page, /const post = await getPostDraft\(/, "no post-first lookup");
   assert.match(page, /if \(!found\) notFound\(\)/);
-  assert.match(actions, /editor === "social" \? <SocialEditorModal draftId=\{id\}/);
+  // Wave 2.3: the resolver's editor flag goes to the one UnifiedEditor, which picks the social surface for "social".
+  assert.match(actions, /<UnifiedEditor draftId=\{id\} editor=\{editor\}/);
   assert.match(library, /export function fromSocial[\s\S]*?editor: "social"/);
 });
 

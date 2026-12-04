@@ -5,8 +5,7 @@ import { useModal } from "@/lib/voom/modal";
 import { Btn } from "@/components/voom/ui/primitives";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { Icon } from "@/components/voom/icons";
-import { PostEditorModal } from "./PostEditorModal";
-import { SocialEditorModal } from "./SocialEditorModal";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 type Platform = "instagram" | "tiktok" | "youtube";
 type Step = "platform" | "choose" | "instagram_post" | "reel" | "story" | "tiktok_video" | "youtube_short" | "youtube_video";
@@ -65,11 +64,7 @@ export function CreateContentModal({ onChanged, startWith, startStep }: {
       const body = await response.json() as { id?: string; error?: string };
       if (!response.ok || !body.id) throw new Error(body.error ?? "Voom couldn't start that draft.");
       onChanged?.();
-      if (kind === "tiktok_video" || kind === "youtube_short" || kind === "youtube_video") {
-        open(<SocialEditorModal draftId={body.id} onChanged={onChanged} />);
-      } else {
-        open(<PostEditorModal postId={body.id} onChanged={onChanged} />);
-      }
+      open(<UnifiedEditor draftId={body.id} kind={kind} onChanged={onChanged} />);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't start that draft.");
       setBusy(false);

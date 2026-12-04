@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
-import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
-import { SocialEditorModal } from "@/components/voom/modals/SocialEditorModal";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import { isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 
 const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
 
@@ -22,7 +21,7 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
   const { open } = useModal();
   const openEditor = () => {
     const onChanged = () => router.refresh();
-    open(draft.editor === "social" ? <SocialEditorModal draftId={draft.id} onChanged={onChanged} /> : <PostEditorModal postId={draft.id} onChanged={onChanged} />);
+    open(<UnifiedEditor draftId={draft.id} editor={draft.editor} onChanged={onChanged} />);
   };
   const approvalCancelled = isInstagramApprovalCancelled(draft);
   const failing = checks.filter((check) => !check.ok).length;

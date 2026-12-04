@@ -13,7 +13,7 @@ export type EditorChannel = "instagram" | "tiktok" | "youtube" | "linkedin";
 export type EditorKind =
   | "instagram_post" | "reel" | "story"
   | "tiktok_video" | "youtube_short" | "youtube_video"
-  | "linkedin_post";
+  | "linkedin_text";
 
 /** How a reviewed version becomes approved for this channel. */
 export type ApprovalPath =
@@ -23,8 +23,8 @@ export type ApprovalPath =
   | "save_with_decision"
   /** TikTok requires the owner to confirm each post in its own sheet. */
   | "tiktok_post_sheet"
-  /** LinkedIn consent and scheduling live in the LinkedIn workspace. */
-  | "linkedin_workspace";
+  /** LinkedIn: approve the exact SAVED text with an explicit consent tick. */
+  | "linkedin_consent";
 
 export interface EditorChannelRules {
   kind: EditorKind;
@@ -48,7 +48,8 @@ const RULES: Record<EditorKind, EditorChannelRules> = {
   tiktok_video: { kind: "tiktok_video", channel: "tiktok", label: "TikTok Video", captionMax: 4000, schedulesInEditor: false, approval: "tiktok_post_sheet", pictureVersions: false },
   youtube_short: { kind: "youtube_short", channel: "youtube", label: "YouTube Short", captionMax: 4000, schedulesInEditor: true, approval: "save_with_decision", pictureVersions: false },
   youtube_video: { kind: "youtube_video", channel: "youtube", label: "YouTube Video", captionMax: 4000, schedulesInEditor: true, approval: "save_with_decision", pictureVersions: false },
-  linkedin_post: { kind: "linkedin_post", channel: "linkedin", label: "LinkedIn Post", captionMax: 3000, schedulesInEditor: true, approval: "linkedin_workspace", pictureVersions: false },
+  // LinkedIn publishes text only today (personal profile, public).
+  linkedin_text: { kind: "linkedin_text", channel: "linkedin", label: "LinkedIn Post", captionMax: 3000, schedulesInEditor: true, approval: "linkedin_consent", pictureVersions: false },
 };
 
 export function isEditorKind(value: unknown): value is EditorKind {
@@ -61,12 +62,35 @@ export function editorRulesFor(kind: unknown): EditorChannelRules | null {
 }
 
 /** The one editor every surface opens for a draft of this kind. */
-export function editorSurfaceFor(kind: unknown): "post" | "social" | "linkedin" | null {
+export function editorSurfaceFor(kind: unknown): EditorSurface | null {
   const rules = editorRulesFor(kind);
   if (!rules) return null;
   if (rules.channel === "instagram") return "post";
   if (rules.channel === "linkedin") return "linkedin";
   return "social";
+}
+
+export type EditorSurface = "post" | "social" | "linkedin";
+
+const CHANNEL_SURFACE: Record<string, EditorSurface> = {
+  instagram: "post", reel: "post", story: "post",
+  tiktok: "social", youtube: "social", "youtube short": "social", "youtube video": "social",
+  linkedin: "linkedin",
+};
+
+/**
+ * Resolves the one editor for an entry point from whatever it knows, most
+ * specific first: the draft kind, then the explicit editor flag the content
+ * readers return, then the channel. Anything unrecognised returns null and
+ * the caller shows "can't be edited here" instead of guessing an editor.
+ */
+export function editorSurfaceFrom(input: { kind?: unknown; editor?: unknown; channel?: unknown }): EditorSurface | null {
+  const byKind = editorSurfaceFor(input.kind);
+  if (byKind) return byKind;
+  if (input.editor === "social" || input.editor === "post" || input.editor === "linkedin") return input.editor;
+  if (typeof input.channel !== "string") return null;
+  const key = input.channel.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(CHANNEL_SURFACE, key) ? CHANNEL_SURFACE[key] : null;
 }
 
 /**
