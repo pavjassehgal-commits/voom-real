@@ -38,3 +38,27 @@ export function selectedPictureCost(rows:WeeklyItem[],selected:ReviewedItem[]):n
     return sum+(row&&!weeklyUnavailable(row)&&weeklyPictureRequired(row)?words!.credits:0);
   },0);
 }
+
+const ISO_DATE=/^\d{4}-\d{2}-\d{2}$/;
+function calendarDate(value:string|null|undefined):Date|null {
+  if(typeof value!=='string'||!ISO_DATE.test(value))return null;
+  const date=new Date(`${value}T12:00:00Z`);
+  return Number.isNaN(date.getTime())||date.toISOString().slice(0,10)!==value?null:date;
+}
+/**
+ * The weekly review's date line. `until` is the active plan's stored end date,
+ * which can lie in the past for an older plan, so the line never shows an end
+ * before its start: a past end is reported as ended, a missing one as open.
+ * Dates are business-local calendar dates; they are formatted, not shifted.
+ */
+export function weeklyPeriodLabel(today:string|null|undefined,until:string|null|undefined,timeZone?:string|null):string {
+  const start=calendarDate(today),end=calendarDate(until);
+  const day=(date:Date,withYear:boolean)=>new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short',...(withYear?{year:'numeric' as const}:{})}).format(date);
+  let range='';
+  if(start&&end&&end.getTime()>=start.getTime()){
+    const sameYear=start.getUTCFullYear()===end.getUTCFullYear();
+    range=end.getTime()===start.getTime()?day(start,true):`${day(start,!sameYear)} – ${day(end,true)}`;
+  }else if(start&&end)range=`This plan's dates ended on ${day(end,true)}`;
+  else if(start)range=`From ${day(start,true)}`;
+  return [range,timeZone||''].filter(Boolean).join(' · ');
+}

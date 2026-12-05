@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- owner-scoped signed previews */
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
+import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPeriodLabel,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
 import type {WorkflowSnapshot} from '@/lib/voom/workflow/read';
 import {BTN,ChannelGlyph} from '@/components/voom/redesign/ui';
 
@@ -61,7 +61,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
   }
   return <section aria-label="Weekly review" className="mb-6 min-w-0 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
     <h2 className="text-lg font-semibold">Review your week</h2>
-    <p className="mt-1 text-xs text-text-2">{period.today} – {period.until} · {period.timeZone}</p>
+    <p className="mt-1 text-xs text-text-2">{weeklyPeriodLabel(period.today,period.until,period.timeZone)}</p>
     <p className="mt-1 text-sm text-text-2">Read each post and tick the exact version you reviewed. Select up to 20 posts per request. Confirm words only, or explicitly request pictures. Final approval stays separate.</p>
     {loading&&<p role="status" className="mt-3 text-sm">Refreshing current versions…</p>}
     {error&&<p role="alert" className="mt-3 break-words text-sm text-red">{error}</p>}
