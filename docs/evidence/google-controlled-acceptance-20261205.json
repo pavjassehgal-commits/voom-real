@@ -1,0 +1,51 @@
+{
+  "branch": "codex/legacy-auth-access-gate-slice1",
+  "baseline_commit": "d1ef0a15656e33bf7cccbb6290fc6fbb00c1530d",
+  "evidence_file": "docs/evidence/google-controlled-hosted-20261205T165900Z.json",
+  "evidence_sha256": "52111b2a6ec5548a7e07de6bc8a147875a7b2dca0064603a032251749c6965b5",
+  "reported_path_correction": "User supplied 155900Z; exact matching run ID 9dc89f5f exists at 165900Z. Original report preserved byte-for-byte.",
+  "hosted_summary": {
+    "PASS": 17,
+    "FAIL": 0,
+    "planned_not_tested": 0
+  },
+  "outcome": "CONTROLLED_ADMISSION_AUTH_ROLE_AND_ROLLBACK_PASS",
+  "hook_restoration": "PASS",
+  "test_window_disarmed": true,
+  "production_readonly_preflight": {
+    "vercel_readonly": {
+      "status": "NOT TESTED",
+      "environment_values": "NOT READ; no environment API/decrypt requested",
+      "error_type": "HTTPError",
+      "next_ui_action": "Sign into Vercel, open voom-real > current Production deployment > Source. Complete any Vercel-requested MFA, then provide deployment ID and source SHA only. Do not reveal environment secrets."
+    },
+    "production_target_readonly": {
+      "status": "TARGET_NEW_AND_GATE_CLOSED_PASS",
+      "target_email_sha256": "c5a186c0a65ac497cf363b8e8b22c832776e24da75cdb16123793db70d1fed76",
+      "mutations": 0,
+      "target_existing_count": 0,
+      "target_identity_count": 0,
+      "oauth_open": false,
+      "approval_count": 0
+    }
+  },
+  "local_checks_reused": 41,
+  "tests_rerun": 0,
+  "candidate_sha256_matches": true,
+  "installed_fixture_hashes_match": true,
+  "all_local_source_hashes_match": true,
+  "current_production_deployment_sha": "NOT VERIFIED",
+  "current_production_deployment_id": "NOT VERIFIED",
+  "deployed_app_wiring": "NOT VERIFIED; local security source has Google action/UI/callback/flag",
+  "fresh_vercel_readonly_attempt": {
+    "status": "NOT TESTED",
+    "reason": "gaierror; browser connection also unavailable"
+  },
+  "production_mutations_this_task": 0,
+  "youtube_mutations_this_task": 0,
+  "remaining": [
+    "Obtain current Production deployment/source pin and confirm app/environment wiring",
+    "Separately authorize disarmed controlled hook installation after migration coordination",
+    "Separately authorize the bounded designated-identity callback; keep general gate closed; rollback after observation"
+  ]
+}

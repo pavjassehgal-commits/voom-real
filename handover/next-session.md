@@ -1,3 +1,9 @@
+## Google release baseline corrected to accepted Wave 2.4 — 5 December 2026
+
+DO NOT DEPLOY stale Google candidate 9f8cf70d6c4d7a8161bfb1efdb1e9c98a6f0941d. Correct baseline is owner-recorded accepted Production 0d3a54ca605843fd77791e276fa390ff5ad0f105, resolved in the separate root Git repository and locally imported into this repository. Isolated branch release/google-controlled-wave24-20261205 starts directly at that commit. Wave 0–2.4 application, YouTube and all 77 baseline migration files are preserved byte-for-byte. Nine Google wiring files already equal tested f57f561, so there are no runtime application changes. Only exact tested SQL/receipt/evidence and release documents are added; this note is the sole existing-file edit.
+
+Integration source/hash/ancestry checks PASS; reuse 17 hosted and 41 local passes, no suites replayed. 0091 is already installed: DO NOT REAPPLY. Wrapper remains unnumbered/disarmed and uninstalled; Google disabled and oauth_open=false. No deployment/Production/account/YouTube changes. Protected deployment prerequisites and exact archive-based --prod --skip-domain command: handover/google-wave24-release.md. Evidence: docs/evidence/google-wave24-integration-20261205.json. Verify protection and current retained rollback reference before separately authorized deployment; current task stops at commit/instructions.
+
 ## Wave 2 final Billing display correction — 3 December 2026 (local only)
 
 On `integration/wave-2-starter-youtube`, based on exact

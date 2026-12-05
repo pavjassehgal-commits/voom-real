@@ -1,0 +1,73 @@
+{
+  "project_ref": "spqkkbznzxxkdtexyqzh",
+  "authorization": "Explicit owner authorization in current conversation: closed gate installation and hook activation only; Google disabled; no customer-account changes",
+  "recorded_at_utc": "2026-12-05T13:53:16.977228+00:00",
+  "tested_commit": "d1ef0a15656e33bf7cccbb6290fc6fbb00c1530d",
+  "migration": "0091_google_only_admission",
+  "migration_number_checks": {
+    "production_latest_before": "0087",
+    "0091_absent_before": true,
+    "009x_files_in_root_and_available_worktrees_before": [],
+    "reserved_0088_0090_unchanged": true
+  },
+  "source_sha256": "f3aaea9da5732004ed4cbaefe77a18ef3bc57bc1137bedc543f949ab2de8055f",
+  "source_md5": "c63cd69e2af297434b393ddb3c5dacd0",
+  "before": {
+    "hook": "NONE",
+    "google_enabled": false,
+    "users": 31,
+    "identities": 31,
+    "uuid_census_md5": "5d3badf234c67fbeab8a78d00361a7ce",
+    "auth_users_state_md5": "b51f26b376f182a32614955c245d53eb",
+    "identities_state_md5": "1cdffb1bf3a2fccd88880247310764bb"
+  },
+  "after": {
+    "oauth_open": false,
+    "approval_count": 0,
+    "cohort_count": 31,
+    "census_matches": true,
+    "hook": "pg-functions://postgres/public/voom_google_admission_hook",
+    "hook_enabled": true,
+    "other_hooks_configured": 0,
+    "google_enabled": false,
+    "auth_users_state_unchanged": true,
+    "identities_unchanged": true,
+    "migration_source_exact": true,
+    "hook_body_exact": true,
+    "security_invoker": true,
+    "auth_execute": true,
+    "auth_schema_usage": true,
+    "auth_control_read": true,
+    "auth_approval_read": true,
+    "auth_cannot_write_approvals": true,
+    "public_api_execute_denied": true,
+    "rls_enabled": true,
+    "auth_select_policies": 2
+  },
+  "provider_before_and_after": {
+    "email_enabled": true,
+    "allow_signup": true,
+    "confirm_email": true,
+    "manual_linking": false,
+    "anonymous_signin": false,
+    "secure_email_change": true,
+    "secure_password_change": true,
+    "require_current_password": false,
+    "leaked_password_protection": false,
+    "email_magiclinks_otp": true
+  },
+  "password_recovery_assurance": {
+    "sandbox_actual_auth_evidence": "24 PASS, 0 FAIL archived hosted admission report reused",
+    "production_source_and_permissions": "PASS",
+    "production_live_login_refresh_recovery": "NOT TESTED: no customer accounts/sessions/emails or new fixtures used",
+    "production_sql_set_role_attempt": "NOT TESTED: managed SQL Editor postgres cannot SET ROLE supabase_auth_admin; ERROR 42501. No privilege bypass attempted; no role grant made."
+  },
+  "audit_record_correction": "Initial stored migration audit text was corrupted by JavaScript replacement-string dollar expansion; deployed hook body was unaffected. Exact version/name/prior-record guarded update corrected only schema_migrations.statements. Final stored source MD5 equals tested candidate.",
+  "customer_operations": 0,
+  "google_credentials_configured": false,
+  "youtube_changes": false,
+  "staging_changes": false,
+  "provider_activated": false,
+  "sql_evidence_url": "https://supabase.com/dashboard/project/spqkkbznzxxkdtexyqzh/sql/715864bf-9019-4f39-9ccb-99cf351cfad7",
+  "verdict": "CLOSED_GATE_INSTALLED_AND_HOOK_ENABLED; Production live user-flow verification not claimed"
+}

@@ -1,0 +1,193 @@
+{
+  "project_ref": "quhjhggmggvfuurcjgxe",
+  "outcome": "CONTROLLED_ADMISSION_AUTH_ROLE_AND_ROLLBACK_PASS",
+  "tests": [
+    {
+      "test": "Actual Auth-role controlled routing",
+      "result": "PASS"
+    },
+    {
+      "test": "Designated new identity admitted",
+      "result": "PASS",
+      "http": 200
+    },
+    {
+      "test": "Other new identity denied",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Historical UUID denied despite matching email",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Designated OAuth refresh admitted",
+      "result": "PASS",
+      "http": 200
+    },
+    {
+      "test": "Alternate OAuth code flow denied",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Mixed provenance denied",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Expired test window denied",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Accidental general-open flag denies designated OAuth",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Disarmed test denies current OAuth refresh",
+      "result": "PASS",
+      "http": 403,
+      "error_code": "unknown",
+      "access_token_returned": false
+    },
+    {
+      "test": "Disarmed test preserves password control",
+      "result": "PASS",
+      "http": 200
+    },
+    {
+      "test": "General admission remained closed",
+      "result": "PASS"
+    },
+    {
+      "test": "Original sandbox hook restored live",
+      "result": "PASS"
+    },
+    {
+      "test": "Full sandbox Auth config unchanged",
+      "result": "PASS"
+    },
+    {
+      "test": "Original hook source unchanged",
+      "result": "PASS"
+    },
+    {
+      "test": "Pre-existing sandbox accounts unchanged",
+      "result": "PASS"
+    },
+    {
+      "test": "Existing registry unchanged",
+      "result": "PASS"
+    }
+  ],
+  "fixtures": [
+    {
+      "label": "controlled-routing-control",
+      "user_id": "572286bc-ed7c-4323-a965-0a09e69e93a4",
+      "synthetic": true
+    },
+    {
+      "label": "controlled-historical",
+      "user_id": "025b29b5-b854-4f09-b751-0d95b471ccdf",
+      "synthetic": true
+    },
+    {
+      "label": "controlled-designated-new",
+      "user_id": "0b272871-b077-4d69-bdfd-16963706de9f",
+      "synthetic": true
+    },
+    {
+      "label": "controlled-unauthorized-new",
+      "user_id": "e63ca4cb-b0b2-4177-a6ca-1b5e810e1845",
+      "synthetic": true
+    }
+  ],
+  "run_id": "4cca83c50b924b428048799a17b5da41",
+  "fixture_family": "first",
+  "planned_checks": {
+    "Actual Auth-role controlled routing": "PASS",
+    "Designated new identity admitted": "PASS",
+    "Other new identity denied": "PASS",
+    "Historical UUID denied despite matching email": "PASS",
+    "Designated OAuth refresh admitted": "PASS",
+    "Alternate OAuth code flow denied": "PASS",
+    "Mixed provenance denied": "PASS",
+    "Expired test window denied": "PASS",
+    "Accidental general-open flag denies designated OAuth": "PASS",
+    "Disarmed test denies current OAuth refresh": "PASS",
+    "Disarmed test preserves password control": "PASS",
+    "General admission remained closed": "PASS",
+    "Original sandbox hook restored live": "PASS",
+    "Full sandbox Auth config unchanged": "PASS",
+    "Original hook source unchanged": "PASS",
+    "Pre-existing sandbox accounts unchanged": "PASS",
+    "Existing registry unchanged": "PASS"
+  },
+  "hook_restoration": "PASS",
+  "emails_sent": 0,
+  "customer_operations": 0,
+  "google_logins_repeated": 0,
+  "account_deletions": 0,
+  "unbans": 0,
+  "not_tested": [
+    "Real Google callback under controlled policy",
+    "OAuth client-secret validity",
+    "Instant revocation of issued JWTs"
+  ],
+  "scope": "Four new synthetic sandbox fixtures; original policy for all other users",
+  "candidate_source_sha256": "810ef7d4493181ae7db93013f662781f6de00c151a535c8ffa889054505c63b6",
+  "production_readonly_preflight": {
+    "vercel_readonly": {
+      "status": "NOT TESTED",
+      "environment_values": "NOT READ; no environment API/decrypt requested",
+      "error_type": "HTTPError",
+      "next_ui_action": "Sign into Vercel, open voom-real > current Production deployment > Source. Complete any Vercel-requested MFA, then provide deployment ID and source SHA only. Do not reveal environment secrets."
+    },
+    "production_target_readonly": {
+      "status": "TARGET_NEW_AND_GATE_CLOSED_PASS",
+      "target_email_sha256": "c5a186c0a65ac497cf363b8e8b22c832776e24da75cdb16123793db70d1fed76",
+      "mutations": 0,
+      "target_existing_count": 0,
+      "target_identity_count": 0,
+      "oauth_open": false,
+      "approval_count": 0
+    }
+  },
+  "summary": {
+    "PASS": 17,
+    "FAIL": 0,
+    "planned_not_tested": 0
+  },
+  "last_request": {
+    "surface": "management",
+    "path": "/database/query/read-only",
+    "method": "POST"
+  },
+  "configuration_before": {
+    "hook_custom_access_token_uri": "pg-functions://postgres/public/voom_legacy_access_token_hook",
+    "hook_custom_access_token_enabled": true,
+    "external_google_enabled": true,
+    "jwt_exp": 3600
+  },
+  "installed_function_hashes": {
+    "public.voom_google_controlled_test_base(jsonb)": "f172e4c5725da035669fbc5fc0f9e1a87b4b722b5a362c4199da6dbebff97582",
+    "public.voom_google_controlled_test_core(jsonb)": "877e08a15cf8925875d2eecb99e0b79ef89531de444dc82716ef8c9ff5318af0",
+    "public.voom_google_controlled_test_hook(jsonb)": "afab8cc881195b79bf2701a81ca15d53b6a1cb8afe784ee2205a83b8b149665b"
+  },
+  "test_window_disarmed": true
+}
