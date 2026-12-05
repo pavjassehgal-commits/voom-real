@@ -39,6 +39,8 @@ export interface AttentionPlanItem {
   approvalGranted?: boolean;
   approvalActionId?: string | null;
   failedStage?: string | null;
+  /** Unapproved Plan draft whose current words have no matching review receipt. */
+  wordsReviewPending?: boolean;
 }
 
 /** A MARA decision card, reduced to the fields attention needs (no content). */
@@ -57,6 +59,8 @@ export interface AttentionEntry {
   draftId: string | null;
   /** The pending/failed decision card for this item, if any. */
   actionId: string | null;
+  /** True when the owner's next step is reviewing this idea's words in Plan. */
+  reviewWords?: boolean;
   title: string;
   statusLabel: string;
   reason: string;
@@ -126,17 +130,35 @@ function planCategory(item: AttentionPlanItem, now: Date): AttentionCategory | n
     const at = Date.parse(item.publishAt);
     return Number.isFinite(at) && at <= now.getTime() ? "problems" : "approvals";
   }
+  if (wordsAwaitingReview(item, now)) return "approvals";
   return null;
 }
 
-function planEntry(item: AttentionPlanItem, category: AttentionCategory): AttentionEntry {
+/**
+ * Week in words: an upcoming, unapproved Plan idea whose saved words were not
+ * yet reviewed is an owner decision (approvals). Only items no other rule
+ * placed reach this check, so a post with media, a decision card, a queue or a
+ * final approval keeps its existing category. LinkedIn keeps its own editor
+ * rule above. An idea whose time already passed is not counted: it can no
+ * longer be published as planned and was never counted before.
+ */
+export function wordsAwaitingReview(item: AttentionPlanItem, now: Date): boolean {
+  if (item.wordsReviewPending !== true || item.channel === "linkedin") return false;
+  if (item.approvalGranted || item.queueStatus || item.approvalActionId || item.failedStage) return false;
+  if (item.status !== "planned" && item.status !== "needs_content") return false;
+  const at = Date.parse(item.publishAt);
+  return Number.isFinite(at) && at > now.getTime();
+}
+
+function planEntry(item: AttentionPlanItem, category: AttentionCategory, now: Date): AttentionEntry {
   const linkedIn = item.channel === "linkedin";
   // Only a planned LinkedIn post whose suggested instant has actually passed is
   // a problem (`planCategory` compares instants, so the business timezone only
   // affects how the time is displayed). A future one is an approval and keeps
   // the read model's own label.
   const pastLinkedIn = linkedIn && item.status === "planned" && category === "problems";
-  const href = category === "mediaWaits" ? "/app/plan"
+  const words = category === "approvals" && !linkedIn && wordsAwaitingReview(item, now);
+  const href = words ? "/app/plan" : category === "mediaWaits" ? "/app/plan"
     : category === "problems" ? (pastLinkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}` : "/app/calendar")
       : linkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}`
         : item.approvalActionId ? "/app/approvals" : `/app/content/${encodeURIComponent(item.draftId)}`;
@@ -147,6 +169,7 @@ function planEntry(item: AttentionPlanItem, category: AttentionCategory): Attent
         : item.status === "missed" ? "Its scheduled time passed without publishing. Post now or reschedule."
           : item.status === "media_timed_out" ? "Media generation ran past its limit, so the schedule is held. Nothing was published."
             : "Stopped safely. Review and retry; nothing was published twice."
+      : words ? "MARA's idea and caption are ready. Review the words in Plan; no credits are spent."
       : linkedIn ? "Review the text and approve it explicitly in the LinkedIn editor."
         : item.status === "ready_for_review" ? "Its media is ready. Review and approve it."
           : "Voom is waiting for your approval before scheduling.";
@@ -155,8 +178,9 @@ function planEntry(item: AttentionPlanItem, category: AttentionCategory): Attent
     category,
     draftId: item.draftId,
     actionId: item.approvalActionId ?? null,
+    ...(words ? { reviewWords: true } : {}),
     title: item.concept || "Untitled item",
-    statusLabel: pastLinkedIn ? "Suggested time passed" : item.statusLabel,
+    statusLabel: pastLinkedIn ? "Suggested time passed" : words ? "Words to review" : item.statusLabel,
     reason,
     href,
     when: item.publishAt || null,
@@ -236,7 +260,7 @@ export function buildAttention(input: {
 
   for (const item of input.planItems) {
     const category = planCategory(item, now);
-    if (category) place(planEntry(item, category));
+    if (category) place(planEntry(item, category, now));
   }
   for (const { decision, category } of placedDecisions(input.planItems, input.decisions)) {
     place(decisionEntry(decision, category));

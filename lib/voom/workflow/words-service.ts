@@ -1,5 +1,5 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createAiProvider, type AiProvider } from '@/lib/ai';
 import { withBrandKitRules } from '@/lib/brand/context';
@@ -10,18 +10,16 @@ import { getCreditSummary } from '@/lib/billing/ledger';
 import { produceWorkflowMedia } from './media';
 import { parseWorkflowSlotIdentity } from './channel-planner';
 import type { PlanWords } from './words';
+import { WORDS_REVIEW_KEY, wordsFingerprint, wordsReviewed } from './words-receipt';
 
-const REVIEW_KEY = 'planWordsReview';
+const REVIEW_KEY = WORDS_REVIEW_KEY;
+export { wordsFingerprint };
 export class WordsError extends Error {
   constructor(message: string, public status = 409) { super(message); }
 }
 type Row = Record<string, unknown> & {id: string; title: string; content: string; content_version: number; status: string; updated_at: string; kind: string};
 const pairs: Record<string, [string, string]> = {instagram_post:['instagram','post'],story:['instagram','story'],reel:['instagram','reel'],tiktok_video:['tiktok','video'],youtube_short:['youtube','short'],youtube_video:['youtube','video'],linkedin_text:['linkedin','text']};
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-export function wordsFingerprint(row: Record<string, unknown>): string {
-  const meta = object(row.content_meta);
-  return createHash('sha256').update(JSON.stringify([row.title,row.content,row.media_brief ?? '',row.kind,meta.description ?? '',meta.script ?? []])).digest('hex');
-}
 async function owned(admin: AdminClient, ownerId: string, id: string): Promise<Row> {
   const {data,error} = await admin.from('mara_drafts').select('id,conversation_id,title,content,kind,status,content_version,content_meta,media_brief,source_plan_id,source_plan_item_key,social_channel,social_format,updated_at')
     .eq('owner_user_id',ownerId).eq('id',id).maybeSingle();
@@ -38,10 +36,7 @@ function editable(row: Row, version: number) {
   if(row.status!=='draft') throw new WordsError('This item is already approved, scheduled or cancelled. Use its existing editor.');
   if(row.content_version!==version) throw new WordsError('These words changed after you opened them. Your edits are kept; reload the saved version before continuing.');
 }
-function reviewed(row: Row): boolean {
-  const receipt=object(object(row.content_meta)[REVIEW_KEY]);
-  return typeof receipt.version==='number' && receipt.version>0 && receipt.version<=row.content_version && receipt.fingerprint===wordsFingerprint(row);
-}
+const reviewed = (row: Row): boolean => wordsReviewed(row);
 export type WordsDeps = {provider?: AiProvider; produce?: typeof produceWorkflowMedia; credits?: typeof getCreditSummary; brand?: typeof loadPostBrandContext};
 export async function readPlanWords(admin: AdminClient, ownerId: string, id: string, deps: WordsDeps = {}): Promise<PlanWords> {
   const row=await owned(admin,ownerId,id), meta=object(row.content_meta);

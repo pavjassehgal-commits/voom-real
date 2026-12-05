@@ -1,5 +1,6 @@
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
+import { wordsReviewed } from "./words-receipt";
 import { normalizePlan, canGenerateExplicitMedia } from "@/lib/billing/plans";
 import { videoJobSafeError } from "@/lib/mara/video-job";
 import { LINKEDIN_STATUS_LABELS } from "@/lib/linkedin/status";
@@ -112,6 +113,12 @@ export interface WorkflowView {
   /** Latest durable channel queue status for this draft, if any. */
   queueStatus: string | null;
   approvalGranted?: boolean;
+  /**
+   * An unapproved Plan draft whose current saved words have no matching
+   * words-review receipt (same rule the words service enforces). Attention
+   * decides whether that is something the owner needs to do now.
+   */
+  wordsReviewPending?: boolean;
   connectionReady?: boolean;
   connectionIssue?: InstagramConnectionIssue | null;
   /** Safe metadata from the private stored asset; never exposes its storage path. */
@@ -355,7 +362,7 @@ export async function loadWorkflowSnapshot(
   if (!snapshot.planId) return snapshot;
 
   const { data: drafts } = await admin.from("mara_drafts")
-    .select("id,kind,social_channel,social_format,title,content,content_meta,proposed_publish_at,status,source_plan_id,source_plan_item_key,content_version,approved_content_version")
+    .select("id,kind,social_channel,social_format,title,content,content_meta,media_brief,proposed_publish_at,status,source_plan_id,source_plan_item_key,content_version,approved_content_version")
     .eq("owner_user_id", ownerId).eq("source_plan_id", snapshot.planId)
     .order("proposed_publish_at", { ascending: true });
 
@@ -559,6 +566,7 @@ export async function loadWorkflowSnapshot(
       mediaFromMara: asset?.origin === "mara" || (nativeVideo && contentMeta.maraGeneratedVideo === true && hasMedia),
       queueStatus,
       approvalGranted,
+      wordsReviewPending: draftStatus === "draft" && !wordsReviewed(row as Record<string, unknown>),
       ...(isInstagram ? { connectionReady, connectionIssue } : {}),
       production,
     });

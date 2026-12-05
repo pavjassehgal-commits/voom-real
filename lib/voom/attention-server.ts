@@ -26,6 +26,7 @@ export function attentionPlanFacts(item: WorkflowSnapshot["items"][number]): Att
     concept: item.concept, publishAt: item.publishAt, dayLabel: item.dayLabel, localTime: item.localTime,
     queueStatus: item.queueStatus ?? null, approvalGranted: item.approvalGranted,
     approvalActionId: item.approvalActionId ?? null, failedStage: item.failedStage ?? null,
+    wordsReviewPending: item.wordsReviewPending === true,
   };
 }
 

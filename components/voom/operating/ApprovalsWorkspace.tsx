@@ -59,7 +59,7 @@ export function ApprovalsWorkspace({ initial, reelTaskCount = 0, drafts = {}, pu
       {elsewhere.length > 0 && (
         <section aria-label="Also waiting for your review" className="voom-card mb-5 min-w-0 p-4">
           <h2 className="text-[15px] font-semibold text-text">Also waiting for your review</h2>
-          <p className="mt-0.5 text-[12.5px] text-text-2">These are approved in their own editor, not with a card here.</p>
+          <p className="mt-0.5 text-[12.5px] text-text-2">These are reviewed in Plan or approved in their own editor, not with a card here.</p>
           <ul className="mt-3 space-y-2">
             {elsewhere.map((entry) => (
               <li key={entry.key}>

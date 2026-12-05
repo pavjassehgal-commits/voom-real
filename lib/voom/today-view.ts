@@ -148,7 +148,14 @@ export function buildTodayView<T extends TodayItem>(
     .filter((item) => item.localDate >= snapshot.today)
     .sort((a, b) => (a.publishAt ?? `${a.localDate} ${a.localTime}`).localeCompare(b.publishAt ?? `${b.localDate} ${b.localTime}`))[0] ?? null;
 
-  return { days, coverage, attention, next: summary.next?.status === "publishing" ? summary.next : scheduledNext, coordinatorInsight };
+  // Facts the shared attention model does not count (owner can still act on
+  // them): shown on Home as separate notices, never added to "Needs you".
+  const preparation = {
+    count: summary.needsPreparation?.length ?? 0,
+    connectionExpired: summary.needsPreparation?.some(item => item.connectionIssue === "expired") ?? false,
+  };
+
+  return { days, coverage, attention, preparation, next: summary.next?.status === "publishing" ? summary.next : scheduledNext, coordinatorInsight };
 }
 
 function shortDate(date: string) {

@@ -7,6 +7,7 @@ import { normalizePlan } from "@/lib/billing/plans";
 import { getOperatingData } from "@/lib/voom/operating-data";
 import { buildTodayMetrics } from "@/lib/voom/today-metrics";
 import { buildTodayView } from "@/lib/voom/today-view";
+import { homeNeedsYou } from "@/lib/voom/home-attention";
 import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { createAdminClient } from "@/utils/supabase/admin";
 
@@ -42,6 +43,7 @@ export default async function TodayPage() {
     dateLabel={new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "short", year: "numeric" }).format(now).replace(/^(\w+) /, "$1, ")}
     weekNumber={isoWeek(data.snapshot.today)}
     view={view}
+    needsYou={homeNeedsYou(data.attention)}
     performance={performance}
     metrics={metrics}
     ideas={data.pendingActions.slice(0, 4).map((action) => ({ id: action.id, summary: action.summary }))}

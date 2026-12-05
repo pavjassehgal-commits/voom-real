@@ -8,12 +8,15 @@ import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
+import type { HomeNeedsYou } from "@/lib/voom/home-attention";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { DismissibleNotice, QuickCreate } from "./TodayClient";
 
 type View = {
   coverage: { state: "covered" | "gaps" | "active" | "empty"; title: string; detail: string };
   attention: { state: "action" | "clear"; title: string; detail: string; href: string };
+  /** Owner-actionable facts outside the shared count (shown as separate notices). Absent on older callers. */
+  preparation?: { count: number; connectionExpired: boolean };
   next: TodayItem | null;
   days: TodayCoverageDay[];
   coordinatorInsight: { title: string; description: string } | null;
@@ -60,6 +63,7 @@ export function TodayDashboard({
   dateLabel,
   weekNumber,
   view,
+  needsYou,
   performance,
   metrics,
   ideas,
@@ -76,6 +80,12 @@ export function TodayDashboard({
   dateLabel: string;
   weekNumber: number;
   view: View;
+  /**
+   * Home's list from the shared attention model (same count as the Plan badge
+   * and the bell). Without it Home shows no list at all, never a false
+   * "caught up".
+   */
+  needsYou?: HomeNeedsYou | null;
   performance: PerformanceReport;
   metrics: TodayMetrics;
   ideas: Idea[];
@@ -97,7 +107,9 @@ export function TodayDashboard({
           <h1 className="text-[clamp(1.75rem,3vw,2rem)] font-bold leading-[1.15] tracking-[-0.04em] text-text">
             {greeting}, {firstName}
           </h1>
-          <p className="mt-0.5 text-[15px] text-text-2 sm:text-[16px]">Here’s what’s happening with your content today.</p>
+          <p className="mt-0.5 text-[15px] text-text-2 sm:text-[16px]">{needsYou && needsYou.count > 0
+            ? `${needsYou.count} ${needsYou.count === 1 ? "thing needs" : "things need"} you. ${todayCount} ${todayCount === 1 ? "post goes" : "posts go"} out today.`
+            : "Here’s what’s happening with your content today."}</p>
         </div>
         <Link href="/app/calendar" className="voom-card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:border-[var(--line-2)] lg:min-w-[300px]">
           <Icon name="cal" size={20} className="shrink-0 text-text-2" />
@@ -108,6 +120,7 @@ export function TodayDashboard({
         </Link>
       </header>
 
+      {needsYou && <NeedsYouList needsYou={needsYou} />}
       <Notices view={view} />
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[18px] md:grid-flow-row-dense md:grid-cols-2 wide:grid-flow-row wide:grid-cols-[minmax(0,0.88fr)_minmax(0,1.47fr)_minmax(0,1fr)] wide:items-start">
@@ -142,18 +155,79 @@ export function TodayDashboard({
   );
 }
 
-/** Coverage gaps and items needing the user — real workflow/coordinator state only. */
+/**
+ * Home's "Needs you" list. Count and entries come from the shared attention
+ * model, so Home, the Plan badge and the bell read the same number. It is not
+ * dismissible: an item leaves only when its real state changes. Each action
+ * opens the existing workflow for that item (Plan, Approvals, the item's
+ * editor or the Calendar); nothing is approved or changed from here.
+ */
+function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
+  const more = needsYou.count - needsYou.entries.length;
+  return (
+    <section className="voom-card min-w-0 p-5" aria-labelledby="home-needs-you">
+      <div className="flex items-center gap-2.5">
+        <h2 id="home-needs-you" className="text-[15px] font-semibold tracking-[-0.01em] text-text">Needs you</h2>
+        {needsYou.count > 0 && <span className="rounded-full bg-[var(--coral-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--coral)]">{needsYou.count}</span>}
+      </div>
+      {needsYou.count === 0 ? (
+        <p className="mt-2 text-[14px] leading-relaxed text-text-2">
+          You’re all caught up. Nothing needs your yes right now.
+          {needsYou.mediaWaits > 0 && ` ${needsYou.mediaWaits} ${needsYou.mediaWaits === 1 ? "post is" : "posts are"} still being prepared; nothing is needed from you.`}
+        </p>
+      ) : (
+        <>
+          <ul className="mt-3 flex flex-col divide-y divide-[var(--line)]">
+            {needsYou.entries.map((entry) => {
+              const when = [entry.dayLabel, entry.localTime].filter(Boolean).join(" · ");
+              const verb = entry.category === "problems" ? "Fix" : "Review";
+              return (
+                <li key={entry.key} className="flex min-w-0 flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-text">{entry.title}</p>
+                    <p className="mt-0.5 text-[12.5px] text-text-2">
+                      <span className={entry.category === "problems" ? "font-semibold text-[var(--coral)]" : "font-semibold text-[var(--brand-ink)]"}>{entry.statusLabel}</span>
+                      {when && <> · {when}</>}
+                    </p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-text-2">{entry.reason}</p>
+                  </div>
+                  <Link href={entry.href} className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[11px] border border-[var(--brand-line)] bg-surface px-4 text-[13px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)] sm:self-auto">
+                    {verb}<span className="sr-only">: {entry.title}</span> <Icon name="arrow" size={15} />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {more > 0 && (
+            <Link href="/app/plan" className="mt-3 inline-flex text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">
+              {more} more in Plan <Icon name="arrow" size={15} />
+            </Link>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Real workflow/coordinator facts the shared count does not include: an
+ * expired connection, approved items still needing media/connection/schedule,
+ * and uncovered plan dates. Dismissible for the day; they never change counts.
+ */
 function Notices({ view }: { view: View }) {
   const notices: { id: string; title: string; detail: string; href: string; cta: string }[] = [];
-  if (view.attention.state === "action") {
-    notices.push({ id: `attention-${view.days[0]?.date ?? ""}`, title: view.attention.title, detail: view.attention.detail, href: view.attention.href, cta: view.attention.href === "/app/instagram" ? "Reconnect Instagram" : view.attention.href === "/app/approvals" ? "Review approvals" : view.attention.href === "/app/plan" ? "Review marketing plan" : "Open calendar" });
+  const preparation = view.preparation;
+  if (preparation?.connectionExpired) {
+    notices.push({ id: `connection-${view.days[0]?.date ?? ""}`, title: "Instagram connection expired", detail: "Reconnect Instagram before publishing. Approved content and saved jobs are unchanged; review their time and status after reconnecting.", href: "/app/instagram", cta: "Reconnect Instagram" });
+  } else if (preparation && preparation.count > 0) {
+    notices.push({ id: `preparation-${view.days[0]?.date ?? ""}`, title: "Content needs preparation", detail: `${preparation.count} item${preparation.count === 1 ? " needs" : "s need"} media, connection or scheduling. Open the plan for the next step.`, href: "/app/plan", cta: "Review marketing plan" });
   }
   if (view.coverage.state === "gaps" || view.coverage.state === "empty") {
     notices.push({ id: `coverage-${view.days[0]?.date ?? ""}`, title: view.coverage.title, detail: view.coverage.detail, href: "/app/plan", cta: "Review marketing plan" });
   }
   if (!notices.length) return null;
   return (
-    <section className="flex flex-col gap-3" aria-label="Needs you">
+    <section className="flex flex-col gap-3" aria-label="Plan notices">
       {notices.map((notice) => (
         <DismissibleNotice key={notice.id} id={notice.id}>
           <div className="flex flex-col gap-3 rounded-[18px] bg-[var(--coral-soft)] px-5 py-3 pr-14 sm:flex-row sm:items-center sm:justify-between sm:pr-20">
