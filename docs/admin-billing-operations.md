@@ -279,3 +279,19 @@ or existing database targets. After native acceptance, isolated hosted service-r
 and native Supabase Table Editor checks remain required before Production migration/application
 release. No real account upgrade or credit grant is authorized. See the sanitized preflight
 record in `docs/evidence/admin-billing-release-preflight-20261206.json`.
+
+## Hosted preflight diagnostic — 6 December 2026
+
+The first operator-run hosted script stopped with Supabase Management API HTTP 400 before
+creating its progress record. The progress record is absent and precedes all hosted mutations,
+so this attempt made no migration, fixture, plan or credit writes. The original error handling
+hid the failing check and SQL error message. The runner now labels each check, surfaces only
+SQL error messages from the database-query endpoint, and supports a read-only diagnostic:
+
+```sh
+python3 scripts/admin-billing/hosted-acceptance.py --check-only
+```
+
+This option returns before the progress record and every hosted mutation. It does not bypass
+any release check or change the SQL migration. Inspect its output before choosing a correction;
+do not blindly rerun the mutating mode. Python syntax and the CLI help path are verified.
