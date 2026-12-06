@@ -5,6 +5,21 @@ after the 2026-11-01 merge with `main`, 73 commits). The section "What `main` bu
 map of that work; each theme points at the document the other developer wrote for it. If the
 code and this file disagree, the code wins: update this file in the same change.
 
+## Local admin billing controls — 6 December 2026 (not released)
+
+Prepared migration 0093 exposes a backend-only `voom_admin_user_accounts` view and immutable
+`voom_admin_billing_changes` form/audit table in Supabase Table Editor, plus the service-only
+`admin_change_user_billing` RPC. One transaction applies a reviewed plan change and/or a
+nonexpiring bonus-credit gift. Request-key and existing owner locks protect retries and credit
+reservation races. No change is made to Auth metadata or Supabase's built-in Users UI.
+
+Bonus funding is recorded on the canonical credit ledger as `admin_credits_used`, separate from
+monthly and starter funding. Explicit Free media is permitted only with verified admin receipt
+provenance or the existing starter image path. Automatic media never consumes bonus funding;
+upgrades do not enable automation or grant publishing consent. Billing/MARA/Plan display the
+extra pool without redefining plan prices or modes. SQL and rollback remain unapplied.
+See `docs/admin-billing-operations.md` for operator steps, migration-first rollout and limits.
+
 ## Local Wave 2.0 weekly-note persistence (3 December 2026)
 
 Plan weekly notes reuse `marketing_plans.source_summary.weeklyNotes`, keyed by the

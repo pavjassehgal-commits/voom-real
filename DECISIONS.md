@@ -732,3 +732,17 @@ No SQL/funding/YouTube/media-engine behavior changes. Local full build passes wi
 only font transport mocked because Google Fonts DNS is unavailable. Normal hosted
 build and protected-browser acceptance remain Claude's next step, with no hosted
 action authorized or performed by this correction.
+
+## 2026-12-06 — Backend complimentary plans and nonexpiring gifts (local only)
+
+Build the owner's requested controls as trusted Supabase Table Editor view/request table and
+service-only RPC. The hosted Auth Users page cannot be extended by this application; do not
+use editable user metadata or change credentials/hooks to grant product entitlements.
+
+Plans reuse businesses.plan and existing allowances. Gifts use an audited, separately allocated
+nonexpiring pool, including explicit manual media on Free, with no automatic-mode/publishing
+consent changes. Matching request keys return the original receipt; mismatched retries and stale
+expected plans fail atomically. Normal customer roles cannot see or mutate admin controls.
+Migration 0093 is prepared only; no accounts change during installation. Rollback refuses once
+any admin activity exists rather than deleting grants/audit. A future payment integration must
+reconcile manual assignments deliberately. Operator docs: docs/admin-billing-operations.md.

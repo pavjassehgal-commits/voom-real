@@ -174,7 +174,7 @@ export async function buildMarketingState(
     monthlyAllowance: creditSummary.allowance,
     usedThisMonth: creditSummary.used,
     remainingCredits: creditSummary.remaining,
-    canGenerateMedia: (canGenerateExplicitMedia(planId) || creditSummary.starterEligible === true) && (creditSummary.imageRemaining ?? creditSummary.remaining) >= 5,
+    canGenerateMedia: (canGenerateExplicitMedia(planId, "adminCreditEligible" in creditSummary && creditSummary.adminCreditEligible === true) || creditSummary.starterEligible === true) && (creditSummary.imageRemaining ?? creditSummary.remaining) >= 5,
     canUseAutopilot: canUseAutopilot(planId) && allowAutomaticPaidMedia && creditSummary.remaining >= 5,
   };
 

@@ -63,7 +63,7 @@ export default async function MaraPage() {
     effectiveMode={data.snapshot.mode}
     pending={pending.map((action) => ({ id: action.id, summary: action.summary, reason: typeof action.new_value?.reason === "string" ? action.new_value.reason : null }))}
     mediaActiveCount={mediaActive.length}
-    credits={credits ? { remaining: credits.remaining, total: credits.allowance + credits.additional + (credits.starterEligible ? 15 : 0) } : null}
+    credits={credits ? { remaining: credits.remaining, total: credits.allowance + credits.additional + (credits.starterEligible ? 15 : 0) + (credits.bonusGranted ?? 0) } : null}
     gapDates={gaps.map((gap) => gap.date)}
     disconnected={disconnected.map((entry) => entry.channel)}
     insights={insights.map((need) => ({ title: need.title, description: need.description }))}

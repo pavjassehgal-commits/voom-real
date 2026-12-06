@@ -1,3 +1,30 @@
+## Admin plan/credit functionality — 6 December 2026 (local only)
+
+New isolated branch `codex/admin-plan-credit-grants`, application source base
+`0d3a54ca605843fd77791e276fa390ff5ad0f105` (accepted local Wave 2.4 source; serving Production
+SHA not reverified for this task). No unrelated uncommitted work or Google/Memory source copied.
+Supabase Table Editor controls and service-only RPC are prepared in migration 0093; nothing
+installed or granted on hosted projects. Supabase Auth Users cannot host custom project buttons.
+
+Admin controls support plan-only, credits-only and combined operations, immutable receipts,
+request-key retries and expected-plan conflicts. Nonexpiring gifts fund explicit images/videos
+on Free without enabling modes or automatic media; monthly/starter funding remains separate.
+No credentials, hooks, account confirmation, queues, approvals or providers are changed.
+Operator/release/rollback instructions: `docs/admin-billing-operations.md`.
+
+Checks: core 57 pass /0 fail /4 intentional skips (20 new admin cases); migration-order 6/6;
+TypeScript pass; lint 0 errors/14 inherited warnings. Full final 2964 pass /214 fail /47 skip,
+with the exact same failing names in the clean source comparison (66 files). No hosted user
+journey, production build or native two-session PostgreSQL evidence claimed.
+
+Next: independent review, native two-session PostgreSQL + safe protected Supabase/PostgREST
+acceptance, then separately authorized migration-first rollout. Do not apply migration or issue
+real grants before the dependent application is deployed. No push, merge, deployment or hosted
+write is authorized by this task. No individual account, including the earlier requested mailbox,
+was upgraded. Identify the local commit with `git log -1` on this branch.
+
+---
+
 ## Wave 2 final Billing display correction — 3 December 2026 (local only)
 
 On `integration/wave-2-starter-youtube`, based on exact

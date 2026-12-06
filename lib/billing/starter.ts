@@ -13,3 +13,16 @@ export async function loadStarterCreditState(db: SupabaseClient, ownerId: string
   }
   return data as StarterCreditState;
 }
+
+export interface AdminCreditState { eligible: boolean; granted: number; used: number; remaining: number }
+
+/** Only the protected admin receipt/ledger relationship can enable gifted media. */
+export async function loadAdminCreditState(db: SupabaseClient, ownerId: string): Promise<AdminCreditState> {
+  const { data, error } = await db.rpc("admin_credit_state", { p_owner_user_id: ownerId });
+  if (error || !data || typeof data.eligible !== "boolean"
+    || ![data.granted, data.used, data.remaining].every(n => Number.isSafeInteger(n) && n >= 0)
+    || data.used + data.remaining !== data.granted || data.eligible !== (data.granted > 0)) {
+    throw new Error("Gifted credit eligibility could not be verified. Retry safely.");
+  }
+  return data as AdminCreditState;
+}

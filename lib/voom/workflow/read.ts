@@ -1,4 +1,4 @@
-import { loadStarterCreditState } from "@/lib/billing/starter";
+import { loadStarterCreditState, loadAdminCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { wordsReviewed } from "./words-receipt";
 import { normalizePlan, canGenerateExplicitMedia } from "@/lib/billing/plans";
@@ -410,6 +410,9 @@ export async function loadWorkflowSnapshot(
   const assetRows = (assets.data ?? []) as Array<{ draft_id: string; mime_type: string | null; origin: string | null; storage_path: string | null; display_name: string | null; status: string | null }>;
   const assetByDraft = new Map<string, (typeof assetRows)[number]>(assetRows.map((row) => [String(row.draft_id), row]));
   const mediaByDraft = new Map<string, { status: string; mediaType: string | null; errorCode: string | null; createdAt: string | null; updatedAt: string | null }>();
+  // Display only. Every actual submission re-verifies provenance and reserves atomically.
+  const adminCreditEligible = planId === "free" && (drafts ?? []).some(row => row.kind === "tiktok_video" || row.kind === "youtube_short")
+    ? await loadAdminCreditState(admin,ownerId).then(state=>state.eligible,()=>false) : false;
   for (const row of generations.data ?? []) {
     // Rows arrive oldest-first, so the newest generation wins. The timing and
     // reason columns are kept: the read model derives "Media generation
@@ -558,7 +561,7 @@ export async function loadWorkflowSnapshot(
       hasMedia,
       instagramMediaId: isInstagram ? instagramRow?.instagram_media_id ?? null : null,
       mediaStatus: isInstagram || nativeVideo ? media?.status ?? null : null,
-      ...(nativeVideo ? { canGenerateNativeVideo: canGenerateExplicitMedia(planId),
+      ...(nativeVideo ? { canGenerateNativeVideo: canGenerateExplicitMedia(planId,adminCreditEligible),
         mediaGenerationError: media?.status === "failed" ? videoJobSafeError(media.errorCode) : null } : {}),
       mediaPreviewUrl: null,
       mediaMimeType: hasMedia && typeof asset?.mime_type === "string" ? asset.mime_type : null,

@@ -19,7 +19,7 @@ async function business(owner,plan='free',mode){
   const {rows}=await db.query('insert into businesses(owner_user_id,plan,automation_level) values($1,$2,$3) returning *',[owner,plan,mode??null]);return rows[0];
 }
 const call=async(name,args)=>{
-  const signatures={starter_credit_state:['p_owner_user_id'],media_credit_balance:['p_owner_user_id','p_now'],reserve_media_credits:['p_owner_user_id','p_generation_id','p_media_type','p_credits','p_source'],settle_media_credits:['p_owner_user_id','p_generation_id'],refund_media_credits:['p_owner_user_id','p_generation_id']};
+  const signatures={admin_credit_state:['p_owner_user_id'],starter_credit_state:['p_owner_user_id'],media_credit_balance:['p_owner_user_id','p_now'],reserve_media_credits:['p_owner_user_id','p_generation_id','p_media_type','p_credits','p_source'],settle_media_credits:['p_owner_user_id','p_generation_id'],refund_media_credits:['p_owner_user_id','p_generation_id']};
   const keys=signatures[name];assert.ok(keys,`unexpected RPC ${name}`);
   const values=keys.map(key=>args[key]);if(name==='media_credit_balance'&&!values[1])values[1]=new Date().toISOString();
   return (await db.query(`select public.${name}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) as value`,values)).rows[0].value;
@@ -28,7 +28,7 @@ const admin={async rpc(name,args){try{return {data:await call(name,args),error:n
 const state=owner=>loadStarterCreditState(admin,owner);
 const debit=(owner,id=randomUUID(),media='image',credits=5,source='user_request')=>call('reserve_media_credits',{p_owner_user_id:owner,p_generation_id:id,p_media_type:media,p_credits:credits,p_source:source});
 const guard=(owner,id=randomUUID(),extra={})=>guardAndReserveMedia(admin,{ownerId:owner,planId:'free',mode:'assisted',allowAutomaticPaidMedia:false,mediaType:'image',source:'user_request',generationId:id,...extra});
-async function rows(owner){return (await db.query('select to_jsonb(l)-\'starter_credits_used\' as value from voom_credit_ledger l where owner_user_id=$1 order by generation_id',[owner])).rows}
+async function rows(owner){return (await db.query('select to_jsonb(l)-\'starter_credits_used\'-\'admin_credits_used\' as value from voom_credit_ledger l where owner_user_id=$1 order by generation_id',[owner])).rows}
 before(async()=>{
   h=await createSupabaseLite({stopBefore:'0087'});db=h.db;
   oldFree=await auth('2000-01-01');oldPro=await auth('2000-01-01');oldMax=await auth('2000-01-01');

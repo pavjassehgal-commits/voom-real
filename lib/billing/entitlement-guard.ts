@@ -31,7 +31,7 @@
  * Missing any condition = do not call provider. Planning must continue even when media is blocked.
  */
 
-import { loadStarterCreditState } from "./starter";
+import { loadStarterCreditState, loadAdminCreditState } from "./starter";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getPlanConfig, type PlanId, canUseAutomationMode, canGenerateExplicitMedia, canGenerateAutomaticMedia } from "./plans";
 import { creditCostForMedia, type CreditMediaType } from "./credits";
@@ -132,14 +132,18 @@ export async function guardAndReserveMedia(
     }
   } else {
     let starter = null;
+    let adminCredits = null;
     if(input.planId === "free") {
-      try {starter=await loadStarterCreditState(admin,input.ownerId);}
+      try {
+        starter=await loadStarterCreditState(admin,input.ownerId);
+        if (!(starter.eligible && input.mediaType === "image")) adminCredits=await loadAdminCreditState(admin,input.ownerId);
+      }
       catch {return {allow:false,reason:'starter_eligibility_unavailable',code:'safety_blocked',credits,message:'Your credit eligibility could not be verified. Retry safely.'};}
     }
     const trialImage = starter?.eligible === true && input.mediaType === "image";
     // Balance remains an atomic SQL decision; this narrows only the plan gate.
     // Explicit user request path
-    if (!canGenerateExplicitMedia(input.planId) && !trialImage) {
+    if (!canGenerateExplicitMedia(input.planId, adminCredits?.eligible === true) && !trialImage) {
       return {
         allow: false,
         reason: "plan does not allow explicit media",

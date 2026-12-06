@@ -33,6 +33,10 @@ export interface CreditSummary {
   starterEligible?: boolean;
   ordinaryRemaining?: number;
   imageRemaining?: number;
+  adminCreditEligible?: boolean;
+  bonusGranted?: number;
+  bonusUsed?: number;
+  bonusRemaining?: number;
 }
 
 export interface ReserveInput {
@@ -46,12 +50,12 @@ export interface ReserveInput {
 }
 
 export type ReserveResult =
-  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; reservationId?: string; starterFunded?: boolean }
+  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; reservationId?: string; starterFunded?: boolean; bonusFunded?: boolean; adminCreditEligible?: boolean }
   | { ok: false; reason: "insufficient_credits" | "plan_not_allowed" | "invalid"; remaining: number; allowance: number; used: number; message: string };
 
 
 type ReserveCreditsRpcResult =
-  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; starterFunded?: boolean }
+  | { ok: true; already?: boolean; remaining: number; allowance: number; used: number; starterFunded?: boolean; bonusFunded?: boolean; adminCreditEligible?: boolean }
   | { ok: false; reason?: string; remaining?: number | null; allowance?: number | null; used?: number | null };
 
 interface RefundCreditsRpcResult {
@@ -146,17 +150,23 @@ export async function getCreditSummary(
 
   try {
     const {data,error}=await admin.rpc('media_credit_balance',{p_owner_user_id:ownerId,p_now:now.toISOString()});
+    // Zero defaults support old summaries during migration-first rollout when no admin grant exists.
+    const bonusGranted=data?.bonusGranted??0, bonusUsed=data?.bonusUsed??0, bonusRemaining=data?.bonusRemaining??0;
+    const adminCreditEligible=data?.adminCreditEligible??false;
     if(error || !data || typeof data.starterEligible!=='boolean'
+      || typeof adminCreditEligible!=='boolean' || adminCreditEligible!==(bonusGranted>0)
+      || ![bonusGranted,bonusUsed,bonusRemaining].every(n=>Number.isSafeInteger(n)&&n>=0)
+      || bonusUsed+bonusRemaining!==bonusGranted
       || !['allowance','additional','used','remaining','ordinaryRemaining','starterRemaining','imageRemaining'].every(key=>Number.isSafeInteger(data[key])&&data[key]>=0)
       || data.starterRemaining>15 || (!data.starterEligible&&data.starterRemaining!==0)
-      || data.remaining!==data.ordinaryRemaining+data.starterRemaining) throw new Error('credit_summary_unavailable');
+      || data.remaining!==data.ordinaryRemaining+data.starterRemaining+bonusRemaining) throw new Error('credit_summary_unavailable');
     const label = data.starterEligible
       ? `${data.starterRemaining} starter image credits · ${data.ordinaryRemaining} monthly credits remaining`
-      : `${data.remaining} / ${data.allowance+data.additional} remaining this month`;
-    return {...data,plan:planId,resetAt:resetAt.toISOString(),periodStart:periodStart.toISOString(),label};
+      : `${data.ordinaryRemaining} / ${data.allowance+data.additional} remaining this month`;
+    return {...data,adminCreditEligible,bonusGranted,bonusUsed,bonusRemaining,plan:planId,resetAt:resetAt.toISOString(),periodStart:periodStart.toISOString(),label:adminCreditEligible?`${label} · ${bonusRemaining} gifted credits (no expiry)`:label};
   } catch(reason) {
     if(options.strict) throw reason;
-    return {plan:planId,allowance,additional:0,used:0,remaining:0,ordinaryRemaining:0,starterRemaining:0,starterEligible:false,imageRemaining:0,
+    return {plan:planId,allowance,additional:0,used:0,remaining:0,ordinaryRemaining:0,starterRemaining:0,starterEligible:false,imageRemaining:0,adminCreditEligible:false,bonusGranted:0,bonusUsed:0,bonusRemaining:0,
       resetAt:resetAt.toISOString(),periodStart:periodStart.toISOString(),label:'Credits unavailable — retry to refresh'};
   }
 }
@@ -167,9 +177,8 @@ export async function reserveCredits(admin: SupabaseClient, input: ReserveInput)
   const config = getPlanConfig(planId);
   const credits = input.credits ?? creditCostForMedia({ mediaType: input.mediaType });
 
-  if (!config.allowsExplicitMedia && input.source === "user_request" && input.mediaType !== "image") {
-    return { ok: false, reason: "plan_not_allowed", remaining: 0, allowance: config.monthlyCredits, used: 0, message: `Your ${config.name} plan does not include AI media generation. Upgrade to Pro or Max to generate with MARA.` };
-  }
+  // Explicit plan/starter/admin-gift authorization is enforced by the same
+  // atomic SQL reservation; a Free gift must not be rejected as a paid plan here.
   if (input.source === "autopilot" && !config.allowsAutomaticMedia) {
     return { ok: false, reason: "plan_not_allowed", remaining: 0, allowance: config.monthlyCredits, used: 0, message: `Automatic media generation is available on Max plan only.` };
   }
@@ -188,7 +197,7 @@ export async function reserveCredits(admin: SupabaseClient, input: ReserveInput)
       if (result.ok) {
         if(!['remaining','allowance','used'].every(key=>Number.isSafeInteger((result as unknown as Record<string,unknown>)[key])&&Number((result as unknown as Record<string,unknown>)[key])>=0)
           || typeof result.starterFunded!=='boolean'
-          || (planId==='free'&&result.starterFunded!==true)) throw new Error('credit_provenance_unavailable');
+          || (planId==='free'&&result.starterFunded!==true&&!(result.bonusFunded===true&&result.adminCreditEligible===true))) throw new Error('credit_provenance_unavailable');
         if (result.already) {
           const summary = await getCreditSummary(admin, input.ownerId, planId, now);
           return { ok: true, already: true, remaining: summary.remaining, allowance: summary.allowance, used: summary.used, starterFunded: result.starterFunded };

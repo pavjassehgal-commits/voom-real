@@ -84,8 +84,8 @@ export function canUseAutomationMode(planId: PlanId, mode: AutomationModeValue, 
   return getPlanConfig(planId).allowedModes.includes(mode) || (planId === "free" && starterEligible && mode === "assisted");
 }
 
-export function canGenerateExplicitMedia(planId: PlanId): boolean {
-  return getPlanConfig(planId).allowsExplicitMedia;
+export function canGenerateExplicitMedia(planId: PlanId, adminCreditEligible = false): boolean {
+  return getPlanConfig(planId).allowsExplicitMedia || (planId === "free" && adminCreditEligible);
 }
 
 export function canGenerateAutomaticMedia(planId: PlanId): boolean {

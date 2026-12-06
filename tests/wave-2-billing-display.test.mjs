@@ -47,3 +47,13 @@ test('actual Billing panel passes its existing summary into the tested display',
   const page=await readFile(new URL('../app/app/(shell)/settings/page.tsx',import.meta.url),'utf8');
   assert.match(page,/<BillingModes plan=\{plan\} summary=\{creditSummary\} \/>/);
 });
+
+
+test('admin gifts display explicit media without granting modes or contradicting starter limits',()=>{
+ for(const eligible of [false,true]){
+  const html=render('free',{plan:'free',starterEligible:eligible,adminCreditEligible:true});
+  assert.equal(modes(html),eligible?'Manual, Assisted':'Manual');
+  assert.match(html,/Admin-gifted credits can separately fund images and videos/);
+  assert.doesNotMatch(html,/No monthly credits, AI video/);
+ }
+});
