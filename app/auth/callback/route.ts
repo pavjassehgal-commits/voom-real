@@ -41,6 +41,9 @@ export async function GET(request: NextRequest) {
       if(data.user)await queueWelcome(data.user.id);
       redirect(next);
     }
+    if (error.status === 403 && error.message.includes("VOOM_GOOGLE_ADMISSION:")) {
+      redirect("/login?error=google_not_eligible");
+    }
     const errorCode = (error as { code?: unknown }).code;
     if (signupLink && typeof errorCode === "string" && CONFIRMED_BUT_NOT_SIGNED_IN.has(errorCode)) {
       redirect("/login?notice=email_confirmed");
