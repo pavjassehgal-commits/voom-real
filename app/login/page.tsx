@@ -10,6 +10,8 @@ const SAFE_ERRORS: Record<string, string> = {
   google_failed:
     "Google sign-in didn't complete. Please try again, or log in with your email.",
   google_unavailable: "Google sign-in is currently unavailable. Please log in with your email.",
+  google_not_eligible:
+    "Google sign-in isn't enabled for this account. Please log in with your email and password.",
 };
 const SAFE_NOTICES: Record<string, string> = {
   password_reset: "Your password has been updated. Log in with your new password.",

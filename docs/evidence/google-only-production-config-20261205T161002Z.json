@@ -1,0 +1,44 @@
+{
+  "project_ref": "spqkkbznzxxkdtexyqzh",
+  "outcome": "SUPABASE_CONFIG_AND_GATE_PASS",
+  "checks": {
+    "dedicated_client_id_matches": true,
+    "secret_saved_presence_only": true,
+    "google_disabled": true,
+    "admission_hook_enabled": true,
+    "admission_hook_uri_matches": true,
+    "only_admission_hook_enabled": true
+  },
+  "production_mutations": 0,
+  "auth_probes": 0,
+  "secret_value_recorded": false,
+  "limits": [
+    "Secret presence is not an OAuth credential-validity test.",
+    "YouTube Cloud client/Vercel settings cannot be independently verified by this Supabase-only inspection.",
+    "An account-state fingerprint difference can reflect ordinary account activity; it is not proof of compromise."
+  ],
+  "email_configuration_checks": {
+    "external_email_enabled": "PASS",
+    "disable_signup": "PASS",
+    "mailer_autoconfirm": "PASS",
+    "security_manual_linking_enabled": "PASS",
+    "external_anonymous_users_enabled": "PASS",
+    "mailer_secure_email_change_enabled": "PASS",
+    "security_update_password_require_reauthentication": "PASS",
+    "security_update_password_require_current_password": "PASS"
+  },
+  "database_checks": {
+    "oauth_closed": true,
+    "approvals_empty": true,
+    "cohort_count": 31,
+    "census_matches": true,
+    "user_count": 31,
+    "identity_count": 31,
+    "uuid_inventory_unchanged": true,
+    "full_account_fingerprint_unchanged": true,
+    "identity_fingerprint_unchanged": true,
+    "migration_source_matches": true,
+    "hook_source_matches": true
+  },
+  "youtube_configuration": "NOT TESTED: no YouTube mutation performed; independent live setting comparison unavailable"
+}

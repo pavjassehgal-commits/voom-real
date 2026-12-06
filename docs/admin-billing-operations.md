@@ -1,6 +1,43 @@
 # Admin plan changes and gifted credits
 
-## Status
+## Current release status — 6 December 2026
+
+Native PostgreSQL 17.6 acceptance **10/10 PASS**, provided by the operator's normal Mac Terminal.
+The migration checksum matches the original candidate exactly. The combined release merges
+exact deployed Google source `206f1e601fef66b6299b2e49bde01955a53f4418` into the admin candidate;
+all three Google runtime files remain byte-identical. Its Git archive checksum exactly matches
+the accepted deployment record for `dpl_B8XuTzJP6wf2CSP7jwbiR9GEerbg`. Focused combined checks
+**51/51 PASS**; typecheck PASS. The test-only Supabase scaffold now includes the Auth role needed
+by existing migration 0091. Production Google code/configuration has not been changed.
+
+Release remains pending isolated hosted API/Table Editor acceptance and a successful deployment
+build. Local default build cannot follow the shared dependency symlink; webpack fallback reaches
+Google Font fetching and fails because this execution session cannot resolve the network. No
+production build PASS is claimed. The normal Mac Terminal can reach both API hosts (308/404),
+while this execution session still fails DNS.
+
+The next executable step, from this worktree with clean committed source, is:
+
+```sh
+python3 scripts/admin-billing/hosted-acceptance.py
+```
+
+This script uses existing authenticated Supabase/Vercel access, never asks for or prints keys,
+and **refuses every Production write**. It checks matching billing prerequisites, disabled staging
+cron jobs, safe staging configuration, and live Google preservation. It applies only 0093 in
+`qcdpegwjofrqnfudyrqq`, creates four brand-new `example.invalid` fixtures, tests service-role HTTP
+plan/gift/retry/reservation/permission behavior, and leaves one fixture for the real Table Editor
+form check. No real account is upgraded or gifted, no provider is called, and no app is deployed.
+The fixtures and append-only test receipts remain in isolated staging for review; they are not
+deleted by the script. It records progress before hosted writes and refuses blind reruns. If it
+stops, inspect its saved record before continuing. Successful output ends with
+`STAGING_POSTGREST_ACCEPTANCE_PASS_UI_PENDING`; real Table Editor and build/deployment remain.
+
+The sections below record the original implementation and verification history. Historical
+"not authorized" statements are superseded by the user's explicit release authorization; the
+prohibition on real account upgrades or credit gifts remains.
+
+## Original implementation status
 
 Implemented locally on `codex/admin-plan-credit-grants`, from accepted local Wave 2.4 application
 source `0d3a54ca605843fd77791e276fa390ff5ad0f105`. This task did not re-verify the serving
@@ -203,3 +240,42 @@ rules, queues, social accounts or publishing were changed. No paid generation wa
 - `supabase/migrations/0093_admin_plan_credit_grants.sql`
 - `supabase/rollbacks/0093_admin_plan_credit_grants.sql`
 - `tests/admin-plan-credit-grants.test.mjs`
+
+## Authorized release resumption — 6 December 2026
+
+Release is **blocked before any Production change**. Candidate `bee566313e7269605d8233f2ce13be4d4161ec74`
+is clean at the start of this resumption. Browser inspection confirms current deployment
+`dpl_B8XuTzJP6wf2CSP7jwbiR9GEerbg`; matching Google release evidence reports source
+`206f1e601fef66b6299b2e49bde01955a53f4418`. The CLI-uploaded deployment does not expose a Git
+source SHA in its visible detail page. That source must still be reconciled before deployment;
+**do not deploy the original admin candidate unchanged**, as it predates the live Google work.
+The parallel Google worktree contains uncommitted work and must not be reset or copied blindly.
+
+A read-only Production SQL query confirmed ledger entries 0087, 0091 and 0092, with no 0093,
+and confirmed `voom_admin_billing_changes` is absent. Number 0093 is therefore available at this
+preflight, subject to an immediate recheck before application. No hosted migration was applied.
+No Google provider, hook, admission policy, account, identity, session or deployment was changed.
+
+Both API hostnames (`api.vercel.com`, `api.supabase.com`) still fail DNS resolution from this
+execution session. Vercel CLI 66.6.0 `whoami` reports `network_error`, not an authentication
+rejection. Browser Vercel access is authenticated as `pavjassehgal-commits`.
+
+Prepared a disposable Unix-socket-only native runner with ten independent-session checks:
+zero-activity installation; concurrent RPC and Table Editor duplicate keys; grant/reservation;
+plan/reservation; stale competing upgrades; grant/refund in both orders; overspend prevention;
+and service-role/customer-role isolation. It uses only synthetic `example.invalid` fixtures in
+a fresh temporary cluster, never dotenv or hosted credentials. Syntax checks pass. Execution
+**did not reach any check**: PostgreSQL initialization failed with `shmget: Operation not permitted`.
+There is no native contention PASS, hosted PostgREST PASS or Table Editor acceptance PASS.
+
+Run from this worktree in a normal local execution session that permits PostgreSQL shared memory:
+
+```sh
+bash scripts/admin-billing/run-native.sh /usr/local/bin/node /Users/pavjassingh/Documents/voom-e1-pg/node_modules/@embedded-postgres/darwin-arm64/native/bin /Users/pavjassingh/Documents/voom-e1-pg/node_modules/pg/lib/index.js
+```
+
+The runner always stops its own disposable server on exit and retains logs. It refuses hosted
+or existing database targets. After native acceptance, isolated hosted service-role PostgREST
+and native Supabase Table Editor checks remain required before Production migration/application
+release. No real account upgrade or credit grant is authorized. See the sanitized preflight
+record in `docs/evidence/admin-billing-release-preflight-20261206.json`.

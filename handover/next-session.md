@@ -1,3 +1,19 @@
+## Admin release resumption — 6 December 2026
+
+User authorized functionality release, forbidding real account upgrades and credit grants.
+Original SQL 0093 unchanged; PostgreSQL 17.6 independent-session acceptance 10/10 PASS in the
+user Terminal. Screenshot checksum matches exact migration. Combined source merges deployed
+Google commit 206f1e601fef66b6299b2e49bde01955a53f4418, archive checksum verified against its
+accepted deployment evidence. Three Google runtime files byte-identical. 51 focused tests PASS;
+typecheck PASS. Local build blocked by shared node_modules root; webpack fallback blocked by
+Google Fonts network. Execution-session DNS fails, normal user Terminal API connectivity works.
+Next run `python3 scripts/admin-billing/hosted-acceptance.py` from clean committed source. This
+only writes isolated staging and uses fresh synthetic fixtures. Real native Table Editor check,
+protected application build, final Production preflight, 0093 and app rollout still pending.
+No hosted or Production writes in this resumption. Read docs/admin-billing-operations.md first.
+
+---
+
 ## Admin plan/credit functionality — 6 December 2026 (local only)
 
 New isolated branch `codex/admin-plan-credit-grants`, application source base
@@ -24,6 +40,11 @@ write is authorized by this task. No individual account, including the earlier r
 was upgraded. Identify the local commit with `git log -1` on this branch.
 
 ---
+## Google release baseline corrected to accepted Wave 2.4 — 5 December 2026
+
+DO NOT DEPLOY stale Google candidate 9f8cf70d6c4d7a8161bfb1efdb1e9c98a6f0941d. Correct baseline is owner-recorded accepted Production 0d3a54ca605843fd77791e276fa390ff5ad0f105, resolved in the separate root Git repository and locally imported into this repository. Isolated branch release/google-controlled-wave24-20261205 starts directly at that commit. Wave 0–2.4 application, YouTube and all 77 baseline migration files are preserved byte-for-byte. Nine Google wiring files already equal tested f57f561, so there are no runtime application changes. Only exact tested SQL/receipt/evidence and release documents are added; this note is the sole existing-file edit.
+
+Integration source/hash/ancestry checks PASS; reuse 17 hosted and 41 local passes, no suites replayed. 0091 is already installed: DO NOT REAPPLY. Wrapper remains unnumbered/disarmed and uninstalled; Google disabled and oauth_open=false. No deployment/Production/account/YouTube changes. Protected deployment prerequisites and exact archive-based --prod --skip-domain command: handover/google-wave24-release.md. Evidence: docs/evidence/google-wave24-integration-20261205.json. Verify protection and current retained rollback reference before separately authorized deployment; current task stops at commit/instructions.
 
 ## Wave 2 final Billing display correction — 3 December 2026 (local only)
 

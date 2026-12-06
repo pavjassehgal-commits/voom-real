@@ -1,0 +1,41 @@
+{
+  "branch": "codex/legacy-auth-access-gate-slice1",
+  "baseline_commit": "d1ef0a15656e33bf7cccbb6290fc6fbb00c1530d",
+  "local_checks": {
+    "policy_and_permissions": 25,
+    "callback_execution": 6,
+    "sandbox_fixture_sql": 1,
+    "runner_and_readonly_preflight": 9,
+    "total_pass": 41,
+    "fail": 0
+  },
+  "hosted": {
+    "outcome": "NOT TESTED",
+    "reason": "DNS failed before fixture creation or mutation",
+    "planned_not_tested": 17,
+    "fixtures_created": 0,
+    "restoration": "NOT REQUIRED"
+  },
+  "source_sha256": {
+    "supabase/proposed/google-controlled-admission.sql": "810ef7d4493181ae7db93013f662781f6de00c151a535c8ffa889054505c63b6",
+    "scripts/auth/validate-google-controlled-admission.py": "b9497c11789b7871624acf5db6f021df722affb3ebf56506b6cfdfe10c01cd8c",
+    "scripts/auth/inspect-google-production-release.py": "7caf9436ccfaf0c78213ecf7e09bf59bc10f6786dd823bcee0eb8d90d69bce93",
+    "tests/google-controlled-admission.test.mjs": "31ec172c456cd28da60058ab2cc9ee6cc71da169716864e909044c23ef60993c",
+    "tests/google-controlled-callback.test.mjs": "bea1d4be80ecaf6de63c3129344a2cb584e2ceff93f3eef3ce5a19985c3f015e",
+    "tests/google-controlled-fixture.test.mjs": "edfa86e03256631aa458aaefcf86b3283742aae434e7e7e402a48391307bdaaf",
+    "tests/google_controlled_runner_test.py": "524a8124e23895ae48a6c4c2bd5738122af7c02b07c12b8c79907c5b25b57802"
+  },
+  "original_0091_unchanged": true,
+  "designated_email_sha256": "c5a186c0a65ac497cf363b8e8b22c832776e24da75cdb16123793db70d1fed76",
+  "production_test_target_absence": "NOT TESTED",
+  "current_production_deployment_sha": "NOT VERIFIED",
+  "production_writes": 0,
+  "tests_replayed": false,
+  "general_admission": "Must remain closed in controlled mode",
+  "limits": [
+    "Hosted new policy NOT TESTED; DNS failed before mutations",
+    "Current Production deployment SHA and target eligibility not verified",
+    "OAuth fields injected through actual Auth role are not a real Google callback",
+    "Requests authorized before expiry/disarm can finish afterward; no instant JWT revocation or certified request drain claimed"
+  ]
+}

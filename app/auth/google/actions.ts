@@ -23,8 +23,24 @@ export async function continueWithGoogle(): Promise<void> {
     redirect("/login?error=google_unavailable");
   }
   const origin = (await headers()).get("origin");
-  const redirectTo = new URL("/auth/callback", resolveSiteUrl(origin));
-  redirectTo.searchParams.set("next", "/app");
+  // Opt in only on the protected controlled-test deployment. Vercel supplies
+  // this hostname; request headers cannot choose a callback destination.
+  let callbackBase = resolveSiteUrl(origin);
+  if (process.env.VOOM_GOOGLE_AUTH_DEPLOYMENT_CALLBACK === "true") {
+    const host = process.env.VERCEL_URL ?? "";
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.vercel\.app$/.test(host)) {
+      redirect("/login?error=google_unavailable");
+    }
+    callbackBase = new URL(`https://${host}`);
+    if (origin !== callbackBase.origin) {
+      redirect("/login?error=google_unavailable");
+    }
+  }
+  const redirectTo = new URL("/auth/callback", callbackBase);
+  // Public callback defaults to /app; keep its URL byte-exact with the allowlist.
+  if (process.env.VOOM_GOOGLE_AUTH_DEPLOYMENT_CALLBACK === "true") {
+    redirectTo.searchParams.set("next", "/app");
+  }
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
