@@ -480,3 +480,11 @@ recovery cache/previews/counts, and fully navigates to login. Durable Brand Kit 
 Words-only weekly mutation now uses `confirmPlanWords`: fresh owned row, withdrawal check and
 shared words-validation/CAS write, without the picture quote/readback DTO. Initial weekly
 preflight and durable batch claims/results remain; paid and final approval paths are unchanged.
+
+### Google self-service account ownership enrollment (isolated candidate)
+
+`/api/auth/connect-google` and Settings → Account details add fresh password + independently verified Google OIDC proof before a UUID-scoped ownership approval. `lib/auth/google-connect-*` validates Google signatures/nonces and orchestrates the one-use request. Migration 0094 keeps private proof audit/request state, service-only approval RPC and future password-first enrollment. The existing Google OAuth callback and identity linking remain Supabase-managed. Feature is off unless explicitly configured; no Production activation accompanies these source changes. See `docs/releases/google-self-service-connect.md` for limits and release/rollback.
+
+### Google Connect expiry and accepted browser behavior
+
+The candidate returns the original DB request deadline and remaining time to a browser guard in `lib/auth/google-connect-window.ts`. The guard removes the Google iframe at expiry; private request-status GET checks the current UUID/session/cookie/DB binding before a Google credential can be submitted. Native timer calls retain their browser global receiver. The API GET uses the required NextRequest type. Real isolated sandbox ownership proof, audited approval and same-UUID Google login passed; the temporary sandbox gate was closed. See `docs/releases/google-connect-acceptance-status.md`. Local server/trust records are excluded from the release.

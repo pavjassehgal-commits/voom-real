@@ -732,3 +732,11 @@ No SQL/funding/YouTube/media-engine behavior changes. Local full build passes wi
 only font transport mocked because Google Fonts DNS is unavailable. Normal hosted
 build and protected-browser acceptance remain Claude's next step, with no hosted
 action authorized or performed by this correction.
+
+## 2026-12-06 — Independent dual proof for self-service Google enrollment
+
+Use a fresh password-only Supabase session plus a nonce-bound, server-verified Google Identity Services OIDC token to authorize one UUID. An automatically linked identity or matching email never supplies ownership proof. Existing supported Google login links the verified confirmed-email identity afterward; no manual identity writes or global manual-linking flag. Use `jose` for signature/claims verification. Keep raw credentials/tokens out of audit. Unsupported MFA/SSO, conflicting accounts and mismatched addresses require support. Enroll future password-first registrations for the same hook restriction; preserve existing Google-first eligibility and frozen legacy census. This is an isolated, disabled-by-default candidate requiring protected staging acceptance and separate Production authorization.
+
+## 2026-12-08 — Preserve browser timer receiver and completed acceptance
+
+Keep the existing ten-minute DB limit and fail-closed stale-session checks. Wrap native browser timer methods with their global receiver to correct the observed Chrome Illegal invocation. The required NextRequest GET parameter satisfies Next's generated type contract without changing runtime behavior. Reuse the 52 + 26 passing checks, two timer regressions, type/lint results and successful real sandbox dual-proof and same-UUID native Google sign-in. Local HTTPS operational records remain outside the release. Production migration, OAuth origin, deployment and promotion require separate authorization; preserve existing admission, ownership protection and quarantine. See `docs/releases/google-self-service-connect.md`.

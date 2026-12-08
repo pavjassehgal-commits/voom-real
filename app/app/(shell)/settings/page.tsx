@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ConnectGoogle } from "@/components/voom/settings/ConnectGoogle";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useVoomActions, useVoomState } from "@/lib/voom/store";
 import { Q_CHANNELS } from "@/lib/voom/onboardingData";
@@ -350,6 +351,7 @@ export default function SettingsPage() {
 
           {section === "account" && (
             <Panel title="Account details" hint="Your personal details in this workspace.">
+              <ConnectGoogle />
               <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
                 <Field label="Name"><input className={cx(BTN.field, "w-full")} value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder="Your name" /></Field>
                 <Field label="Email" hint="The address you sign in with."><input className={cx(BTN.field, "w-full bg-surface-2 text-text-2")} value={email ?? ""} readOnly aria-readonly="true" /></Field>
