@@ -1,0 +1,371 @@
+/**
+ * PostOnce TikTok adapter foundation — mocked contract tests.
+ *
+ * NOTHING here contacts PostOnce or TikTok. Every response comes from a fake
+ * fetch shaped from PostOnce's public OpenAPI (v1.0.0-alpha) and from the
+ * behaviour observed in the isolated POC on 2026-12-09:
+ *   - GET /v1/accounts?external_user_id → { data: [{ id, platform, username, status, external_user_id }] }
+ *   - creator-info for a PRIVATE creator → no PUBLIC_TO_EVERYONE option
+ *   - POST /v1/drafts: 201 → identical replay 201 with the SAME id → changed body 409 idempotency_key_reused
+ */
+import "./helpers/server-only-shim.mjs";
+
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import test from "node:test";
+
+const configMod = await import("../lib/postonce/config.ts");
+const tenantMod = await import("../lib/postonce/tenant.ts");
+const clientMod = await import("../lib/postonce/client.ts");
+const adapterMod = await import("../lib/postonce/tiktok-adapter.ts");
+
+const root = new URL("../", import.meta.url);
+const read = (path) => readFile(new URL(path, root), "utf8");
+
+const API_KEY = "po_live_TESTONLY_not_a_real_key_0123456789";
+const SECRET = "s".repeat(48);
+const ENABLED_ENV = { POSTONCE_TIKTOK_ADAPTER_ENABLED: "true", POSTONCE_API_KEY: API_KEY, POSTONCE_EXTERNAL_ID_SECRET: SECRET };
+const BUSINESS_A = "11111111-1111-4111-8111-111111111111";
+const BUSINESS_B = "99999999-9999-4999-8999-999999999999";
+const ACCOUNT_A = "596a712a-0000-4000-8000-00000000000a";
+const ACCOUNT_B = "596a712a-0000-4000-8000-00000000000b";
+const config = { apiKey: API_KEY, externalIdSecret: SECRET };
+const extA = tenantMod.postOnceExternalUserId(BUSINESS_A, SECRET);
+const extB = tenantMod.postOnceExternalUserId(BUSINESS_B, SECRET);
+
+const json = (status, body) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Fake PostOnce: two tenants, idempotent drafts, programmable failures. Records every call. */
+function fakePostOnce({ accountsByExt = null, creatorInfo = null, failures = {} } = {}) {
+  const calls = [];
+  const drafts = new Map(); // idempotency key -> { id, content }
+  let nextDraft = 1;
+  const accounts = accountsByExt ?? {
+    [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extA }],
+    [extB]: [{ id: ACCOUNT_B, platform: "tiktok", username: "otherbrand", status: "active", external_user_id: extB }],
+  };
+  const infoFor = creatorInfo ?? {
+    [ACCOUNT_A]: { account_id: ACCOUNT_A, creator_nickname: "vibeblingmerch", creator_username: "vibeblingmerch", privacy_level_options: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"], comment_disabled: false, duet_disabled: true, stitch_disabled: true, max_video_post_duration_sec: 3600 },
+    [ACCOUNT_B]: { account_id: ACCOUNT_B, creator_nickname: "Other", creator_username: "otherbrand", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY"], comment_disabled: false, duet_disabled: false, stitch_disabled: false, max_video_post_duration_sec: 600 },
+  };
+  async function fetchImpl(href, init) {
+    const url = new URL(href);
+    const call = { method: init.method, url: href, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined, redirect: init.redirect, signal: init.signal };
+    calls.push(call);
+    const op = url.pathname.endsWith("/creator-info") ? "creator" : url.pathname.endsWith("/v1/drafts") ? "draft" : url.pathname.endsWith("/v1/accounts") ? "accounts" : "other";
+    const failure = failures[op]?.shift?.();
+    if (failure === "timeout") {
+      return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+    }
+    if (failure === "network") throw new TypeError("fetch failed");
+    if (failure === "garbage") return new Response("<html>oops</html>", { status: 200 });
+    if (typeof failure === "number") return json(failure, { error: { code: failure === 409 ? "conflict_other" : "provider_error", message: "x" } });
+    if (op === "accounts") return json(200, { data: accounts[url.searchParams.get("external_user_id")] ?? [] });
+    if (op === "creator") {
+      const id = decodeURIComponent(url.pathname.split("/").at(-3));
+      return infoFor[id] ? json(200, { data: infoFor[id] }) : json(404, { error: { code: "account_not_found" } });
+    }
+    if (op === "draft") {
+      const key = init.headers["Idempotency-Key"];
+      const existing = drafts.get(key);
+      if (existing && existing.content !== call.body.content) return json(409, { error: { code: "idempotency_key_reused", message: "Idempotency key reused with a different body." } });
+      if (existing) return json(201, { data: { id: existing.id } });
+      const id = `draft-${nextDraft++}`;
+      drafts.set(key, { id, content: call.body.content });
+      return json(201, { data: { id } });
+    }
+    return json(404, { error: { code: "not_found" } });
+  }
+  return { fetchImpl, calls, drafts };
+}
+
+function build(options = {}, clientOptions = {}) {
+  const fake = fakePostOnce(options);
+  const client = clientMod.createPostOnceClient({ apiKey: API_KEY, fetchImpl: fake.fetchImpl, ...clientOptions });
+  return { fake, client, adapter: adapterMod.createPostOnceTikTokAdapter({ config, client }) };
+}
+
+async function rejectsWith(promise, check) {
+  let caught = null;
+  try { await promise; } catch (error) { caught = error; }
+  assert.ok(caught, "expected a rejection");
+  check(caught);
+  return caught;
+}
+
+// ---------------------------------------------------------------- config
+test("config: disabled by default and fails closed on anything but an explicit, complete setup", () => {
+  assert.equal(configMod.readPostOnceConfig({}), null);
+  assert.equal(configMod.isPostOnceAdapterEnabled({}), false);
+  for (const flag of ["TRUE", "1", "yes", "on", " true x", ""]) {
+    assert.equal(configMod.readPostOnceConfig({ ...ENABLED_ENV, POSTONCE_TIKTOK_ADAPTER_ENABLED: flag }), null, `flag ${flag}`);
+  }
+  assert.equal(configMod.readPostOnceConfig({ ...ENABLED_ENV, POSTONCE_API_KEY: "sk_live_wrong" }), null);
+  assert.equal(configMod.readPostOnceConfig({ ...ENABLED_ENV, POSTONCE_API_KEY: "" }), null);
+  assert.equal(configMod.readPostOnceConfig({ ...ENABLED_ENV, POSTONCE_EXTERNAL_ID_SECRET: "short" }), null);
+  assert.equal(configMod.readPostOnceConfig({ ...ENABLED_ENV, POSTONCE_EXTERNAL_ID_SECRET: API_KEY }), null);
+  assert.deepEqual(configMod.readPostOnceConfig(ENABLED_ENV), { apiKey: API_KEY, externalIdSecret: SECRET });
+  assert.equal(configMod.POSTONCE_API_BASE, "https://postonce.to/api/public");
+});
+
+test("config: the env factory returns no adapter unless explicitly enabled", () => {
+  assert.equal(adapterMod.createPostOnceTikTokAdapterFromEnv({}), null);
+  assert.equal(adapterMod.createPostOnceTikTokAdapterFromEnv({ POSTONCE_API_KEY: API_KEY, POSTONCE_EXTERNAL_ID_SECRET: SECRET }), null);
+  assert.ok(adapterMod.createPostOnceTikTokAdapterFromEnv(ENABLED_ENV, async () => { throw new Error("must not be called"); }));
+});
+
+// ---------------------------------------------------------------- tenant ids
+test("tenant: external ids are deterministic, opaque, per-business and per-secret", () => {
+  assert.equal(tenantMod.postOnceExternalUserId(BUSINESS_A, SECRET), extA);
+  assert.equal(tenantMod.postOnceExternalUserId(BUSINESS_A.toUpperCase(), SECRET), extA);
+  assert.notEqual(extA, extB);
+  assert.notEqual(tenantMod.postOnceExternalUserId(BUSINESS_A, "t".repeat(48)), extA);
+  assert.match(extA, /^voom-b-[A-Za-z0-9_-]{32}$/);
+  assert.ok(!extA.includes(BUSINESS_A.slice(0, 8)), "must not leak the business id");
+  assert.throws(() => tenantMod.postOnceExternalUserId("not-a-uuid", SECRET), /invalid_business_id/);
+  assert.throws(() => tenantMod.postOnceExternalUserId("", SECRET), /invalid_business_id/);
+});
+
+test("tenant: draft idempotency keys bind one business to one reviewed version", () => {
+  const k1 = tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-1", SECRET);
+  assert.equal(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-1", SECRET), k1);
+  assert.notEqual(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-2", SECRET), k1);
+  assert.notEqual(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_B, "v-1", SECRET), k1);
+  assert.match(k1, /^voom-draft-[A-Za-z0-9_-]{32}$/);
+  assert.ok(k1.length <= 200);
+  assert.throws(() => tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "bad version/../", SECRET), /invalid_version_id/);
+});
+
+// ---------------------------------------------------------------- client
+test("client: credentials travel only in the Authorization header; requests are pinned and non-redirecting", async () => {
+  const { fake, client } = build();
+  await client.listAccounts(extA);
+  const [call] = fake.calls;
+  assert.equal(call.method, "GET");
+  assert.equal(call.url, `https://postonce.to/api/public/v1/accounts?external_user_id=${extA}`);
+  assert.equal(call.headers.Authorization, `Bearer ${API_KEY}`);
+  assert.equal(call.redirect, "error");
+  assert.ok(call.signal, "every request has a timeout signal");
+  assert.ok(!call.url.includes(API_KEY));
+});
+
+test("client: internal draft body is caption-only with the Idempotency-Key header", async () => {
+  const { fake, client } = build();
+  const draft = await client.createInternalDraft({ content: "[VOOM] caption", idempotencyKey: "voom-draft-abc" });
+  assert.deepEqual(draft, { id: "draft-1" });
+  const [call] = fake.calls;
+  assert.equal(call.method, "POST");
+  assert.equal(new URL(call.url).pathname, "/api/public/v1/drafts");
+  assert.deepEqual(call.body, { content: "[VOOM] caption" });
+  assert.equal(call.headers["Idempotency-Key"], "voom-draft-abc");
+  await rejectsWith(client.createInternalDraft({ content: "x", idempotencyKey: "" }), (e) => assert.equal(e.kind, "validation"));
+  assert.equal(fake.calls.length, 1, "no request without an idempotency key");
+});
+
+test("client: HTTP failures map to a sanitized, typed taxonomy", async () => {
+  const cases = [
+    [401, "auth", false], [403, "forbidden", false], [404, "not_found", false], [409, "conflict", false],
+    [422, "validation", false], [400, "validation", false], [429, "rate_limited", true], [500, "provider_unavailable", true], [503, "provider_unavailable", true],
+  ];
+  for (const [status, kind, retryable] of cases) {
+    const { client } = build({ failures: { accounts: [status] } });
+    const error = await rejectsWith(client.listAccounts(extA), (e) => {
+      assert.equal(e.name, "PostOnceApiError");
+      assert.equal(e.kind, kind, `status ${status}`);
+      assert.equal(e.status, status);
+      assert.equal(e.retryable, retryable, `retryable for ${status}`);
+    });
+    assert.ok(!JSON.stringify({ ...error, message: error.message, stack: error.stack }).includes(API_KEY));
+  }
+});
+
+test("client: timeout, network failure and malformed responses are distinct", async () => {
+  {
+    const { client } = build({ failures: { accounts: ["timeout"] } }, { timeoutMs: 10 });
+    await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "timeout"); assert.equal(e.retryable, true); assert.equal(e.status, null); });
+  }
+  {
+    const { client } = build({ failures: { accounts: ["network"] } });
+    await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "network"); assert.equal(e.retryable, true); });
+  }
+  {
+    const { client } = build({ failures: { accounts: ["garbage"] } });
+    await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "invalid_response"); assert.equal(e.retryable, false); });
+  }
+  {
+    const fetchImpl = async () => json(200, { data: [{ platform: "tiktok" }] });
+    const client = clientMod.createPostOnceClient({ apiKey: API_KEY, fetchImpl });
+    await rejectsWith(client.listAccounts(extA), (e) => assert.equal(e.kind, "invalid_response"));
+  }
+  {
+    const fetchImpl = async () => json(201, { data: {} });
+    const client = clientMod.createPostOnceClient({ apiKey: API_KEY, fetchImpl });
+    await rejectsWith(client.createInternalDraft({ content: "x", idempotencyKey: "k" }), (e) => assert.equal(e.kind, "invalid_response"));
+  }
+});
+
+// ---------------------------------------------------------------- adapter: ownership
+test("adapter: verifies ownership for the business's own account", async () => {
+  const { adapter, fake } = build();
+  assert.deepEqual(await adapter.verifyTikTokOwnership({ businessId: BUSINESS_A, accountId: ACCOUNT_A }), { accountId: ACCOUNT_A, username: "vibeblingmerch" });
+  assert.equal(fake.calls[0].query.external_user_id, extA);
+});
+
+test("adapter: refuses another business's account and never calls creator-info for it", async () => {
+  const { adapter, fake } = build();
+  await rejectsWith(adapter.verifyTikTokOwnership({ businessId: BUSINESS_A, accountId: ACCOUNT_B }), (e) => { assert.equal(e.code, "account_not_owned"); assert.equal(e.retryable, false); });
+  await rejectsWith(adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_B }), (e) => assert.equal(e.code, "account_not_owned"));
+  assert.ok(fake.calls.every((call) => call.path.endsWith("/v1/accounts")), "no creator-info call for a foreign account");
+  assert.ok(fake.calls.every((call) => call.query.external_user_id === extA), "only business A's own tenant id is queried");
+});
+
+test("adapter: refuses foreign-tagged, non-TikTok and inactive accounts", async () => {
+  const cases = [
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extB }] }, "foreign_account_returned"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extA }, { id: ACCOUNT_B, platform: "tiktok", username: "x", status: "active", external_user_id: null }] }, "foreign_account_returned"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "instagram", username: "vibeblingmerch", status: "active", external_user_id: extA }] }, "not_a_tiktok_account"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "reconnect_required", external_user_id: extA }] }, "account_inactive"],
+    [{ [extA]: [] }, "account_not_owned"],
+  ];
+  for (const [accountsByExt, code] of cases) {
+    const { adapter } = build({ accountsByExt });
+    await rejectsWith(adapter.verifyTikTokOwnership({ businessId: BUSINESS_A, accountId: ACCOUNT_A }), (e) => assert.equal(e.code, code));
+  }
+});
+
+test("adapter: invalid business ids are refused before any request", async () => {
+  const { adapter, fake } = build();
+  await rejectsWith(adapter.verifyTikTokOwnership({ businessId: "../other", accountId: ACCOUNT_A }), (e) => assert.equal(e.code, "invalid_business_id"));
+  assert.equal(fake.calls.length, 0);
+});
+
+// ---------------------------------------------------------------- adapter: creator-info
+test("adapter: creator capabilities for a private creator match the POC (no public option)", async () => {
+  const { adapter, fake } = build();
+  const caps = await adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_A });
+  assert.deepEqual(caps, {
+    accountId: ACCOUNT_A,
+    creatorNickname: "vibeblingmerch",
+    creatorUsername: "vibeblingmerch",
+    privacyOptions: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"],
+    unrecognisedPrivacyOptions: [],
+    publicPostingOffered: false,
+    commentDisabled: false,
+    duetDisabled: true,
+    stitchDisabled: true,
+    maxVideoPostDurationSec: 3600,
+  });
+  assert.deepEqual(fake.calls.map((c) => c.path), ["/api/public/v1/accounts", `/api/public/v1/accounts/${ACCOUNT_A}/tiktok/creator-info`], "ownership is verified BEFORE creator-info");
+});
+
+test("adapter: public is offered only when TikTok returns it; unknown options are never offered", async () => {
+  const creatorInfo = { [ACCOUNT_A]: { creator_username: "@VibeBlingMerch", creator_nickname: "V", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY", "SOMETHING_NEW", 7], comment_disabled: true, duet_disabled: false, stitch_disabled: false, max_video_post_duration_sec: "60" } };
+  const { adapter } = build({ creatorInfo });
+  const caps = await adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_A });
+  assert.deepEqual(caps.privacyOptions, ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]);
+  assert.deepEqual(caps.unrecognisedPrivacyOptions, ["SOMETHING_NEW"]);
+  assert.equal(caps.publicPostingOffered, true);
+  assert.equal(caps.maxVideoPostDurationSec, null, "non-numeric limits are not trusted");
+});
+
+test("adapter: refuses creator-info that belongs to a different TikTok user", async () => {
+  for (const creator_username of ["someoneelse", null]) {
+    const creatorInfo = { [ACCOUNT_A]: { creator_username, privacy_level_options: ["SELF_ONLY"] } };
+    const { adapter } = build({ creatorInfo });
+    await rejectsWith(adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_A }), (e) => assert.equal(e.code, "creator_mismatch"));
+  }
+});
+
+// ---------------------------------------------------------------- adapter: internal drafts + idempotency
+test("adapter: identical retry replays the same draft (201 + same id); changed content is a non-retryable 409", async () => {
+  const { adapter, fake } = build();
+  const first = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Launch caption" });
+  const replay = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Launch caption", knownDraftId: first.draftId });
+  assert.equal(replay.draftId, first.draftId);
+  assert.equal(replay.idempotencyKey, first.idempotencyKey);
+  assert.equal(fake.drafts.size, 1, "exactly one draft exists");
+
+  const before = fake.calls.length;
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Edited caption" }), (e) => {
+    assert.equal(e.name, "PostOnceApiError");
+    assert.equal(e.kind, "idempotency_conflict");
+    assert.equal(e.status, 409);
+    assert.equal(e.providerCode, "idempotency_key_reused");
+    assert.equal(e.retryable, false);
+  });
+  assert.equal(fake.calls.length, before + 1, "the adapter never retries a 409 by itself");
+  assert.equal(fake.drafts.size, 1);
+});
+
+test("adapter: a replay returning a different id is refused", async () => {
+  const { adapter } = build();
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-9", content: "c", knownDraftId: "draft-from-before" }), (e) => assert.equal(e.code, "draft_replay_mismatch"));
+});
+
+test("adapter: a timed-out draft is retryable and the retry with the same key cannot duplicate", async () => {
+  const { adapter, fake } = build({ failures: { draft: ["timeout"] } }, { timeoutMs: 10 });
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c" }), (e) => { assert.equal(e.kind, "timeout"); assert.equal(e.retryable, true); });
+  const retry = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c" });
+  const again = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c", knownDraftId: retry.draftId });
+  assert.equal(again.draftId, retry.draftId);
+  assert.equal(fake.drafts.size, 1);
+  const keys = new Set(fake.calls.map((c) => c.headers["Idempotency-Key"]));
+  assert.equal(keys.size, 1, "every attempt reuses the same version-bound key");
+});
+
+test("adapter: different businesses never share a draft key", async () => {
+  const { adapter, fake } = build();
+  const a = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "same" });
+  const b = await adapter.createInternalDraft({ businessId: BUSINESS_B, versionId: "v-1", content: "same" });
+  assert.notEqual(a.idempotencyKey, b.idempotencyKey);
+  assert.notEqual(a.draftId, b.draftId);
+  assert.equal(fake.drafts.size, 2);
+});
+
+test("adapter: invalid draft content is refused before any request", async () => {
+  const { adapter, fake } = build();
+  for (const content of ["", "   ", "x".repeat(adapterMod.POSTONCE_INTERNAL_DRAFT_MAX_CHARS + 1), null]) {
+    await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content }), (e) => assert.equal(e.code, "draft_content_invalid"));
+  }
+  assert.equal(fake.calls.length, 0);
+});
+
+// ---------------------------------------------------------------- integration boundary (source guards)
+async function sourceFiles(dir) {
+  const out = [];
+  for (const entry of await readdir(new URL(dir, root), { withFileTypes: true })) {
+    const rel = `${dir}${entry.name}`;
+    if (entry.isDirectory()) { if (entry.name !== "node_modules" && !entry.name.startsWith(".")) out.push(...await sourceFiles(`${rel}/`)); }
+    else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) out.push(rel);
+  }
+  return out;
+}
+
+test("boundary: every PostOnce module is server-only", async () => {
+  for (const name of ["config.ts", "tenant.ts", "client.ts", "tiktok-adapter.ts"]) {
+    assert.match(await read(`lib/postonce/${name}`), /^import "server-only";/m, name);
+  }
+});
+
+test("boundary: the client exposes no connect, disconnect, media, post, schedule or publish endpoint", async () => {
+  const source = await read("lib/postonce/client.ts");
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  for (const forbidden of ["/v1/posts", "/v1/media", "/connect", "/disconnect", "publish_mode", "schedule", "upload"]) {
+    assert.ok(!code.includes(forbidden), `client must not reference ${forbidden}`);
+  }
+  assert.deepEqual([...code.matchAll(/"(\/v1\/[^"`]*)"/g)].map((m) => m[1]).sort(), ["/v1/", "/v1/accounts", "/v1/drafts"]);
+});
+
+test("boundary: nothing in VOOM imports the PostOnce adapter yet, and no public env var exists", async () => {
+  const files = [
+    ...await sourceFiles("app/"), ...await sourceFiles("components/"),
+    ...(await sourceFiles("lib/")).filter((f) => !f.startsWith("lib/postonce/")),
+  ];
+  for (const file of files) {
+    const text = await read(file);
+    assert.ok(!/lib\/postonce|from "\.\.?\/postonce|postonce\//i.test(text), `${file} must not import PostOnce`);
+    assert.ok(!text.includes("NEXT_PUBLIC_POSTONCE"), `${file} must not expose PostOnce config`);
+  }
+  const vercel = await read("vercel.json");
+  assert.ok(!/postonce/i.test(vercel), "no cron or config for PostOnce");
+});
