@@ -157,10 +157,10 @@ test("pending action cards persist, confirm or cancel explicitly, and refresh pr
 });
 
 test("content drafts render with persistent, explicit actions", async () => {
-  // Drafts now live in the Create Content studio with an explicit editor.
-  const studio = await read("app/app/(shell)/studio/page.tsx");
+  // Drafts now live in Create ("Make one post", Track A8a) with an explicit editor.
+  const studio = await read("components/voom/create/MakeOnePost.tsx");
   const editor = await read("components/voom/modals/PostEditorModal.tsx");
-  assert.match(studio, /<UnifiedEditor draftId=\{body\.id\} kind=\{kind\}/);
+  assert.match(studio, /<UnifiedEditor draftId=\{id\} kind=\{draftKind\}/);
   assert.match(editor, /"Save Draft"/);
   // Wave 2.3: the approve label is shared by every channel's editor.
   assert.match(editor, /primaryApproveLabel\(/);

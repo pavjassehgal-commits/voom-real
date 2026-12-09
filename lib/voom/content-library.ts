@@ -6,7 +6,7 @@ import { listPostDrafts, type PostView } from "@/lib/post/server-data";
 import { listSocialDrafts, type SocialDraftView } from "@/lib/social/server-drafts";
 import { publishStateFromInstagramQueue, SOCIAL_PUBLISH_STATE_LABELS, type SocialPublishState } from "@/lib/social/publish-state";
 import type { createAdminClient } from "@/utils/supabase/admin";
-import { contentBucket, type ContentItem } from "./content-library-core";
+import { contentBucket, fromLinkedIn, type ContentItem, type LinkedInLibraryDraft, type LinkedInLibraryQueue, type MediaContentItem } from "./content-library-core";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -25,22 +25,40 @@ export async function loadContentLibrary(
   ownerId: string,
   performance: PerformanceReport | null,
 ): Promise<{ items: ContentItem[]; limited: boolean }> {
-  const [posts, social, queue] = await Promise.all([
+  const [posts, social, queue, linkedin] = await Promise.all([
     listPostDrafts(admin, ownerId),
     listSocialDrafts(admin, ownerId),
     listPublishQueue(admin, ownerId, 200),
+    listLinkedInLibrary(admin, ownerId),
   ]);
   const queueByDraft = new Map<string, PublishQueueRow>(queue.map((row) => [row.draft_id, row]));
   const metricsByDraft = new Map((performance?.items ?? []).filter((item) => item.draftId).map((item) => [item.draftId as string, item.metrics]));
   const items = [
     ...posts.map((post) => fromPost(post, queueByDraft.get(post.id) ?? null, metricsByDraft.get(post.id) ?? null)),
     ...social.map((draft) => fromSocial(draft)),
+    ...linkedin.drafts.map((draft) => fromLinkedIn(draft, linkedin.queue.get(draft.id) ?? null)),
   ].sort((a, b) => b.sortAt.localeCompare(a.sortAt));
-  // Both readers return at most their 50 most recent rows; the screen says so.
-  return { items, limited: posts.length >= 50 || social.length >= 50 };
+  // Each reader returns at most its 50 most recent rows; the screen says so.
+  return { items, limited: posts.length >= 50 || social.length >= 50 || linkedin.drafts.length >= 50 };
 }
 
-export function fromPost(post: PostView, queue: PublishQueueRow | null, metrics: Partial<Record<string, number>> | null): ContentItem {
+/** Owner-scoped LinkedIn text drafts and their queue rows (read-only, bounded, fails closed). */
+async function listLinkedInLibrary(admin: AdminClient, ownerId: string): Promise<{ drafts: LinkedInLibraryDraft[]; queue: Map<string, LinkedInLibraryQueue> }> {
+  const { data, error } = await admin.from("mara_drafts")
+    .select("id,title,content,status,content_version,proposed_publish_at,created_at,updated_at")
+    .eq("owner_user_id", ownerId).eq("kind", "linkedin_text")
+    .order("created_at", { ascending: false }).limit(50);
+  if (error) throw new Error("linkedin_drafts_read_failed");
+  const drafts = (data ?? []) as LinkedInLibraryDraft[];
+  if (!drafts.length) return { drafts, queue: new Map() };
+  const { data: rows, error: queueError } = await admin.from("linkedin_publish_queue")
+    .select("draft_id,status,scheduled_at,approved_content_version,failure_code")
+    .eq("owner_user_id", ownerId).in("draft_id", drafts.map((draft) => draft.id));
+  if (queueError) throw new Error("linkedin_queue_read_failed");
+  return { drafts, queue: new Map((rows ?? []).map((row) => [String(row.draft_id), row as LinkedInLibraryQueue])) };
+}
+
+export function fromPost(post: PostView, queue: PublishQueueRow | null, metrics: Partial<Record<string, number>> | null): MediaContentItem {
   let state: SocialPublishState | "rejected";
   let label: string;
   if (post.status === "rejected") {
@@ -83,7 +101,7 @@ export function fromPost(post: PostView, queue: PublishQueueRow | null, metrics:
   };
 }
 
-export function fromSocial(draft: SocialDraftView): ContentItem {
+export function fromSocial(draft: SocialDraftView): MediaContentItem {
   const rejected = draft.status === "rejected";
   const state = rejected ? "rejected" : (draft.publishState as SocialPublishState);
   return {

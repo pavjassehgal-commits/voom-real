@@ -36,7 +36,7 @@ import "server-only";
 import { checkScheduleInstant } from "@/lib/voom/schedule-guard";
 import { youtubeMediaBucket } from "../youtube/upload-rules.ts";
 
-import { ensureStudioConversation } from "@/lib/post/server-data";
+import { ensureStudioConversation, existingRequestedDraft } from "@/lib/post/server-data";
 import { normalizeSchedule } from "@/lib/post/core";
 import {
   isSocialVideoDraftKind,
@@ -134,6 +134,8 @@ function isProviderOwnedSocialQueue(channel: "tiktok" | "youtube", status: strin
 
 export interface CreateSocialDraftInput {
   kind: SocialVideoDraftKind;
+  /** Optional id chosen by the browser once per attempt (Track A8a); never used with a plan source. */
+  id?: string;
   title: string;
   caption?: string;
   description?: string;
@@ -194,6 +196,8 @@ export async function createSocialDraft(
     } : {}),
   };
   const row = {
+    // A browser-chosen id is only for standalone drafts; plan drafts keep their own upsert identity.
+    ...(input.id && !input.planSource ? { id: input.id } : {}),
     conversation_id: conversationId,
     owner_user_id: ownerId,
     kind: input.kind,
@@ -218,6 +222,7 @@ export async function createSocialDraft(
   };
   if (!input.planSource) {
     const { data, error } = await admin.from("mara_drafts").insert(row).select("id").single();
+    if (input.id && error?.code === "23505") return existingRequestedDraft(admin, ownerId, input.id, input.kind);
     if (error || !data?.id) throw new Error("social_draft_create_failed");
     return String(data.id);
   }

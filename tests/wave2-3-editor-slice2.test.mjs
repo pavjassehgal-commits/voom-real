@@ -298,7 +298,7 @@ test('UnifiedEditor opens exactly one surface and never guesses for unknown draf
 test('every editor entry point goes through UnifiedEditor', () => {
   const files = [
     'components/voom/content/ContentDetailActions.tsx', 'components/voom/content/ContentLibrary.tsx',
-    'app/app/(shell)/studio/page.tsx', 'app/app/(shell)/calendar/page.tsx', 'components/voom/create/CreatePreview.tsx',
+    'components/voom/create/MakeOnePost.tsx', 'app/app/(shell)/calendar/page.tsx', 'components/voom/create/CreatePreview.tsx',
     'components/voom/create/CreateSchedule.tsx', 'components/voom/modals/CreateContentModal.tsx',
     'components/voom/operating/ApprovalsBoard.tsx', 'components/voom/operating/PlanItemCard.tsx',
   ];

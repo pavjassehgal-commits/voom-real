@@ -57,7 +57,8 @@ const SURFACES = ["plan", "calendar", "studio", "performance", "approvals"];
 const FILES = {
   plan: ["app/app/(shell)/plan/page.tsx", "components/voom/operating/PlanWorkspace.tsx", "components/voom/operating/PlanItemCard.tsx"],
   calendar: ["app/app/(shell)/calendar/page.tsx"],
-  studio: ["app/app/(shell)/studio/page.tsx"],
+  // Track A8a: Create is the "Make one post" screen (the page is a thin server wrapper).
+  studio: ["app/app/(shell)/studio/page.tsx", "components/voom/create/MakeOnePost.tsx"],
   performance: ["app/app/(shell)/performance/page.tsx", "components/voom/performance/PerformanceView.tsx"],
   approvals: ["app/app/(shell)/approvals/page.tsx", "components/voom/operating/ApprovalsWorkspace.tsx", "components/voom/operating/ApprovalsBoard.tsx"],
 };
@@ -67,7 +68,8 @@ const FILES = {
  * workflow rows. Performance renders provider measurements (no workflow state)
  * and Approvals renders approval actions, so neither has a status to tone.
  */
-const REQUIRES_PRESENTATION = new Set(["plan", "calendar", "studio"]);
+// Create (Track A8a) asks where and what and opens the editor; it lists no workflow rows.
+const REQUIRES_PRESENTATION = new Set(["plan", "calendar"]);
 
 /** Server components only: the pages Next renders on the server. */
 const SERVER_PAGES = ["app/app/(shell)/plan/page.tsx", "app/app/(shell)/performance/page.tsx", "components/voom/performance/PerformanceView.tsx", "app/app/(shell)/approvals/page.tsx"];
@@ -80,7 +82,7 @@ const LOADED_MARKER = {
   plan: "Seven-day plan",
   // Fetch-driven surfaces: this text exists only once the real payload rendered.
   calendar: "A 12-second counter tour",
-  studio: "Three checkout mistakes",
+  studio: "What is it about?",
   performance: "Best-performing recent content",
   approvals: "Speed is the feature your customers actually feel",
 };
@@ -476,18 +478,21 @@ test("Performance leads with measured results and reports unavailability honestl
   assert.match(text, /none is invented/);
 });
 
-test("Studio starts from the channel and format, and states the publishing truth", async (t) => {
+test("Create (Make one post) asks where and what, keeps channel rules and states it uses no credits", async (t) => {
   const [result] = (await measured([
     { name: "studio", html: documents.get("studio"), width: 1280, height: 900, onDocumentStart: startFor("studio") },
   ])) ?? [];
   if (!result) return t.skip("no Chromium available for a rendered workspace measurement");
 
   const text = result.bodyText;
-  for (const label of ["Instagram Post", "Instagram Reel", "Instagram Story", "TikTok Video", "YouTube Short", "YouTube Video"]) {
-    assert.ok(text.includes(label), `the studio offers the existing ${label} format`);
+  // Track A8a replaced the format picker: where, what, then MARA or yourself.
+  for (const label of ["Where?", "Instagram", "LinkedIn", "TikTok", "What is it about?", "MARA, draft it", "write it"]) {
+    assert.ok(text.includes(label), `Create shows ${label}`);
   }
-  assert.match(text, /Ready to publish|Scheduled in Voom|Approved|Draft/, "internal readiness states are shown");
-  assert.match(text, /publishing truth/i, "the page states how publishing actually happens");
+  for (const format of ["Post", "Reel", "Story"]) assert.ok(text.includes(format), `Instagram keeps its ${format} format`);
+  assert.doesNotMatch(text, /YouTube|Email/, "YouTube stays hidden without a connection; Email is never offered");
+  assert.match(text, /No credits are used/, "drafting words is stated to use no credits");
+  assert.match(text, /waits for your approval/, "nothing is published from this screen");
 });
 
 test("Calendar keeps the provider truth distinct: scheduled is not published", async (t) => {

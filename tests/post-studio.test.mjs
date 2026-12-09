@@ -649,10 +649,12 @@ test("the Create content entry point is reachable from navigation and the calend
   assert.match(nav, /studio: "Create/);
   const store = await read("lib/voom/store.tsx");
   assert.match(store, /studio: "\/app\/studio"/);
-  const page = await read("app/app/(shell)/studio/page.tsx");
-  // Redesign Batch 2 (Figma "21 — Create · Empty state"): the Create page title.
-  assert.match(page, /title="What do you want to create\?"/);
-  assert.match(page, /Instagram Post/);
-  assert.match(page, /Reel/);
-  assert.match(page, /fetch\("\/api\/posts"/);
+  // Track A8a: Create is "Make one post" (where, what, then MARA or yourself).
+  assert.match(await read("app/app/(shell)/studio/page.tsx"), /<MakeOnePost youtube=/);
+  const page = await read("components/voom/create/MakeOnePost.tsx");
+  assert.match(page, /title="Make one post"/);
+  const rules = await read("lib/voom/create/one-off.ts");
+  assert.match(rules, /label: "Post"/);
+  assert.match(rules, /label: "Reel"/);
+  assert.match(rules, /url: "\/api\/posts"/);
 });

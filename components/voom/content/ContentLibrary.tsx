@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/voom/icons";
 import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
 import { BTN, ChannelGlyph, EmptyPanel, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
@@ -109,6 +109,7 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
               <option value="instagram">Instagram</option>
               <option value="tiktok">TikTok</option>
               <option value="youtube">YouTube</option>
+              <option value="linkedin">LinkedIn</option>
             </select>
             <label className="sr-only" htmlFor="content-period">Period</label>
             <select id="content-period" value={period} onChange={(event) => { setPeriod(event.target.value as ContentPeriod); setShown(PAGE_SIZE); }} className={cx(BTN.field, "pr-8")}>
@@ -215,11 +216,11 @@ function ContentCard({ item, onEdit }: { item: ContentItem; onEdit: () => void }
         <ChannelGlyph channel={item.channel} size={20} />
         <StatusChip status={item.state} label={item.stateLabel} small />
       </div>
-      <Link href={`/app/content/${item.id}`} className="mx-3 mt-2.5 block overflow-hidden rounded-[12px]" aria-label={`Open ${item.title}`}>
+      <OpenItem item={item} onEdit={onEdit} className="mx-3 mt-2.5 block overflow-hidden rounded-[12px]" label={`Open ${item.title}`}>
         <Thumb item={item} />
-      </Link>
+      </OpenItem>
       <div className="min-w-0 flex-1 px-3 pt-3">
-        <Link href={`/app/content/${item.id}`} className="block truncate text-[14.5px] font-semibold text-text hover:underline">{item.title}</Link>
+        <OpenItem item={item} onEdit={onEdit} className="block w-full truncate text-left text-[14.5px] font-semibold text-text hover:underline">{item.title}</OpenItem>
         {item.excerpt && <p className="mt-0.5 truncate text-[13px] text-text-2">{item.excerpt}</p>}
         <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2"><Icon name="cal" size={13} className="shrink-0" /><span className="truncate">{whenLabel(item)}</span></p>
       </div>
@@ -237,7 +238,7 @@ function Thumb({ item, small = false }: { item: ContentItem; small?: boolean }) 
       {item.previewUrl
         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed preview URL
         ? <img src={item.previewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        : <span className="flex flex-col items-center gap-1 text-text-3"><Icon name={kindIcon(item.kind)} size={small ? 16 : 22} />{!small && <span className="text-[11.5px] font-medium">{item.mediaReady ? item.mediaName ?? "Media attached" : "No media yet"}</span>}</span>}
+        : <span className="flex flex-col items-center gap-1 text-text-3"><Icon name={kindIcon(item.kind)} size={small ? 16 : 22} />{!small && <span className="text-[11.5px] font-medium">{item.channel === "linkedin" ? "Text post" : item.mediaReady ? item.mediaName ?? "Media attached" : "No media yet"}</span>}</span>}
     </div>
   );
 }
@@ -257,9 +258,18 @@ function CardFooter({ item }: { item: ContentItem }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-text-2">
       <span className="truncate">Edited {relative(item.updatedAt)}</span>
-      {item.bucket === "drafts" && <StatusChip status={item.mediaReady ? "published" : "missed"} label={item.mediaReady ? "Media ready" : "Needs media"} small />}
+      {item.bucket === "drafts" && item.channel !== "linkedin" && <StatusChip status={item.mediaReady ? "published" : "missed"} label={item.mediaReady ? "Media ready" : "Needs media"} small />}
     </span>
   );
+}
+
+/**
+ * Opens an item. LinkedIn text posts have no Content detail page (that reader
+ * is for Instagram and video drafts), so they open straight in their editor.
+ */
+function OpenItem({ item, onEdit, className, label, children }: { item: ContentItem; onEdit: () => void; className: string; label?: string; children: ReactNode }) {
+  if (item.editor === "linkedin") return <button type="button" onClick={onEdit} className={className} aria-label={label}>{children}</button>;
+  return <Link href={`/app/content/${item.id}`} className={className} aria-label={label}>{children}</Link>;
 }
 
 /** Per-item menu: only actions that exist (open the detail, open the editor). */
@@ -283,7 +293,7 @@ function ItemMenu({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
       </button>
       {open && (
         <div role="menu" className="absolute bottom-10 right-0 z-30 w-44 rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]">
-          <Link role="menuitem" href={`/app/content/${item.id}`} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="eye" size={14} /> Open details</Link>
+          {item.editor !== "linkedin" && <Link role="menuitem" href={`/app/content/${item.id}`} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="eye" size={14} /> Open details</Link>}
           <button role="menuitem" type="button" onClick={() => { setOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-text hover:bg-surface-3"><Icon name="pencil" size={14} /> Edit</button>
         </div>
       )}
@@ -308,13 +318,13 @@ function ContentTable({ items, onEdit }: { items: ContentItem[]; onEdit: (item: 
           {items.map((item) => (
             <tr key={item.id} className="border-b border-line last:border-b-0">
               <td className="py-3 pr-3">
-                <Link href={`/app/content/${item.id}`} className="flex min-w-0 items-center gap-3">
+                <OpenItem item={item} onEdit={() => onEdit(item)} className="flex min-w-0 items-center gap-3 text-left">
                   <Thumb item={item} small />
                   <span className="min-w-0">
                     <span className="block max-w-[320px] truncate font-semibold text-text">{item.title}</span>
                     <span className="block text-[12.5px] text-text-2">{item.typeLabel}</span>
                   </span>
-                </Link>
+                </OpenItem>
               </td>
               <td className="py-3 pr-3"><ChannelGlyph channel={item.channel} size={22} /></td>
               <td className="py-3 pr-3 text-text-2">{whenLabel(item)}</td>
@@ -337,6 +347,7 @@ function TabEmpty({ tab, filtered, onTab }: { tab: Tab; filtered: boolean; onTab
 }
 
 function kindIcon(kind: string) {
+  if (kind === "linkedin_text") return "file";
   if (kind === "reel") return "reel";
   if (kind === "story") return "story";
   if (kind.includes("video") || kind.includes("short")) return "video";

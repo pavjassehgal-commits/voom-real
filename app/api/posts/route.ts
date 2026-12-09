@@ -19,6 +19,8 @@ const createPost = z.object({
   description: z.string().trim().max(5000).optional(),
   script: z.array(z.string().trim().max(400)).max(40).optional(),
   scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
+  // Track A8a: an id chosen by the browser once per attempt makes a retry return the same draft.
+  id: z.string().uuid().optional(),
 }).strict();
 
 export async function GET() {
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
     // no credit, generates no media and connects no provider.
     if (isSocialVideoDraftKind(parsed.data.kind)) {
       const id = await createSocialDraft(admin, user.id, {
+        id: parsed.data.id,
         kind: parsed.data.kind as SocialVideoDraftKind,
         title: parsed.data.concept,
         caption: parsed.data.caption,
@@ -96,6 +99,7 @@ export async function POST(request: Request) {
     if (!isPostDraftKind(kind) || !isPostOrigin(origin)) return Response.json({ error: "That content type is not available." }, { status: 400 });
 
     const id = await createPostDraft(admin, user.id, {
+      id: parsed.data.id,
       kind,
       origin,
       concept: parsed.data.concept,
@@ -106,7 +110,10 @@ export async function POST(request: Request) {
       scheduledAt,
     });
     return Response.json({ id, message: "Draft created inside Voom. Nothing was published." }, { status: 201 });
-  } catch {
+  } catch (reason) {
+    if (reason instanceof Error && reason.message === "post_create_conflict") {
+      return Response.json({ error: "That draft can't be created again. Start a new post." }, { status: 409 });
+    }
     return Response.json({ error: "Voom couldn't create that draft. Please retry." }, { status: 503 });
   }
 }

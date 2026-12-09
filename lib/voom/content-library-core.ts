@@ -2,12 +2,14 @@
  * Pure Content-library vocabulary (no server imports), shared by the server
  * read model and the client library screen, and unit-testable.
  */
+import { SOCIAL_PUBLISH_STATE_LABELS } from "../social/publish-state.ts";
+
 export type ContentBucket = "drafts" | "scheduled" | "published" | "attention" | "rejected";
 
 export interface ContentItem {
   id: string;
   kind: string;
-  channel: "instagram" | "tiktok" | "youtube";
+  channel: "instagram" | "tiktok" | "youtube" | "linkedin";
   typeLabel: string;
   title: string;
   excerpt: string;
@@ -28,7 +30,52 @@ export interface ContentItem {
   failureMessage: string | null;
   /** Measured Instagram results, only where a stored measurement exists. */
   metrics: { views: number | null; likes: number | null; comments: number | null } | null;
-  editor: "post" | "social";
+  editor: "post" | "social" | "linkedin";
+}
+
+/** Instagram and video items: the only ones with a Content detail page. */
+export type MediaContentItem = ContentItem & { channel: "instagram" | "tiktok" | "youtube"; editor: "post" | "social" };
+
+/** The LinkedIn rows the Library reads (owner-scoped, text posts only). */
+export interface LinkedInLibraryDraft {
+  id: string; title: string | null; content: string; status: string; content_version: number;
+  proposed_publish_at: string | null; created_at: string; updated_at: string;
+}
+export interface LinkedInLibraryQueue { status: string; scheduled_at: string | null; approved_content_version: number | null; failure_code: string | null }
+
+const LINKEDIN_DEFAULT_TITLE = "LinkedIn text post";
+
+/**
+ * Track A8a: LinkedIn text drafts in the Library, with the truthful state from
+ * the durable LinkedIn queue. A queue row counts only for the exact approved
+ * content version (an edit after approval withdraws it); a cancelled row is
+ * ignored; "uncertain" is never shown as published.
+ */
+export function fromLinkedIn(draft: LinkedInLibraryDraft, queue: LinkedInLibraryQueue | null): ContentItem {
+  const live = queue && queue.status !== "cancelled" && queue.approved_content_version === draft.content_version ? queue : null;
+  let state: string;
+  let label: string;
+  if (draft.status === "rejected") { state = "rejected"; label = "Rejected"; }
+  else if (live?.status === "published") { state = "published"; label = SOCIAL_PUBLISH_STATE_LABELS.published; }
+  else if (live?.status === "claimed" || live?.status === "submitting") { state = "submitting"; label = SOCIAL_PUBLISH_STATE_LABELS.submitting; }
+  else if (live?.status === "scheduled") { state = "scheduled"; label = SOCIAL_PUBLISH_STATE_LABELS.scheduled; }
+  else if (live?.status === "failed") { state = "failed"; label = SOCIAL_PUBLISH_STATE_LABELS.failed; }
+  else if (live?.status === "permission_required") { state = "connection_required"; label = "Reconnect LinkedIn"; }
+  else if (live?.status === "uncertain") { state = "blocked"; label = "Not confirmed by LinkedIn"; }
+  else if (draft.status === "approved") { state = "approved"; label = "Approved · no time set"; }
+  else { state = "draft"; label = "Draft"; }
+  const scheduledAt = live?.scheduled_at ?? draft.proposed_publish_at ?? null;
+  const excerpt = String(draft.content ?? "");
+  const title = draft.title && draft.title !== LINKEDIN_DEFAULT_TITLE ? draft.title : excerpt.replace(/\s+/g, " ").trim().slice(0, 80) || LINKEDIN_DEFAULT_TITLE;
+  return {
+    id: draft.id, kind: "linkedin_text", channel: "linkedin", typeLabel: "LinkedIn text post", title, excerpt, hashtags: [],
+    scheduledAt, createdAt: draft.created_at, updatedAt: draft.updated_at, sortAt: scheduledAt ?? draft.updated_at,
+    state, stateLabel: label, bucket: contentBucket(state), origin: null, previewUrl: null, mediaName: null,
+    // Text only: there is no media to wait for.
+    mediaReady: true,
+    failureMessage: live?.status === "failed" || live?.status === "uncertain" ? "LinkedIn didn't confirm this post. Open it to check before trying again." : live?.status === "permission_required" ? "Reconnect LinkedIn in Channels." : null,
+    metrics: null, editor: "linkedin",
+  };
 }
 
 /**
