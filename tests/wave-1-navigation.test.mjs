@@ -54,20 +54,27 @@ test('Plan tools are reachable from Plan and every existing approval/automation 
 });
 
 test('Library retains the content list and Calendar, including nested content links', () => {
-  for (const path of ['/app/library', '/app/content', '/app/content/id', '/app/calendar']) {
+  // Track A8b: /app/library renders its own Content/Calendar switch; legacy routes link into it.
+  assert.deepEqual(nav.contextualNav('/app/library'), []);
+  for (const path of ['/app/content', '/app/content/id', '/app/calendar']) {
     const items = nav.contextualNav(path);
-    assert.deepEqual(items.map(item => navPath(item.id)), ['/app/library', '/app/calendar']);
+    assert.deepEqual(items.map(item => item.href ?? navPath(item.id)), ['/app/library', '/app/library?view=calendar']);
     assert.equal(items.filter(item => item.id === nav.contextualNavId(path)).length, 1);
   }
   assert.deepEqual(nav.contextualNav('/app/settings'), []);
 });
 
 test('new pages reuse existing loaders under the same protected shell; legacy pages survive', async () => {
-  for (const [newPage, existing] of [['home', 'today'], ['library', 'content'], ['results', 'performance']]) {
+  for (const [newPage, existing] of [['home', 'today'], ['results', 'performance']]) {
     const source = await read(`app/app/(shell)/${newPage}/page.tsx`);
     assert.ok(source.includes(`export { default } from "../${existing}/page"`));
     assert.match(source, /export const dynamic = "force-dynamic"/);
   }
+  // Track A8b: Library composes the existing content page and Calendar (no new loaders).
+  const library = await read('app/app/(shell)/library/page.tsx');
+  assert.ok(library.includes('import ContentPage from "../content/page"'));
+  assert.ok(library.includes('import CalendarPage from "../calendar/page"'));
+  assert.match(library, /export const dynamic = "force-dynamic"/);
   for (const id of ['today', 'brand', 'studio', 'calendar', 'content', 'performance', 'mara', 'plan', 'approvals', 'automations', 'connections', 'campaigns', 'contacts', 'settings', 'pricing', 'instagram', 'tiktok', 'youtube', 'linkedin']) {
     assert.ok((await read(`app/app/(shell)/${id}/page.tsx`)).length > 0, `${id} page survives`);
     assert.equal(navPath(id), `/app/${id}`);

@@ -1,8 +1,9 @@
 import { ContentLibrary } from "@/components/voom/content/ContentLibrary";
 import { loadPerformanceReport } from "@/lib/performance/data";
-import { loadContentLibrary } from "@/lib/voom/content-library";
+import { loadContentLibrary, loadLibraryTimeZone } from "@/lib/voom/content-library";
 import { CONTENT_TABS, type ContentBucket } from "@/lib/voom/content-library-core";
 import { getCurrentUser } from "@/lib/voom/server-data";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
 
@@ -20,10 +21,16 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   const user = await getCurrentUser();
   if (!user) return null;
   const performance = await loadPerformanceReport(await createClient(), user.id).catch(() => null);
-  const library = await loadContentLibrary(createAdminClient(), user.id, performance).catch(() => null);
+  const admin = createAdminClient();
+  const [library, timeZone] = await Promise.all([
+    loadContentLibrary(admin, user.id, performance).catch(() => null),
+    // Track A8b: the list shows times in the same business timezone as the Calendar.
+    loadLibraryTimeZone(admin, user.id).catch(() => DEFAULT_TIMEZONE),
+  ]);
   return (
     <ContentLibrary
       initialTab={initialTab}
+      timeZone={timeZone}
       items={library?.items ?? []}
       limited={library?.limited ?? false}
       unavailable={!library}

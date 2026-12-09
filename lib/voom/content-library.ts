@@ -7,6 +7,7 @@ import { listSocialDrafts, type SocialDraftView } from "@/lib/social/server-draf
 import { publishStateFromInstagramQueue, SOCIAL_PUBLISH_STATE_LABELS, type SocialPublishState } from "@/lib/social/publish-state";
 import type { createAdminClient } from "@/utils/supabase/admin";
 import { contentBucket, fromLinkedIn, type ContentItem, type LinkedInLibraryDraft, type LinkedInLibraryQueue, type MediaContentItem } from "./content-library-core";
+import { accountTimezone } from "./timezone";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -40,6 +41,16 @@ export async function loadContentLibrary(
   ].sort((a, b) => b.sortAt.localeCompare(a.sortAt));
   // Each reader returns at most its 50 most recent rows; the screen says so.
   return { items, limited: posts.length >= 50 || social.length >= 50 || linkedin.drafts.length >= 50 };
+}
+
+/**
+ * Track A8b: the business timezone the Library list shows times in — the same
+ * source the Calendar uses (lib/voom/timezone), owner-scoped, and resolved to
+ * Voom's documented default when it cannot be read.
+ */
+export async function loadLibraryTimeZone(admin: AdminClient, ownerId: string): Promise<string> {
+  const { data, error } = await admin.from("businesses").select("timezone").eq("owner_user_id", ownerId).maybeSingle();
+  return accountTimezone(error ? null : (data as { timezone?: string | null } | null)?.timezone);
 }
 
 /** Owner-scoped LinkedIn text drafts and their queue rows (read-only, bounded, fails closed). */

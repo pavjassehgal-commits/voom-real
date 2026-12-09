@@ -11,6 +11,8 @@ import { CONTENT_TABS, filterContent, type ContentBucket, type ContentItem, type
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+import { libraryWhenLabel, timeZoneLabel } from "@/lib/voom/library-view";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 
 type Tab = "all" | ContentBucket;
 
@@ -31,8 +33,10 @@ const PAGE_SIZE = 12;
  * Post / Social editors so approval, scheduling and publishing rules are the
  * same ones the rest of Voom enforces.
  */
-export function ContentLibrary({ items, limited, unavailable, performance, initialTab = "all" }: {
+export function ContentLibrary({ items, limited, unavailable, performance, initialTab = "all", timeZone = DEFAULT_TIMEZONE }: {
   initialTab?: Tab;
+  /** Business timezone (Track A8b), shared with the Calendar view. */
+  timeZone?: string;
   items: ContentItem[];
   limited: boolean;
   unavailable: boolean;
@@ -151,10 +155,10 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
             <TabEmpty tab={tab} filtered={items.length > 0 && (channel !== "all" || period !== "all" || Boolean(query))} onTab={selectTab} />
           ) : view === "grid" ? (
             <ul className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {visible.slice(0, shown).map((item) => <li key={item.id} className="min-w-0"><ContentCard item={item} onEdit={() => edit(item)} /></li>)}
+              {visible.slice(0, shown).map((item) => <li key={item.id} className="min-w-0"><ContentCard item={item} timeZone={timeZone} onEdit={() => edit(item)} /></li>)}
             </ul>
           ) : (
-            <ContentTable items={visible.slice(0, shown)} onEdit={edit} />
+            <ContentTable items={visible.slice(0, shown)} timeZone={timeZone} onEdit={edit} />
           )}
         </div>
 
@@ -163,6 +167,7 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
             <p className="text-[13.5px] text-text-2">
               Showing {Math.min(shown, visible.length)} of {visible.length}
               {limited && " · your 50 most recent posts per channel group"}
+              {` · times in ${timeZoneLabel(timeZone)}`}
             </p>
             {shown < visible.length && <button type="button" className={BTN.quiet} onClick={() => setShown(shown + PAGE_SIZE)}>Load more</button>}
           </div>
@@ -209,7 +214,7 @@ function PublishedInsights({ performance }: { performance: ContentPerformance })
   );
 }
 
-function ContentCard({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
+function ContentCard({ item, timeZone, onEdit }: { item: ContentItem; timeZone: string; onEdit: () => void }) {
   return (
     <article className="flex h-full min-w-0 flex-col rounded-[18px] border border-line bg-surface transition hover:border-[var(--line-2)] hover:shadow-[var(--shadow)]">
       <div className="flex items-center justify-between gap-2 px-3 pt-3">
@@ -222,7 +227,7 @@ function ContentCard({ item, onEdit }: { item: ContentItem; onEdit: () => void }
       <div className="min-w-0 flex-1 px-3 pt-3">
         <Link href={`/app/content/${item.id}`} className="block truncate text-[14.5px] font-semibold text-text hover:underline">{item.title}</Link>
         {item.excerpt && <p className="mt-0.5 truncate text-[13px] text-text-2">{item.excerpt}</p>}
-        <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2"><Icon name="cal" size={13} className="shrink-0" /><span className="truncate">{whenLabel(item)}</span></p>
+        <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2"><Icon name="cal" size={13} className="shrink-0" /><span className="truncate">{whenLabel(item, timeZone)}</span></p>
       </div>
       <div className="mt-3 flex min-h-[48px] items-center justify-between gap-2 border-t border-line px-3 py-2">
         <CardFooter item={item} />
@@ -292,7 +297,7 @@ function ItemMenu({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
   );
 }
 
-function ContentTable({ items, onEdit }: { items: ContentItem[]; onEdit: (item: ContentItem) => void }) {
+function ContentTable({ items, timeZone, onEdit }: { items: ContentItem[]; timeZone: string; onEdit: (item: ContentItem) => void }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-[14px]">
@@ -318,7 +323,7 @@ function ContentTable({ items, onEdit }: { items: ContentItem[]; onEdit: (item: 
                 </Link>
               </td>
               <td className="py-3 pr-3"><ChannelGlyph channel={item.channel} size={22} /></td>
-              <td className="py-3 pr-3 text-text-2">{whenLabel(item)}</td>
+              <td className="py-3 pr-3 text-text-2">{whenLabel(item, timeZone)}</td>
               <td className="py-3 pr-3"><StatusChip status={item.state} label={item.stateLabel} small /></td>
               <td className="py-3 text-right"><ItemMenu item={item} onEdit={() => onEdit(item)} /></td>
             </tr>
@@ -345,15 +350,9 @@ function kindIcon(kind: string) {
   return "img";
 }
 
-function whenLabel(item: ContentItem) {
-  const at = item.scheduledAt;
-  if (!at) return item.bucket === "drafts" ? "No time set" : "—";
-  const date = new Date(at);
-  const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  const label = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(date);
-  const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
-  return `${sameDay ? "Today · " : ""}${label} · ${time}`;
+/** Track A8b: one label, in the business timezone, shared with the Calendar view. */
+function whenLabel(item: ContentItem, timeZone: string) {
+  return libraryWhenLabel(item.scheduledAt, item.bucket === "drafts", timeZone);
 }
 
 function relative(iso: string) {
