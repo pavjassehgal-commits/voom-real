@@ -9,7 +9,7 @@ import { getPostDraft } from "@/lib/post/server-data";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import { fromPost, fromSocial, loadLibraryTimeZone, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
-import { libraryClockTime, libraryDetailWhen } from "@/lib/voom/library-view";
+import { LIBRARY_PATH, libraryClockTime, libraryDetailWhen } from "@/lib/voom/library-view";
 import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 import { resolveContentDetail } from "@/lib/voom/content-library-core";
 import { getCurrentUser } from "@/lib/voom/server-data";
@@ -86,9 +86,9 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="min-w-0">
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13.5px] text-text-2">
-        <Link href="/app/content" className="hover:text-text">Content</Link>
+        <Link href={LIBRARY_PATH} className="hover:text-text">Content</Link>
         <span aria-hidden="true">/</span>
-        <Link href={item.bucket === "rejected" ? "/app/content" : `/app/content?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
+        <Link href={item.bucket === "rejected" ? LIBRARY_PATH : `${LIBRARY_PATH}?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
         <span aria-hidden="true">/</span>
         <span className="truncate font-semibold text-text">{item.title}</span>
       </nav>
@@ -199,9 +199,9 @@ function LinkedInDetail({ item, timeZone }: { item: ContentItem; timeZone: strin
   return (
     <div className="min-w-0">
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13.5px] text-text-2">
-        <Link href="/app/content" className="hover:text-text">Content</Link>
+        <Link href={LIBRARY_PATH} className="hover:text-text">Content</Link>
         <span aria-hidden="true">/</span>
-        <Link href={item.bucket === "rejected" ? "/app/content" : `/app/content?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
+        <Link href={item.bucket === "rejected" ? LIBRARY_PATH : `${LIBRARY_PATH}?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
         <span aria-hidden="true">/</span>
         <span className="truncate font-semibold text-text">{item.title}</span>
       </nav>

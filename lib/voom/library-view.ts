@@ -30,6 +30,11 @@ export function libraryView(param: unknown): LibraryView {
  */
 export const LIBRARY_CALENDAR_HREF = `${LIBRARY_PATH}?view=calendar`;
 
+/** A post's own detail page (owner-scoped on the server; anyone else gets a 404). */
+export function contentDetailHref(id: string): string {
+  return `/app/content/${encodeURIComponent(id)}`;
+}
+
 /** The one canonical link for each Library view. */
 export function libraryHref(view: LibraryView): string {
   return view === "calendar" ? LIBRARY_CALENDAR_HREF : LIBRARY_PATH;

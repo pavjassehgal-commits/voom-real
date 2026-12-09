@@ -6,7 +6,7 @@ import { Icon } from "@/components/voom/icons";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
-import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH } from "@/lib/voom/library-view";
+import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH, contentDetailHref } from "@/lib/voom/library-view";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
@@ -568,7 +568,7 @@ function RecentCard({ items }: { items: TodayContentCard[] }) {
         <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 wide:grid-cols-4">
           {items.map((item) => (
             <li key={item.draftId} className="min-w-0">
-              <Link href={LIBRARY_CALENDAR_HREF} className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
+              <Link href={contentDetailHref(item.draftId)} className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
                 <div className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-[10px] bg-surface-3">
                   {item.mediaPreviewUrl
                     ? <Image src={item.mediaPreviewUrl} alt="" fill unoptimized className="object-cover" />
