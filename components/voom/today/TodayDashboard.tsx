@@ -9,6 +9,7 @@ import { cx } from "@/lib/voom/cx";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
+import type { TeachMaraChecklist } from "@/lib/voom/teach-mara";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { DismissibleNotice, QuickCreate } from "./TodayClient";
 
@@ -74,6 +75,7 @@ export function TodayDashboard({
   automationModeConfirmed = true,
   automationPlan = "free",
   starterEligible = false,
+  teachMara = null,
 }: {
   firstName: string;
   greeting: string;
@@ -98,6 +100,11 @@ export function TodayDashboard({
   /** The account's plan, so the compact control locks only the modes it really excludes. */
   automationPlan?: PlanId;
   starterEligible?: boolean;
+  /**
+   * Track A3: "Teach MARA more", from the owner's newest Brand Kit. Null when
+   * everything is done or the kit could not be read (never a guessed count).
+   */
+  teachMara?: TeachMaraChecklist | null;
 }) {
   const todayCount = view.days[0]?.scheduledItems.length ?? 0;
   return (
@@ -122,6 +129,7 @@ export function TodayDashboard({
 
       {needsYou && <NeedsYouList needsYou={needsYou} />}
       <Notices view={view} />
+      {teachMara && <TeachMaraCard checklist={teachMara} />}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[18px] md:grid-flow-row-dense md:grid-cols-2 wide:grid-flow-row wide:grid-cols-[minmax(0,0.88fr)_minmax(0,1.47fr)_minmax(0,1fr)] wide:items-start">
         {/* Left column (xl): Engagement, MARA */}
@@ -162,6 +170,47 @@ export function TodayDashboard({
  * opens the existing workflow for that item (Plan, Approvals, the item's
  * editor or the Calendar); nothing is approved or changed from here.
  */
+/**
+ * Track A3 — Teach MARA more: the Brand questions setup no longer asks. Each
+ * open item links to the Brand section that saves it; nothing is generated,
+ * charged or changed from Home.
+ */
+function TeachMaraCard({ checklist }: { checklist: TeachMaraChecklist }) {
+  const percent = Math.round((checklist.doneCount / checklist.total) * 100);
+  return (
+    <section className="voom-card min-w-0 p-5" aria-labelledby="home-teach-mara">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h2 id="home-teach-mara" className="text-[15px] font-semibold tracking-[-0.01em] text-text">Teach MARA more</h2>
+        <span className="rounded-full bg-[var(--brand-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--brand-ink)]">{checklist.doneCount} of {checklist.total}</span>
+      </div>
+      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Teach MARA more progress" aria-valuemin={0} aria-valuemax={checklist.total} aria-valuenow={checklist.doneCount} aria-valuetext={`${checklist.doneCount} of ${checklist.total} done`}>
+        <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="mt-2 text-[13px] leading-snug text-text-2">A few answers help MARA sound like you. Saved on your Brand page; nothing is generated or charged here.</p>
+      <ul className="mt-3 flex flex-col divide-y divide-[var(--line)]">
+        {checklist.items.map((item) => (
+          <li key={item.id} data-teach-item={item.id} data-done={item.done ? "true" : "false"} className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+            <span className="flex min-w-0 items-start gap-2.5">
+              <span aria-hidden="true" className={cx("mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border", item.done ? "border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]" : "border-[var(--line-2)]")}>
+                {item.done && <Icon name="check" size={12} />}
+              </span>
+              <span className="min-w-0">
+                <span className={cx("block text-[14px] font-semibold", item.done ? "text-text-3" : "text-text")}>{item.label}<span className="sr-only">{item.done ? " (done)" : " (to do)"}</span></span>
+                {!item.done && <span className="block text-[12.5px] leading-snug text-text-2">{item.hint}</span>}
+              </span>
+            </span>
+            {!item.done && (
+              <Link href={item.href} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[11px] border border-[var(--brand-line)] bg-surface px-3.5 text-[13px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)]">
+                Add<span className="sr-only">: {item.label}</span> <Icon name="arrow" size={15} />
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
   const more = needsYou.count - needsYou.entries.length;
   return (
