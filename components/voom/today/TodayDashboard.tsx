@@ -6,7 +6,7 @@ import { Icon } from "@/components/voom/icons";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
-import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
+import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH } from "@/lib/voom/library-view";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
@@ -563,7 +563,7 @@ function EngagementChart({ daily }: { daily: TodayMetrics["daily"] }) {
 function RecentCard({ items }: { items: TodayContentCard[] }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-recent">
-      <CardHead icon="file" title="Recent content" id="today-recent" href={LIBRARY_CALENDAR_HREF} cta="View all content" />
+      <CardHead icon="file" title="Recent content" id="today-recent" href={LIBRARY_PATH} cta="View all content" />
       {items.length ? (
         <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 wide:grid-cols-4">
           {items.map((item) => (

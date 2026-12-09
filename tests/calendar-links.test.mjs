@@ -59,7 +59,7 @@ test('each audited surface links through the shared constant', () => {
   ];
   for (const file of surfaces) {
     const text = source(file);
-    assert.match(text, /import \{ LIBRARY_CALENDAR_HREF \} from "(@\/lib\/voom|\.)\/library-view(\.ts)?";/, file);
+    assert.match(text, /import \{ LIBRARY_CALENDAR_HREF(, LIBRARY_PATH)? \} from "(@\/lib\/voom|\.)\/library-view(\.ts)?";/, file);
     assert.match(text, /LIBRARY_CALENDAR_HREF[,)} ]/, file);
   }
   // goTo("calendar") / navPath("calendar") (command menu, aliases) land on the Library Calendar view.
@@ -93,6 +93,9 @@ test('rendered Home links to the Library Calendar view, never the legacy route',
   assert.doesNotMatch(html, /href="\/app\/calendar"/);
   const links = html.match(/href="\/app\/library\?view=calendar"/g) ?? [];
   assert.ok(links.length >= 3, `expected the date chip, Next up and This week links, got ${links.length}`);
+  // "View all content" opens the Library Content view (owner decision), not the Calendar.
+  assert.match(html, /href="\/app\/library"[^>]*>(?:(?!<\/a>).)*View all content/);
+  assert.doesNotMatch(html, /href="\/app\/library\?view=calendar"[^>]*>(?:(?!<\/a>).)*View all content/);
 });
 
 test('the legacy /app/calendar route and the Library view switch keep working', () => {
