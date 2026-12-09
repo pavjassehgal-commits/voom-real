@@ -494,6 +494,11 @@ test("boundary: nothing in VOOM imports the PostOnce adapter yet, and no public 
     assert.ok(!/lib\/postonce|from "\.\.?\/postonce|postonce\//i.test(text), `${file} must not import PostOnce`);
     assert.ok(!text.includes("NEXT_PUBLIC_POSTONCE"), `${file} must not expose PostOnce config`);
   }
-  const vercel = await read("vercel.json");
-  assert.ok(!/postonce/i.test(vercel), "no cron or config for PostOnce");
+  const vercel = JSON.parse(await read("vercel.json"));
+  assert.ok(!/postonce/i.test(JSON.stringify(vercel.crons ?? [])), "no PostOnce cron");
+  const { git = {}, ...rest } = vercel;
+  const { deploymentEnabled = {}, ...gitRest } = git;
+  assert.ok(!/postonce/i.test(JSON.stringify({ ...rest, crons: undefined, git: gitRest })), "no other PostOnce config");
+  const guarded = Object.entries(deploymentEnabled).filter(([branch]) => /postonce/i.test(branch));
+  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false]], "the PostOnce branch is opted out of automatic deployments");
 });
