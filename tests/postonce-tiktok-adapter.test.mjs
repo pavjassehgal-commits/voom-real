@@ -29,6 +29,8 @@ const BUSINESS_A = "11111111-1111-4111-8111-111111111111";
 const BUSINESS_B = "99999999-9999-4999-8999-999999999999";
 const ACCOUNT_A = "596a712a-0000-4000-8000-00000000000a";
 const ACCOUNT_B = "596a712a-0000-4000-8000-00000000000b";
+const DRAFT_1 = "d1d1d1d1-0000-4000-8000-000000000001";
+const DRAFT_2 = "d2d2d2d2-0000-4000-8000-000000000002";
 const config = { apiKey: API_KEY, externalIdSecret: SECRET };
 const extA = tenantMod.postOnceExternalUserId(BUSINESS_A, SECRET);
 const extB = tenantMod.postOnceExternalUserId(BUSINESS_B, SECRET);
@@ -59,6 +61,10 @@ function fakePostOnce({ accountsByExt = null, creatorInfo = null, failures = {} 
     }
     if (failure === "network") throw new TypeError("fetch failed");
     if (failure === "garbage") return new Response("<html>oops</html>", { status: 200 });
+    if (failure === "array") return json(200, [1, 2]);
+    if (failure === "empty") return new Response("", { status: 201 });
+    if (failure === "truncated") return new Response('{"data":{"id":"dra', { status: 201 });
+    if (typeof failure === "object" && failure) return json(failure.status, failure.body);
     if (typeof failure === "number") return json(failure, { error: { code: failure === 409 ? "conflict_other" : "provider_error", message: "x" } });
     if (op === "accounts") return json(200, { data: accounts[url.searchParams.get("external_user_id")] ?? [] });
     if (op === "creator") {
@@ -67,6 +73,11 @@ function fakePostOnce({ accountsByExt = null, creatorInfo = null, failures = {} 
     }
     if (op === "draft") {
       const key = init.headers["Idempotency-Key"];
+      if (failures.draftAfterCreate?.shift?.() === "interrupt") {
+        if (!drafts.has(key)) drafts.set(key, { id: `draft-${nextDraft++}`, content: call.body.content });
+        const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{"data":')); controller.error(new Error("connection reset")); } });
+        return new Response(body, { status: 201 });
+      }
       const existing = drafts.get(key);
       if (existing && existing.content !== call.body.content) return json(409, { error: { code: "idempotency_key_reused", message: "Idempotency key reused with a different body." } });
       if (existing) return json(201, { data: { id: existing.id } });
@@ -126,14 +137,33 @@ test("tenant: external ids are deterministic, opaque, per-business and per-secre
   assert.throws(() => tenantMod.postOnceExternalUserId("", SECRET), /invalid_business_id/);
 });
 
-test("tenant: draft idempotency keys bind one business to one reviewed version", () => {
-  const k1 = tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-1", SECRET);
-  assert.equal(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-1", SECRET), k1);
-  assert.notEqual(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "v-2", SECRET), k1);
-  assert.notEqual(tenantMod.postOnceDraftIdempotencyKey(BUSINESS_B, "v-1", SECRET), k1);
+test("tenant: draft keys bind business + immutable draft id + exact approved_content_version", () => {
+  const key = (businessId, draftId, approvedContentVersion, secret = SECRET) => tenantMod.postOnceDraftIdempotencyKey({ businessId, draftId, approvedContentVersion }, secret);
+  const k1 = key(BUSINESS_A, DRAFT_1, 3);
+  assert.equal(key(BUSINESS_A, DRAFT_1, 3), k1, "deterministic");
+  assert.equal(key(BUSINESS_A, DRAFT_1, 3n), k1, "bigint form");
+  assert.equal(key(BUSINESS_A, DRAFT_1, "3"), k1, "PostgREST string form");
+  assert.equal(key(BUSINESS_A.toUpperCase(), DRAFT_1.toUpperCase(), 3), k1, "uuid case-insensitive");
+  assert.notEqual(key(BUSINESS_A, DRAFT_2, 3), k1, "two drafts at the same version never collide");
+  assert.notEqual(key(BUSINESS_A, DRAFT_1, 4), k1, "a new approved version is a new key");
+  assert.notEqual(key(BUSINESS_B, DRAFT_1, 3), k1, "other business");
+  assert.notEqual(key(BUSINESS_A, DRAFT_1, 3, "t".repeat(48)), k1, "other secret");
   assert.match(k1, /^voom-draft-[A-Za-z0-9_-]{32}$/);
   assert.ok(k1.length <= 200);
-  assert.throws(() => tenantMod.postOnceDraftIdempotencyKey(BUSINESS_A, "bad version/../", SECRET), /invalid_version_id/);
+  assert.equal(key(BUSINESS_A, DRAFT_1, "9223372036854775807").length, k1.length, "bigint max accepted");
+});
+
+test("tenant: missing or invalid draft identity fields are refused", () => {
+  const key = (identity) => () => tenantMod.postOnceDraftIdempotencyKey(identity, SECRET);
+  assert.throws(key({ draftId: DRAFT_1, approvedContentVersion: 1 }), /invalid_business_id/);
+  assert.throws(key({ businessId: BUSINESS_A, approvedContentVersion: 1 }), /invalid_draft_id/);
+  assert.throws(key({ businessId: BUSINESS_A, draftId: "v-1", approvedContentVersion: 1 }), /invalid_draft_id/);
+  assert.throws(key({ businessId: BUSINESS_A, draftId: DRAFT_1 }), /invalid_approved_content_version/);
+  for (const bad of [0, -1, 1.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 0n, -2n, 9223372036854775808n, "0", "03", "-1", "1e3", " 3", "3.0", "abc", "", null, true, {}]) {
+    assert.throws(key({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: bad }), /invalid_approved_content_version/, `version ${String(bad)}`);
+  }
+  assert.throws(() => tenantMod.postOnceDraftIdempotencyKey(undefined, SECRET), /invalid_business_id/);
+  assert.equal(tenantMod.canonicalApprovedContentVersion(7n), "7");
 });
 
 // ---------------------------------------------------------------- client
@@ -190,6 +220,10 @@ test("client: timeout, network failure and malformed responses are distinct", as
   }
   {
     const { client } = build({ failures: { accounts: ["garbage"] } });
+    await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "response_interrupted"); assert.equal(e.retryable, true); });
+  }
+  {
+    const { client } = build({ failures: { accounts: ["array"] } });
     await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "invalid_response"); assert.equal(e.retryable, false); });
   }
   {
@@ -279,14 +313,14 @@ test("adapter: refuses creator-info that belongs to a different TikTok user", as
 // ---------------------------------------------------------------- adapter: internal drafts + idempotency
 test("adapter: identical retry replays the same draft (201 + same id); changed content is a non-retryable 409", async () => {
   const { adapter, fake } = build();
-  const first = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Launch caption" });
-  const replay = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Launch caption", knownDraftId: first.draftId });
+  const first = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content: "Launch caption" });
+  const replay = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content: "Launch caption", knownDraftId: first.draftId });
   assert.equal(replay.draftId, first.draftId);
   assert.equal(replay.idempotencyKey, first.idempotencyKey);
   assert.equal(fake.drafts.size, 1, "exactly one draft exists");
 
   const before = fake.calls.length;
-  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "Edited caption" }), (e) => {
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content: "Edited caption" }), (e) => {
     assert.equal(e.name, "PostOnceApiError");
     assert.equal(e.kind, "idempotency_conflict");
     assert.equal(e.status, 409);
@@ -299,14 +333,14 @@ test("adapter: identical retry replays the same draft (201 + same id); changed c
 
 test("adapter: a replay returning a different id is refused", async () => {
   const { adapter } = build();
-  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-9", content: "c", knownDraftId: "draft-from-before" }), (e) => assert.equal(e.code, "draft_replay_mismatch"));
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_2, approvedContentVersion: 9, content: "c", knownDraftId: "draft-from-before" }), (e) => assert.equal(e.code, "draft_replay_mismatch"));
 });
 
 test("adapter: a timed-out draft is retryable and the retry with the same key cannot duplicate", async () => {
   const { adapter, fake } = build({ failures: { draft: ["timeout"] } }, { timeoutMs: 10 });
-  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c" }), (e) => { assert.equal(e.kind, "timeout"); assert.equal(e.retryable, true); });
-  const retry = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c" });
-  const again = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-2", content: "c", knownDraftId: retry.draftId });
+  await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 2, content: "c" }), (e) => { assert.equal(e.kind, "timeout"); assert.equal(e.retryable, true); });
+  const retry = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 2, content: "c" });
+  const again = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 2, content: "c", knownDraftId: retry.draftId });
   assert.equal(again.draftId, retry.draftId);
   assert.equal(fake.drafts.size, 1);
   const keys = new Set(fake.calls.map((c) => c.headers["Idempotency-Key"]));
@@ -315,8 +349,8 @@ test("adapter: a timed-out draft is retryable and the retry with the same key ca
 
 test("adapter: different businesses never share a draft key", async () => {
   const { adapter, fake } = build();
-  const a = await adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content: "same" });
-  const b = await adapter.createInternalDraft({ businessId: BUSINESS_B, versionId: "v-1", content: "same" });
+  const a = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content: "same" });
+  const b = await adapter.createInternalDraft({ businessId: BUSINESS_B, draftId: DRAFT_1, approvedContentVersion: 1, content: "same" });
   assert.notEqual(a.idempotencyKey, b.idempotencyKey);
   assert.notEqual(a.draftId, b.draftId);
   assert.equal(fake.drafts.size, 2);
@@ -325,9 +359,103 @@ test("adapter: different businesses never share a draft key", async () => {
 test("adapter: invalid draft content is refused before any request", async () => {
   const { adapter, fake } = build();
   for (const content of ["", "   ", "x".repeat(adapterMod.POSTONCE_INTERNAL_DRAFT_MAX_CHARS + 1), null]) {
-    await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, versionId: "v-1", content }), (e) => assert.equal(e.code, "draft_content_invalid"));
+    await rejectsWith(adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content }), (e) => assert.equal(e.code, "draft_content_invalid"));
   }
   assert.equal(fake.calls.length, 0);
+});
+
+// ---------------------------------------------------------------- corrections: draft identity
+test("adapter: two different drafts at the same approved version and content get two PostOnce drafts", async () => {
+  const { adapter, fake } = build();
+  const a = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 3, content: "Same words" });
+  const b = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_2, approvedContentVersion: 3, content: "Same words" });
+  assert.notEqual(a.idempotencyKey, b.idempotencyKey);
+  assert.notEqual(a.draftId, b.draftId, "draft 2 must not silently reuse draft 1's PostOnce draft");
+  assert.equal(fake.drafts.size, 2);
+});
+
+test("adapter: a re-approved draft (new approved_content_version) gets a new key, not a 409", async () => {
+  const { adapter, fake } = build();
+  const v1 = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 1, content: "First" });
+  const v2 = await adapter.createInternalDraft({ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 2, content: "Edited and re-approved" });
+  assert.notEqual(v1.draftId, v2.draftId);
+  assert.equal(fake.drafts.size, 2);
+});
+
+test("adapter: missing or invalid draft identity is refused before any request", async () => {
+  const { adapter, fake } = build();
+  const cases = [
+    [{ businessId: BUSINESS_A, approvedContentVersion: 1 }, "invalid_draft_id"],
+    [{ businessId: BUSINESS_A, draftId: "draft-1", approvedContentVersion: 1 }, "invalid_draft_id"],
+    [{ businessId: BUSINESS_A, draftId: DRAFT_1 }, "invalid_approved_content_version"],
+    [{ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: null }, "invalid_approved_content_version"],
+    [{ businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: "v-1" }, "invalid_approved_content_version"],
+    [{ draftId: DRAFT_1, approvedContentVersion: 1 }, "invalid_business_id"],
+  ];
+  for (const [identity, code] of cases) {
+    await rejectsWith(adapter.createInternalDraft({ ...identity, content: "c" }), (e) => { assert.equal(e.code, code); assert.equal(e.retryable, false); });
+  }
+  assert.equal(fake.calls.length, 0);
+});
+
+// ---------------------------------------------------------------- corrections: interrupted responses
+test("adapter: a 201 whose body is cut off is uncertain + retryable, and the retry replays the same draft", async () => {
+  const { adapter, fake } = build({ failures: { draftAfterCreate: ["interrupt"] } });
+  const identity = { businessId: BUSINESS_A, draftId: DRAFT_1, approvedContentVersion: 5, content: "Caption" };
+  await rejectsWith(adapter.createInternalDraft(identity), (e) => {
+    assert.equal(e.name, "PostOnceApiError");
+    assert.equal(e.kind, "response_interrupted");
+    assert.equal(e.status, 201);
+    assert.equal(e.retryable, true);
+  });
+  assert.equal(fake.drafts.size, 1, "PostOnce did create the draft before the body was lost");
+  const retry = await adapter.createInternalDraft(identity);
+  assert.equal(retry.draftId, [...fake.drafts.values()][0].id, "retry replays the original draft");
+  assert.equal(fake.drafts.size, 1, "no duplicate");
+  assert.equal(new Set(fake.calls.map((c) => c.headers["Idempotency-Key"])).size, 1, "same key on retry");
+});
+
+test("client: truncated or empty success bodies are uncertain; complete wrong-shape bodies are not", async () => {
+  for (const failure of ["truncated", "empty"]) {
+    const { client } = build({ failures: { draft: [failure] } });
+    await rejectsWith(client.createInternalDraft({ content: "c", idempotencyKey: "k" }), (e) => { assert.equal(e.kind, "response_interrupted", failure); assert.equal(e.retryable, true); });
+  }
+  const { client } = build({ failures: { draft: [{ status: 201, body: { data: { name: "no id" } } }] } });
+  await rejectsWith(client.createInternalDraft({ content: "c", idempotencyKey: "k" }), (e) => { assert.equal(e.kind, "invalid_response"); assert.equal(e.retryable, false); });
+});
+
+test("client: an error response with an unreadable body still classifies by status", async () => {
+  const fetchImpl = async () => new Response(new ReadableStream({ start(c) { c.error(new Error("reset")); } }), { status: 503 });
+  const client = clientMod.createPostOnceClient({ apiKey: API_KEY, fetchImpl });
+  await rejectsWith(client.listAccounts(extA), (e) => { assert.equal(e.kind, "provider_unavailable"); assert.equal(e.providerCode, null); assert.equal(e.retryable, true); });
+});
+
+// ---------------------------------------------------------------- corrections: bounded provider codes
+test("client: provider error codes are kept only when they are short snake_case identifiers", async () => {
+  assert.equal(clientMod.safeProviderCode("idempotency_key_reused"), "idempotency_key_reused");
+  assert.equal(clientMod.safeProviderCode("a".repeat(64)), "a".repeat(64));
+  for (const bad of ["a".repeat(65), "Idempotency_Key", "has space", "bad-dash", "x\ny", `Bearer ${API_KEY}`, "<script>", "", "_lead", "9lead", 42, null, undefined, {}]) {
+    assert.equal(clientMod.safeProviderCode(bad), null, `code ${String(bad)}`);
+  }
+  const unsafe = [`leak ${API_KEY}`, "x".repeat(500), "idempotency_key_reused\nextra"];
+  for (const code of unsafe) {
+    const { client } = build({ failures: { draft: [{ status: 409, body: { error: { code } } }] } });
+    const error = await rejectsWith(client.createInternalDraft({ content: "c", idempotencyKey: "k" }), (e) => {
+      assert.equal(e.providerCode, null);
+      assert.equal(e.kind, "conflict", "an unrecognised 409 is never treated as the idempotency replay signal");
+      assert.equal(e.retryable, false);
+    });
+    assert.ok(!JSON.stringify({ ...error, message: error.message }).includes(API_KEY));
+  }
+  const { client } = build({ failures: { draft: [{ status: 409, body: { error: { code: "idempotency_key_reused" } } }] } });
+  await rejectsWith(client.createInternalDraft({ content: "c", idempotencyKey: "k" }), (e) => { assert.equal(e.kind, "idempotency_conflict"); assert.equal(e.providerCode, "idempotency_key_reused"); });
+});
+
+test("docs: rotating the external-id secret requires a controlled identity migration", async () => {
+  const doc = await read("docs/postonce-tiktok-adapter.md");
+  assert.match(doc, /POSTONCE_EXTERNAL_ID_SECRET/);
+  assert.match(doc, /account-identity migration/i);
+  assert.match(await read("lib/postonce/tenant.ts"), /SECRET ROTATION/);
 });
 
 // ---------------------------------------------------------------- integration boundary (source guards)

@@ -34,9 +34,22 @@ export type PostOnceErrorKind =
   | "provider_unavailable" // 5xx
   | "timeout"
   | "network"
-  | "invalid_response";
+  | "response_interrupted" // 2xx whose body was cut off or unreadable: outcome UNCERTAIN
+  | "invalid_response";    // complete body with an unexpected shape
 
-const RETRYABLE: ReadonlySet<PostOnceErrorKind> = new Set(["rate_limited", "provider_unavailable", "timeout", "network"]);
+/**
+ * Retryable kinds are safe to retry because every write carries a stable
+ * Idempotency-Key: a retry of an uncertain draft replays the original rather
+ * than creating a second one. Callers MUST reuse the same key.
+ */
+const RETRYABLE: ReadonlySet<PostOnceErrorKind> = new Set(["rate_limited", "provider_unavailable", "timeout", "network", "response_interrupted"]);
+
+/** Provider error codes are untrusted: only short snake_case identifiers are kept. */
+const SAFE_PROVIDER_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
+export function safeProviderCode(value: unknown): string | null {
+  return typeof value === "string" && SAFE_PROVIDER_CODE.test(value) ? value : null;
+}
 
 export class PostOnceApiError extends Error {
   readonly operation: PostOnceOperation;
@@ -50,7 +63,7 @@ export class PostOnceApiError extends Error {
     this.operation = operation;
     this.kind = kind;
     this.status = status;
-    this.providerCode = providerCode;
+    this.providerCode = safeProviderCode(providerCode);
     this.retryable = RETRYABLE.has(kind);
   }
 }
@@ -136,18 +149,34 @@ export function createPostOnceClient({ apiKey, fetchImpl = globalThis.fetch, tim
       throw new PostOnceApiError(operation, name === "TimeoutError" || name === "AbortError" ? "timeout" : "network", null, null);
     }
 
-    let json: Json | null = null;
+    // Reading the body can fail after the headers arrived (connection reset,
+    // timeout mid-body). For a 2xx that means PostOnce may have acted, so the
+    // outcome is uncertain: report it as retryable, never as a final failure.
+    let text: string | null = null;
     try {
-      const text = await response.text();
-      json = text ? (JSON.parse(text) as Json) : null;
+      text = await response.text();
     } catch {
-      json = null;
+      text = null;
+    }
+    let json: Json | null = null;
+    let parseFailed = false;
+    if (text) {
+      try {
+        const value: unknown = JSON.parse(text);
+        if (value && typeof value === "object" && !Array.isArray(value)) json = value as Json;
+      } catch {
+        parseFailed = true;
+      }
     }
     if (!response.ok) {
-      const providerCode = str((json?.error as Json | undefined)?.code);
+      const providerCode = safeProviderCode((json?.error as Json | undefined)?.code);
       throw new PostOnceApiError(operation, classifyStatus(response.status, providerCode), response.status, providerCode);
     }
-    if (!json || typeof json !== "object") throw new PostOnceApiError(operation, "invalid_response", response.status, null);
+    if (!text || parseFailed) {
+      // Unreadable, empty or truncated success body: uncertain, retry with the same key.
+      throw new PostOnceApiError(operation, "response_interrupted", response.status, null);
+    }
+    if (!json) throw new PostOnceApiError(operation, "invalid_response", response.status, null);
     return json;
   }
 

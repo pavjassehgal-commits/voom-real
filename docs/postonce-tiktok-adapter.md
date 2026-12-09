@@ -7,8 +7,8 @@ Status: **foundation only, disabled, not wired in.** No customer can reach it, a
 | File | Purpose |
 |---|---|
 | `lib/postonce/config.ts` | Server-only config. Returns `null` unless `POSTONCE_TIKTOK_ADAPTER_ENABLED=true`, a `po_live_` key and a ≥32-char `POSTONCE_EXTERNAL_ID_SECRET` are all present. API base is a constant. |
-| `lib/postonce/tenant.ts` | Opaque per-business `external_user_id` (HMAC of the business id) and version-bound draft idempotency keys. |
-| `lib/postonce/client.ts` | Typed client for exactly three calls: list accounts, TikTok creator-info, create internal draft. Sanitized error taxonomy; 15 s timeout; no redirects. |
+| `lib/postonce/tenant.ts` | Opaque per-business `external_user_id` (HMAC of the business id) and draft idempotency keys derived from business id + immutable `mara_drafts.id` + exact `approved_content_version`. |
+| `lib/postonce/client.ts` | Typed client for exactly three calls: list accounts, TikTok creator-info, create internal draft. Sanitized error taxonomy (provider codes kept only if `^[a-z][a-z0-9_]{0,63}$`); 15 s timeout; no redirects. |
 | `lib/postonce/tiktok-adapter.ts` | Ownership verification before every account call; creator capabilities; internal drafts with replay checks. `createPostOnceTikTokAdapterFromEnv()` is the only env entry point and is called by nothing. |
 | `tests/postonce-tiktok-adapter.test.mjs` | Mocked contract tests (no network). |
 
@@ -19,6 +19,18 @@ None of these variables is set in any VOOM environment. Nothing in `app/`, `comp
 - **Not** a `SocialPublisher` adapter yet. Publishing through PostOnce must later go through the existing approval, reviewed-version, credit, pause/cancel and durable-queue controls — never around them.
 - No connect/disconnect, media upload, post, schedule or publish call exists in code.
 - Internal drafts are PostOnce-side records only. They never reach TikTok and are not billed per PostOnce's per-successful-post pricing (inferred; not stated explicitly).
+
+## Draft identity and retries
+
+- Key = HMAC(secret, business id, `mara_drafts.id`, `approved_content_version`). Missing or invalid fields are refused before any request. The version must be a bigint ≥ 1 (safe integer, `bigint`, or canonical decimal string).
+- Two different drafts never share a key, even at the same version and with identical content.
+- A new approval (new `approved_content_version`) is a new key, so it creates a new PostOnce draft instead of a 409.
+- Retryable: `timeout`, `network`, `rate_limited`, `provider_unavailable`, and `response_interrupted`. The last one covers a success whose body was cut off, empty or truncated: PostOnce may have acted, so the outcome is uncertain. Retries **must reuse the same identity**, so they can only replay.
+- Not retryable: `idempotency_conflict` (409 `idempotency_key_reused`), any other 409, auth/forbidden/not-found/validation, and `invalid_response` (a complete body with the wrong shape).
+
+## Secret rotation
+
+`POSTONCE_EXTERNAL_ID_SECRET` keys every business's PostOnce `external_user_id` and every draft key. Changing it changes every identity, orphaning connected accounts and breaking replay of in-flight drafts. It must **never** be rotated in place. Any change requires a controlled account-identity migration: stored mapping of old→new external ids, PostOnce-side re-tagging or reconnection, and a cut-over plan approved by the owner. A suspected leak of the secret is handled the same way (it is not a credential to PostOnce, but it makes external ids guessable).
 
 ## Provider semantics (verified live in the isolated POC, 2026-12-09)
 
@@ -42,7 +54,7 @@ None of these variables is set in any VOOM environment. Nothing in `app/`, `comp
 6. **Length limit** — creator-info said 3,600 s; PostOnce's Partner page says 10 minutes. Confirm which applies.
 7. **Inbox-draft billing and meaning** — whether `publish_mode: "draft"` counts as a billed successful post, and what "published" means for it.
 8. **Data processing** — DPA, subprocessors, data region, token encryption at rest, retention of media/captions, and deletion on disconnect.
-9. **Shared draft namespace** — internal drafts belong to the partner API-key profile, not to an `external_user_id`. Never list PostOnce drafts to customers; key every draft by business + version.
+9. **Shared draft namespace** — internal drafts belong to the partner API-key profile, not to an `external_user_id`. Never list PostOnce drafts to customers; key every draft by business + draft id + approved version.
 10. **Idempotency-key retention** — how long PostOnce remembers keys (bounds the safe retry window).
 11. **Persistence** — storing PostOnce account and draft ids needs a reviewed migration (none added).
 12. **Webhooks** — HMAC verification, replay window and secret rotation before any webhook route exists.

@@ -3,7 +3,7 @@ import "server-only";
 import { isTikTokPrivacy, type TikTokPrivacy } from "../tiktok/publishing.ts";
 import { createPostOnceClient, type PostOnceAccount, type PostOnceClient } from "./client.ts";
 import { readPostOnceConfig, type PostOnceConfig } from "./config.ts";
-import { postOnceDraftIdempotencyKey, postOnceExternalUserId } from "./tenant.ts";
+import { postOnceDraftIdempotencyKey, postOnceExternalUserId, type ApprovedContentVersion } from "./tenant.ts";
 
 /**
  * PostOnce TikTok adapter FOUNDATION — server-only, disabled by default and
@@ -22,11 +22,17 @@ import { postOnceDraftIdempotencyKey, postOnceExternalUserId } from "./tenant.ts
  * different external id, an inactive account, or a creator-info username that
  * differs from the verified account is refused before any further call.
  *
+ * Draft identity: the idempotency key is derived from the business id, the
+ * immutable VOOM draft id and its exact approved_content_version, never from
+ * a caller-chosen string, so two drafts can never collide.
+ *
  * Idempotency (verified live in the POC): an identical retry under the same
  * key returns HTTP 201 WITH THE SAME draft id — the status code alone cannot
  * distinguish a replay, so callers compare ids. Changed content under the
  * same key returns 409 `idempotency_key_reused`, surfaced as a non-retryable
- * `idempotency_conflict`.
+ * `idempotency_conflict`. An interrupted or truncated success response is a
+ * retryable `response_interrupted`: retrying the same identity reuses the
+ * same key, so it can only replay, never duplicate.
  */
 
 export const POSTONCE_INTERNAL_DRAFT_MAX_CHARS = 2200;
@@ -81,7 +87,10 @@ export interface PostOnceTikTokAdapter {
   getTikTokCreatorCapabilities(input: { businessId: string; accountId: string }): Promise<PostOnceTikTokCreatorCapabilities>;
   createInternalDraft(input: {
     businessId: string;
-    versionId: string;
+    /** `mara_drafts.id` (immutable uuid). */
+    draftId: string;
+    /** `mara_drafts.approved_content_version` (bigint >= 1) of the exact approved content. */
+    approvedContentVersion: ApprovedContentVersion;
     content: string;
     /** The draft id recorded for this version earlier, if any: a replay must return the same id. */
     knownDraftId?: string | null;
@@ -131,10 +140,11 @@ export function createPostOnceTikTokAdapter({ config, client }: { config: PostOn
       };
     },
 
-    async createInternalDraft({ businessId, versionId, content, knownDraftId = null }) {
+    async createInternalDraft({ businessId, draftId, approvedContentVersion, content, knownDraftId = null }) {
+      // Identity first: a missing or invalid business, draft or approved version is refused before anything else.
+      const idempotencyKey = postOnceDraftIdempotencyKey({ businessId, draftId, approvedContentVersion }, config.externalIdSecret);
       const trimmed = typeof content === "string" ? content.trim() : "";
       if (!trimmed || trimmed.length > POSTONCE_INTERNAL_DRAFT_MAX_CHARS) throw new PostOnceAdapterError("draft_content_invalid");
-      const idempotencyKey = postOnceDraftIdempotencyKey(businessId, versionId, config.externalIdSecret);
       const draft = await client.createInternalDraft({ content: trimmed, idempotencyKey });
       if (knownDraftId && draft.id !== knownDraftId) throw new PostOnceAdapterError("draft_replay_mismatch");
       return { draftId: draft.id, idempotencyKey };
