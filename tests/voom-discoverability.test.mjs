@@ -18,7 +18,8 @@ test("Marketing Plan clearly labels Reel recommendations and links to the real A
   assert.match(workspace + itemCard, /contentTypeLabel/);
   assert.match(workspace, /Posting frequency/);
   assert.match(workspace, /\/app\/approvals/);
-  assert.match(workspace, /\/app\/calendar/);
+  // Track A cleanup: the Content Calendar link opens the Library Calendar view.
+  assert.match(workspace, /href=\{LIBRARY_CALENDAR_HREF\}[^>]*>Content Calendar</);
   assert.match(board, /Reel production choices live here too/);
   assert.match(board, /Create with MARA/);
   assert.match(board, /Generate or refresh your Marketing Plan/);

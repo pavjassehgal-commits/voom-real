@@ -6,6 +6,7 @@ import { Icon } from "@/components/voom/icons";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
+import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
@@ -118,7 +119,7 @@ export function TodayDashboard({
             ? `${needsYou.count} ${needsYou.count === 1 ? "thing needs" : "things need"} you. ${todayCount} ${todayCount === 1 ? "post goes" : "posts go"} out today.`
             : "Here’s what’s happening with your content today."}</p>
         </div>
-        <Link href="/app/calendar" className="voom-card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:border-[var(--line-2)] lg:min-w-[300px]">
+        <Link href={LIBRARY_CALENDAR_HREF} className="voom-card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:border-[var(--line-2)] lg:min-w-[300px]">
           <Icon name="cal" size={20} className="shrink-0 text-text-2" />
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-semibold text-text">{dateLabel}</span>
@@ -379,9 +380,9 @@ function CardHead({ icon, title, id, href, cta }: { icon: string; title: string;
 function NextUpCard({ item }: { item: TodayItem | null }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-next-up">
-      <CardHead icon="cal" title="Next up" id="today-next-up" href="/app/calendar" cta="View calendar" />
+      <CardHead icon="cal" title="Next up" id="today-next-up" href={LIBRARY_CALENDAR_HREF} cta="View calendar" />
       {item ? (
-        <Link href="/app/calendar" className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
+        <Link href={LIBRARY_CALENDAR_HREF} className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
           <div className="flex min-w-0 gap-4">
             <div className="relative h-[92px] w-[112px] shrink-0 overflow-hidden rounded-[12px] bg-surface-3">
               {item.mediaPreviewUrl
@@ -411,7 +412,7 @@ function NextUpCard({ item }: { item: TodayItem | null }) {
 function WeekCard({ days }: { days: TodayCoverageDay[] }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-week">
-      <CardHead icon="cal" title="This week" id="today-week" href="/app/calendar" cta="View calendar" />
+      <CardHead icon="cal" title="This week" id="today-week" href={LIBRARY_CALENDAR_HREF} cta="View calendar" />
       <ol className="mt-4 grid grid-cols-7 gap-1 sm:gap-1.5" aria-label="Posts committed over the next seven days">
         {days.map((day, index) => {
           const count = day.scheduledItems.length;
@@ -562,12 +563,12 @@ function EngagementChart({ daily }: { daily: TodayMetrics["daily"] }) {
 function RecentCard({ items }: { items: TodayContentCard[] }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-recent">
-      <CardHead icon="file" title="Recent content" id="today-recent" href="/app/calendar" cta="View all content" />
+      <CardHead icon="file" title="Recent content" id="today-recent" href={LIBRARY_CALENDAR_HREF} cta="View all content" />
       {items.length ? (
         <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 wide:grid-cols-4">
           {items.map((item) => (
             <li key={item.draftId} className="min-w-0">
-              <Link href="/app/calendar" className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
+              <Link href={LIBRARY_CALENDAR_HREF} className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
                 <div className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-[10px] bg-surface-3">
                   {item.mediaPreviewUrl
                     ? <Image src={item.mediaPreviewUrl} alt="" fill unoptimized className="object-cover" />

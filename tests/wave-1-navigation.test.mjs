@@ -77,7 +77,8 @@ test('new pages reuse existing loaders under the same protected shell; legacy pa
   assert.match(library, /export const dynamic = "force-dynamic"/);
   for (const id of ['today', 'brand', 'studio', 'calendar', 'content', 'performance', 'mara', 'plan', 'approvals', 'automations', 'connections', 'campaigns', 'contacts', 'settings', 'pricing', 'instagram', 'tiktok', 'youtube', 'linkedin']) {
     assert.ok((await read(`app/app/(shell)/${id}/page.tsx`)).length > 0, `${id} page survives`);
-    assert.equal(navPath(id), `/app/${id}`);
+    // Track A cleanup: the calendar id now opens the Library Calendar view; the legacy page above still survives.
+    assert.equal(navPath(id), id === 'calendar' ? '/app/library?view=calendar' : `/app/${id}`);
   }
   assert.match(await read('app/app/(shell)/layout.tsx'), /onboarding|onboarding_completed/);
   assert.match(await read('app/app/(shell)/page.tsx'), /redirect\("\/app\/home"\)/);

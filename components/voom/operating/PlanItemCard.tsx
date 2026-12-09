@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import Link from "next/link";
 import { useModal } from "@/lib/voom/modal";
+import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { Icon } from "@/components/voom/icons";
 import { Btn, Input, Tag } from "@/components/voom/ui/primitives";
 import { ChannelPill, Disclosure, ProgressDots, StatePill } from "@/components/voom/workspace/ui";
@@ -428,7 +429,7 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
             <span className="block">Source: {item.sourceLabel} · {item.contentTypeLabel}</span>
             {item.description && <span className="line-clamp-3 block">Description: {item.description}</span>}
             {item.caption && <p className="line-clamp-4 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-text-3">{item.caption}</p>}
-            <Link href="/app/calendar" className="inline-flex items-center gap-1 pt-1 text-[12px] font-semibold text-brand hover:underline">
+            <Link href={LIBRARY_CALENDAR_HREF} className="inline-flex items-center gap-1 pt-1 text-[12px] font-semibold text-brand hover:underline">
               See it on the Content Calendar <Icon name="arrow" size={12} />
             </Link>
           </div>

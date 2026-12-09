@@ -80,7 +80,7 @@ test('existing categories keep precedence; rejected, past, approved and in-fligh
   assert.equal(entry('carded').reviewWords, undefined);
   assert.equal(entry('with-media').href, '/app/content/with-media');
   assert.match(entry('linkedin').href, /^\/app\/linkedin\?draft=linkedin$/);
-  assert.equal(entry('missed').href, '/app/calendar');
+  assert.equal(entry('missed').href, '/app/library?view=calendar');
   // Home lists problems first ("Fix") and never counts media still being prepared.
   const home = homeNeedsYou(summary);
   assert.equal(home.count, 4);
@@ -205,7 +205,7 @@ test('Home renders actionable rows, a full count and caught-up only when nothing
   assert.match(html, /aria-labelledby="home-needs-you"/);
   assert.match(html, />8</);
   assert.match(html, /8 things need you\./);
-  assert.match(html, /href="\/app\/calendar"[^>]*>Fix/);
+  assert.match(html, /href="\/app\/library\?view=calendar"[^>]*>Fix/);
   assert.match(html, /href="\/app\/plan"[^>]*>Review<span class="sr-only">: Terrace opening day/);
   assert.match(html, /3 more in Plan/);
   assert.doesNotMatch(html, /all caught up/);

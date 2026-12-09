@@ -32,11 +32,12 @@ test('a new kit shows all six items open, each linking to the Brand section that
   assert.match(source('components/voom/brand/BrandHub.tsx'), /id=\{`brand-\$\{section\.id\}`\}/);
 });
 
-test('five items come from the blueprint; the unnamed sixth is marked as a proposal', () => {
+test('five items come from the blueprint; the unnamed sixth is the owner-approved item', () => {
   const list = teachMaraChecklist(empty);
   assert.deepEqual(list.items.filter((i) => i.basis === 'blueprint').map((i) => i.id), ['samples', 'avoid', 'banned', 'facts', 'products']);
-  assert.deepEqual(list.items.filter((i) => i.basis === 'proposal').map((i) => i.id), ['past_posts']);
-  assert.match(source('lib/voom/teach-mara.ts'), /PROPOSAL/);
+  assert.deepEqual(list.items.filter((i) => i.basis === 'owner-approved').map((i) => i.id), ['past_posts']);
+  assert.match(source('lib/voom/teach-mara.ts'), /owner approved `past_posts`/);
+  assert.doesNotMatch(source('lib/voom/teach-mara.ts'), /proposal/i);
 });
 
 test('owner isolation: each owner\'s checklist comes only from their own newest Brand Kit (RLS + owner filter)', async () => {

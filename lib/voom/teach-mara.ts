@@ -12,8 +12,9 @@
  * cell lists FIVE items: like or dislike 3 sample captions · things to avoid ·
  * banned words · facts MARA may state · more product photos. The Home mockup
  * shows "Teach MARA more · 2 of 6", so a sixth item is implied but never
- * named. `past_posts` is a PROPOSAL (basis "proposal") pending owner/Gurnoor
- * confirmation; it is the remaining Brand input MARA reads for the look.
+ * named. The owner approved `past_posts` ("Posts you're proud of", basis
+ * "owner-approved") as the sixth item on 2026-12-09, with these thresholds;
+ * it is the remaining Brand input MARA reads for the look.
  */
 
 /** The slice of Brand Kit values the checklist reads (structural, so this module stays pure). */
@@ -32,8 +33,8 @@ export interface TeachMaraItem {
   /** Why it helps, in one plain line. */
   hint: string;
   done: boolean;
-  /** "blueprint" = named in the plan; "proposal" = Voom's suggestion for the unnamed sixth item. */
-  basis: "blueprint" | "proposal";
+  /** "blueprint" = named in the plan; "owner-approved" = the unnamed sixth item, approved by the owner. */
+  basis: "blueprint" | "owner-approved";
   /** The Brand section that saves this answer. */
   href: string;
 }
@@ -107,7 +108,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Posts you’re proud of",
       hint: "One or two past posts help MARA keep your look.",
       done: kinds("past_post") >= 1,
-      basis: "proposal",
+      basis: "owner-approved",
       href: BRAND_SECTION_HREF("assets"),
     },
   ];

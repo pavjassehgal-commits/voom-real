@@ -8,6 +8,7 @@ import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
+import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
 import { PlanWordsReview } from "@/components/voom/operating/PlanWordsReview";
 import { PlanWeeklyNote } from "@/components/voom/operating/PlanWeeklyNote";
@@ -385,7 +386,7 @@ export function PlanWorkspace({
         Every item above is the real item Voom will execute — produce, review, approve, schedule and publish it from here. It appears identically in{" "}
         <Link href="/app/today" className="font-semibold text-[var(--brand-ink)] hover:underline">Today</Link>,{" "}
         <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link> and the{" "}
-        <Link href="/app/calendar" className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
+        <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
         Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
         <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.
       </p>

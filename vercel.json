@@ -26,7 +26,8 @@
       "fix/instagram-callbacks-narrow": false,
       "feature/track-a-make-one-post": false,
       "feature/track-a8b-unified-library": false,
-      "feature/track-a3-teach-mara": false
+      "feature/track-a3-teach-mara": false,
+      "feature/track-a-calendar-links": false
     }
   },
   "crons": [

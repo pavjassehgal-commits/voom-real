@@ -23,9 +23,16 @@ export function libraryView(param: unknown): LibraryView {
   return value === "calendar" ? "calendar" : "content";
 }
 
+/**
+ * Track A cleanup: the one internal link to the Calendar. Ordinary navigation
+ * goes straight to the Library's Calendar view; the legacy `/app/calendar`
+ * route stays working for old bookmarks and external links.
+ */
+export const LIBRARY_CALENDAR_HREF = `${LIBRARY_PATH}?view=calendar`;
+
 /** The one canonical link for each Library view. */
 export function libraryHref(view: LibraryView): string {
-  return view === "calendar" ? `${LIBRARY_PATH}?view=calendar` : LIBRARY_PATH;
+  return view === "calendar" ? LIBRARY_CALENDAR_HREF : LIBRARY_PATH;
 }
 
 /**

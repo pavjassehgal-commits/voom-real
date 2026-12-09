@@ -36,6 +36,7 @@ import { AUTOMATION_MODE_EVENT, storedAutomationMode } from "./automation";
 import { canUseAutomationMode } from "@/lib/billing/plans";
 import { coloursAfterLogo, coloursAfterLogoRemoved, coloursAfterWebsite, withAddedAsset, withAssetText, withoutAsset, type BrandAsset, type BrandAssetText, type BrandPalette } from "@/lib/brand/assets-client";
 import { accountTimezone } from "./timezone";
+import { LIBRARY_CALENDAR_HREF } from "./library-view";
 import { DEFAULT_FREQ } from "./onboardingData";
 import { applyThemeToDocument, initialTheme, persistTheme, readStoredTheme, subscribeToTheme, themeSnapshot, type ThemeValue } from "./theme";
 
@@ -53,7 +54,7 @@ const NAV_PATHS: Record<string, string> = {
   brand: "/app/brand",
   create: "/app/studio",
   studio: "/app/studio",
-  calendar: "/app/calendar",
+  calendar: LIBRARY_CALENDAR_HREF,
   content: "/app/content",
   campaigns: "/app/campaigns",
   ads: "/app/ads",

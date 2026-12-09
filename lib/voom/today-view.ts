@@ -1,4 +1,5 @@
 import { addDays, formatLocalDate } from "./timezone.ts";
+import { LIBRARY_CALENDAR_HREF } from "./library-view.ts";
 
 export type TodayItem = {
   draftId: string;
@@ -129,11 +130,11 @@ export function buildTodayView<T extends TodayItem>(
   const problems = summary.problemCount ?? summary.failed.length;
   const mediaWaits = summary.mediaWaitCount ?? summary.waitingForMedia.length;
   const attention = summary.missed.length
-    ? { state: "action" as const, title: "A scheduled time was missed", detail: `${summary.missed.length} item${summary.missed.length === 1 ? " needs" : "s need"} to be posted now or rescheduled.`, href: "/app/calendar" }
+    ? { state: "action" as const, title: "A scheduled time was missed", detail: `${summary.missed.length} item${summary.missed.length === 1 ? " needs" : "s need"} to be posted now or rescheduled.`, href: LIBRARY_CALENDAR_HREF }
     : problems
-      ? { state: "action" as const, title: "Something needs attention", detail: `${problems} item${problems === 1 ? " stopped" : "s stopped"} safely and can be reviewed.`, href: "/app/calendar" }
+      ? { state: "action" as const, title: "Something needs attention", detail: `${problems} item${problems === 1 ? " stopped" : "s stopped"} safely and can be reviewed.`, href: LIBRARY_CALENDAR_HREF }
       : mediaWaits
-        ? { state: "action" as const, title: "Media is not ready", detail: `${mediaWaits} scheduled item${mediaWaits === 1 ? " is" : "s are"} safely held until its visual is ready.`, href: "/app/calendar" }
+        ? { state: "action" as const, title: "Media is not ready", detail: `${mediaWaits} scheduled item${mediaWaits === 1 ? " is" : "s are"} safely held until its visual is ready.`, href: LIBRARY_CALENDAR_HREF }
         : summary.needsPreparation?.some(item => item.connectionIssue === "expired")
           ? { state: "action" as const, title: "Instagram connection expired", detail: "Reconnect Instagram before publishing. Approved content and saved jobs are unchanged; review their time and status after reconnecting.", href: "/app/instagram" }
         : summary.needsPreparation?.length
