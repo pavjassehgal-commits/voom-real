@@ -299,7 +299,7 @@ test('every editor entry point goes through UnifiedEditor', () => {
   const files = [
     'components/voom/content/ContentDetailActions.tsx', 'components/voom/content/ContentLibrary.tsx',
     'components/voom/create/MakeOnePost.tsx', 'app/app/(shell)/calendar/page.tsx', 'components/voom/create/CreatePreview.tsx',
-    'components/voom/create/CreateSchedule.tsx', 'components/voom/modals/CreateContentModal.tsx',
+    'components/voom/create/CreateSchedule.tsx',
     'components/voom/operating/ApprovalsBoard.tsx', 'components/voom/operating/PlanItemCard.tsx',
   ];
   for (const file of files) {

@@ -13,8 +13,8 @@ const oneOff = await import('../lib/voom/create/one-off.ts');
 const { draftOneOffWords, OneOffWordsError } = await import('../lib/voom/create/one-off-words.ts');
 const { createPostDraft } = await import('../lib/post/server-data.ts');
 const { createSocialDraft } = await import('../lib/social/server-drafts.ts');
-const { fromLinkedIn } = await import('../lib/voom/content-library-core.ts');
-const { loadContentLibrary } = await import('../lib/voom/content-library.ts');
+const { fromLinkedIn, resolveContentDetail } = await import('../lib/voom/content-library-core.ts');
+const { loadContentLibrary, loadLinkedInDetail, readDraftKind } = await import('../lib/voom/content-library.ts');
 const { createElement: h } = react;
 const source = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
@@ -179,11 +179,54 @@ test("Library lists the owner's LinkedIn drafts and never another owner's", asyn
   assert.equal(theirs.items.some((i) => i.channel === 'linkedin' || i.title.startsWith('A ') || i.title === 'Terrace opening'), false);
 });
 
-test('Library opens LinkedIn items in their editor, not the Instagram detail page', () => {
-  const library = source('components/voom/content/ContentLibrary.tsx');
-  assert.match(library, /if \(item\.editor === "linkedin"\) return <button type="button" onClick=\{onEdit\}/);
-  assert.match(library, /<option value="linkedin">LinkedIn<\/option>/);
-  assert.match(library, /item\.editor !== "linkedin" && <Link role="menuitem" href=\{`\/app\/content\//);
+test('a LinkedIn draft never resolves to the Instagram post reader', async () => {
+  const readers = (kind) => ({ social: async () => null, post: async () => ({ id: 'p' }), kind: async () => kind });
+  assert.equal(await resolveContentDetail('x', readers('linkedin_text')), null);
+  assert.equal(await resolveContentDetail('x', readers(null)), null);
+  for (const kind of ['instagram_post', 'reel', 'story']) assert.deepEqual(await resolveContentDetail('x', readers(kind)), { post: { id: 'p' }, social: null });
+  // Without a kind reader the existing behaviour is unchanged.
+  assert.deepEqual(await resolveContentDetail('x', { social: async () => null, post: async () => ({ id: 'p' }) }), { post: { id: 'p' }, social: null });
+});
+
+test("the LinkedIn detail reads only its owner's draft and its queue state", async () => {
+  const id = '33333333-3333-4333-8333-333333333301';
+  assert.equal(await readDraftKind(admin, A, id), 'linkedin_text');
+  assert.equal(await readDraftKind(admin, B, id), null, 'another owner sees nothing');
+  const mine = await loadLinkedInDetail(admin, A, id);
+  assert.deepEqual([mine.channel, mine.editor, mine.state, mine.excerpt], ['linkedin', 'linkedin', 'draft', 'A owner LinkedIn words']);
+  assert.equal(await loadLinkedInDetail(admin, B, id), null);
+  assert.equal(await loadLinkedInDetail(admin, A, '22222222-2222-4222-8222-222222222201'), null, 'an Instagram id is not a LinkedIn post');
+});
+
+test('the detail page and Create preview choose the view by stored kind; LinkedIn uses its own editor', () => {
+  const page = source('app/app/(shell)/content/[id]/page.tsx');
+  assert.match(page, /const kind = await readDraftKind\(admin, user\.id, id\)\.catch\(\(\) => undefined\);\s*if \(!kind\) notFound\(\);/);
+  assert.match(page, /if \(kind === "linkedin_text"\)[\s\S]*?return <LinkedInDetail item=\{linkedin\} \/>/);
+  assert.match(page, /<ContentDetailActions id=\{item\.id\} editor="linkedin"/);
+  assert.match(page, /kind: async \(\) => kind/);
+  assert.match(source('lib/voom/create-draft.ts'), /kind: \(draftId\) => readDraftKind\(admin, ownerId, draftId\)/);
+  assert.match(source('components/voom/content/ContentLibrary.tsx'), /<option value="linkedin">LinkedIn<\/option>/);
+});
+
+test('every ordinary Create button leads to the one Make one post screen', () => {
+  assert.equal(oneOff.oneOffCreateHref(), '/app/studio');
+  assert.equal(oneOff.oneOffCreateHref('reel'), '/app/studio?kind=reel');
+  assert.equal(oneOff.initialOneOffKind('reel', { youtube: false }), 'reel');
+  assert.equal(oneOff.initialOneOffKind('tiktok_video', { youtube: false }), 'tiktok_video');
+  assert.equal(oneOff.initialOneOffKind('youtube_video', { youtube: false }), 'instagram_post', 'a link never reveals hidden YouTube');
+  assert.equal(oneOff.initialOneOffKind('youtube_short', { youtube: true }), 'youtube_short');
+  assert.equal(oneOff.initialOneOffKind('email', { youtube: true }), 'instagram_post');
+  assert.equal(oneOff.initialOneOffKind(['reel'], { youtube: true }), 'instagram_post');
+  assert.throws(() => readFileSync(new URL('../components/voom/modals/CreateContentModal.tsx', import.meta.url)), /ENOENT/, 'the old picker is gone');
+  for (const file of ['components/voom/shell/Topbar.tsx', 'components/voom/today/TodayClient.tsx', 'components/voom/content/ContentLibrary.tsx',
+    'app/app/(shell)/calendar/page.tsx', 'components/voom/operating/PlanWorkspace.tsx']) {
+    const text = source(file);
+    assert.match(text, /oneOffCreateHref\(/, file);
+    assert.doesNotMatch(text, /CreateContentModal/, file);
+  }
+  assert.match(source('components/voom/today/TodayClient.tsx'), /oneOffCreateHref\(entry\.kind\)/);
+  assert.doesNotMatch(source('components/voom/today/TodayClient.tsx'), /youtube_video/, 'Home never offers hidden YouTube');
+  assert.match(source('app/app/(shell)/studio/page.tsx'), /initialKind=\{initialOneOffKind\(kind, \{ youtube \}\)\}/);
 });
 
 // ── Screen ─────────────────────────────────────────────────────────────────
@@ -214,7 +257,8 @@ test('the screen asks where and what, with both buttons and accessible controls'
 test('the Create page reads only the YouTube connection id and fails closed', () => {
   const page = source('app/app/(shell)/studio/page.tsx');
   assert.match(page, /from\("youtube_connections"\)\.select\("owner_user_id"\)\.eq\("owner_user_id", user\.id\)/);
-  assert.match(page, /youtube=\{!error && Boolean\(data\)\}/);
+  assert.match(page, /const youtube = !error && Boolean\(data\);/);
+  assert.match(page, /<MakeOnePost youtube=\{youtube\}/);
   assert.doesNotMatch(page, /createAdminClient\(|_token|select\("\*"\)/);
 });
 

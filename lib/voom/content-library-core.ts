@@ -33,6 +33,11 @@ export interface ContentItem {
   editor: "post" | "social" | "linkedin";
 }
 
+/** The Instagram kinds the Post Studio reader may show. */
+export function isInstagramPostKind(kind: unknown): kind is "instagram_post" | "reel" | "story" {
+  return kind === "instagram_post" || kind === "reel" || kind === "story";
+}
+
 /** Instagram and video items: the only ones with a Content detail page. */
 export type MediaContentItem = ContentItem & { channel: "instagram" | "tiktok" | "youtube"; editor: "post" | "social" };
 
@@ -127,13 +132,18 @@ export function filterContent(items: ContentItem[], options: {
  * mara_drafts beside Instagram posts and the Post Studio reader does not filter
  * by kind, so the kind-checked social reader runs first. A failed social read
  * rejects; it never falls back to the Instagram post editor.
+ *
+ * Track A8a: with a `kind` reader, the Instagram reader is used only for a
+ * stored Instagram kind, so a LinkedIn (or any other) draft is never shown as
+ * an Instagram post.
  */
 export async function resolveContentDetail<P, S>(
   id: string,
-  readers: { social: (id: string) => Promise<S | null>; post: (id: string) => Promise<P | null> },
+  readers: { social: (id: string) => Promise<S | null>; post: (id: string) => Promise<P | null>; kind?: (id: string) => Promise<string | null> },
 ): Promise<{ post: P; social: null } | { post: null; social: S } | null> {
   const social = await readers.social(id);
   if (social) return { post: null, social };
+  if (readers.kind && !isInstagramPostKind(await readers.kind(id))) return null;
   const post = await readers.post(id);
   return post ? { post, social: null } : null;
 }

@@ -9,7 +9,7 @@ test("Marketing Plan clearly labels Reel recommendations and links to the real A
     read("components/voom/operating/PlanWorkspace.tsx"),
     read("components/voom/operating/PlanItemCard.tsx"),
     read("components/voom/operating/ApprovalsBoard.tsx"),
-    read("components/voom/modals/CreateContentModal.tsx"),
+    read("components/voom/create/MakeOnePost.tsx"),
     read("app/app/(shell)/reels/page.tsx"),
   ]);
   // The Marketing Plan renders the real rolling horizon, with each item's own
@@ -25,7 +25,8 @@ test("Marketing Plan clearly labels Reel recommendations and links to the real A
   // The sample Reel studio is gone: /app/reels forwards to the real Create
   // Content studio, and the create flow points at the real Approvals workflow.
   assert.match(reelsRoute, /redirect\("\/app\/studio"\)/);
-  assert.match(create, /existing Reel workflow/);
+  // Track A8a: Create ("Make one post") offers the Reel format and points at Approvals.
+  assert.match(await read("lib/voom/create/one-off.ts"), /kind: "reel", label: "Reel"/);
   assert.match(create, /\/app\/approvals/);
   assert.doesNotMatch(reelsRoute + workspace + board, /generateVideo|mara_media_generations|instagram_publish_jobs/);
 });

@@ -128,3 +128,24 @@ export function fromSocial(draft: SocialDraftView): MediaContentItem {
     editor: "social",
   };
 }
+
+/** The stored kind of one owner-scoped draft (null when absent); a failed read rejects. */
+export async function readDraftKind(admin: AdminClient, ownerId: string, id: string): Promise<string | null> {
+  const { data, error } = await admin.from("mara_drafts").select("kind").eq("owner_user_id", ownerId).eq("id", id).maybeSingle();
+  if (error) throw new Error("draft_kind_read_failed");
+  return data ? String(data.kind) : null;
+}
+
+/** One owner-scoped LinkedIn text draft for its detail page, with its truthful queue state. */
+export async function loadLinkedInDetail(admin: AdminClient, ownerId: string, id: string): Promise<ContentItem | null> {
+  const { data, error } = await admin.from("mara_drafts")
+    .select("id,title,content,status,content_version,proposed_publish_at,created_at,updated_at")
+    .eq("owner_user_id", ownerId).eq("id", id).eq("kind", "linkedin_text").maybeSingle();
+  if (error) throw new Error("linkedin_draft_read_failed");
+  if (!data) return null;
+  const { data: queue, error: queueError } = await admin.from("linkedin_publish_queue")
+    .select("status,scheduled_at,approved_content_version,failure_code")
+    .eq("owner_user_id", ownerId).eq("draft_id", id).maybeSingle();
+  if (queueError) throw new Error("linkedin_queue_read_failed");
+  return fromLinkedIn(data as LinkedInLibraryDraft, (queue as LinkedInLibraryQueue | null) ?? null);
+}

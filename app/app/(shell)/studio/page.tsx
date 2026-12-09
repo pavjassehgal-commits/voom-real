@@ -1,4 +1,5 @@
 import { MakeOnePost } from "@/components/voom/create/MakeOnePost";
+import { initialOneOffKind } from "@/lib/voom/create/one-off";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createClient } from "@/utils/supabase/server";
 
@@ -13,10 +14,12 @@ export const dynamic = "force-dynamic";
  * — and fails closed by hiding YouTube. Drafts are created by the existing
  * routes from the client and edited in the existing UnifiedEditor.
  */
-export default async function CreatePage() {
+export default async function CreatePage({ searchParams }: { searchParams: Promise<{ kind?: string | string[] }> }) {
   const user = await getCurrentUser();
   if (!user) return null;
   const db = await createClient();
   const { data, error } = await db.from("youtube_connections").select("owner_user_id").eq("owner_user_id", user.id).maybeSingle();
-  return <MakeOnePost youtube={!error && Boolean(data)} />;
+  const youtube = !error && Boolean(data);
+  const { kind } = await searchParams;
+  return <MakeOnePost youtube={youtube} initialKind={initialOneOffKind(kind, { youtube })} />;
 }

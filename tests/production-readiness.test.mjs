@@ -199,7 +199,7 @@ test("no demo, sample or placeholder strings remain in production components", a
     "components/voom/shell/BottomBar.tsx",
     "components/voom/PublishingQueue.tsx",
     "components/voom/modals/NotificationsModal.tsx",
-    "components/voom/modals/CreateContentModal.tsx",
+    "components/voom/create/MakeOnePost.tsx",
     "components/voom/modals/PostEditorModal.tsx",
     "components/voom/modals/SavedCalendarDetailModal.tsx",
     "components/voom/modals/CampaignEditorModal.tsx",
@@ -239,7 +239,7 @@ test("no hardcoded August/September 2026 dates remain in production UI or client
     "app/app/(shell)/plan/page.tsx",
     "components/voom/PublishingQueue.tsx",
     "lib/voom/store.tsx",
-    "components/voom/modals/CreateContentModal.tsx",
+    "components/voom/create/MakeOnePost.tsx",
   ];
   for (const file of files) {
     const source = await read(file);
@@ -290,14 +290,16 @@ test("creation always goes through the real persisted create flow", async () => 
   const [calendar, topbar, create] = await Promise.all([
     read("app/app/(shell)/calendar/page.tsx"),
     read("components/voom/shell/Topbar.tsx"),
-    read("components/voom/modals/CreateContentModal.tsx"),
+    read("components/voom/create/MakeOnePost.tsx"),
   ]);
-  assert.match(create, /fetch\("\/api\/posts"/);
+  // Track A8a: Create is "Make one post"; it posts to the route its rules module names.
+  assert.match(await read("lib/voom/create/one-off.ts"), /url: "\/api\/posts"/);
+  assert.match(create, /fetch\(request\.url/);
   assert.match(create, /busy/);
   // Duplicate-click protection while the draft is being created.
-  assert.match(create, /disabled=\{busy\}/);
+  assert.match(create, /disabled=\{!cleaned \|\| busy !== null\}/);
   assert.doesNotMatch(calendar, /ComposeModal/);
-  assert.match(topbar, /CreateContentModal/);
+  assert.match(topbar, /href=\{oneOffCreateHref\(\)\}/);
 });
 
 test("pricing never simulates a checkout and billing is labelled offline", async () => {

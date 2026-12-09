@@ -420,13 +420,11 @@ test("the editor shows a 9:16 Story preview and validates Story uploads client-s
 });
 
 test("Create content offers Instagram Post, Reel and Instagram Story", async () => {
-  const modal = await read("components/voom/modals/CreateContentModal.tsx");
-  assert.match(modal, /title="Instagram Story"/);
-  assert.match(modal, /create\("story"/);
-  // Multi-Social Core: the ONE Studio creator is platform-first, so the step
-  // machine gained a "platform" step and the three social video kinds — the
-  // Instagram options (Post, Reel, Story) are all still offered.
-  assert.match(modal, /type Step = "platform" \| "choose" \| "instagram_post" \| "reel" \| "story" \| "tiktok_video" \| "youtube_short" \| "youtube_video"/);
+  // Track A8a: Create ("Make one post") is channel-first; Instagram still
+  // offers Post, Reel and Story.
+  const { oneOffChannel } = await import("../lib/voom/create/one-off.ts");
+  assert.deepEqual(oneOffChannel("instagram", { youtube: false }).formats.map((format) => [format.kind, format.label]),
+    [["instagram_post", "Post"], ["reel", "Reel"], ["story", "Story"]]);
 });
 
 test("the Content Calendar filters and badges Story entries", async () => {

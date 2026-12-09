@@ -6,6 +6,7 @@ import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import type { createAdminClient } from "@/utils/supabase/admin";
 import { resolveContentDetail } from "./content-library-core";
+import { readDraftKind } from "./content-library";
 import type { CreateDraft } from "./create-readiness";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -16,6 +17,8 @@ export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: s
   const found = await resolveContentDetail(id, {
     social: (draftId) => getSocialDraft(admin, ownerId, draftId),
     post: (draftId) => getPostDraft(admin, ownerId, draftId),
+    // LinkedIn has no Create preview: never show it as an Instagram post.
+    kind: (draftId) => readDraftKind(admin, ownerId, draftId),
   }).catch(() => null);
   if (!found) return null;
   const { post, social } = found;

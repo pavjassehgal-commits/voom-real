@@ -124,5 +124,25 @@ export function oneOffAttempt(current: OneOffAttempt | null, input: { mode: OneO
   return current?.key === key ? current : { key, id: makeId(), words: null };
 }
 
+/** Every ordinary "Create" button leads here; there is no second create flow. */
+export const ONE_OFF_CREATE_PATH = "/app/studio";
+
+/** A Create link, optionally starting on a format (Home's quick create). */
+export function oneOffCreateHref(kind?: OneOffKind): string {
+  return kind ? `${ONE_OFF_CREATE_PATH}?kind=${encodeURIComponent(kind)}` : ONE_OFF_CREATE_PATH;
+}
+
+/**
+ * The format the screen starts on. A requested format is honoured only when
+ * this owner may use it (YouTube needs a connection); anything else starts on
+ * an Instagram post, so a link can never reveal a hidden channel.
+ */
+export function initialOneOffKind(requested: unknown, options: { youtube: boolean }): OneOffKind {
+  for (const entry of oneOffChannels(options)) {
+    if (entry.formats.some((format) => format.kind === requested)) return requested as OneOffKind;
+  }
+  return "instagram_post";
+}
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === "string" && UUID_PATTERN.test(value);

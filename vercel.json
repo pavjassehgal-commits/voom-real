@@ -23,7 +23,8 @@
       "fix/login-unconfirmed-email": false,
       "security/auth-hardening": false,
       "security/notification-templates": false,
-      "fix/instagram-callbacks-narrow": false
+      "fix/instagram-callbacks-narrow": false,
+      "feature/track-a-make-one-post": false
     }
   },
   "crons": [

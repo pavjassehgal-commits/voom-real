@@ -297,7 +297,7 @@ test("no code writes or selects post_draft_assets.format", async () => {
     "app/api/posts/[id]/generate/route.ts",
     "app/api/posts/[id]/suggest/route.ts",
     "components/voom/modals/PostEditorModal.tsx",
-    "components/voom/modals/CreateContentModal.tsx",
+    "components/voom/create/MakeOnePost.tsx",
     "supabase/migrations/0021_instagram_post_studio.sql",
   ];
   for (const path of paths) {

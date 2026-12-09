@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
 import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
@@ -17,9 +18,8 @@ import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnl
 import type { PlanReplenishOutcome } from "@/lib/voom/workflow/marketing-plan";
 import { ChannelPill, QuietState } from "@/components/voom/workspace/ui";
 import { BTN, ChannelGlyph, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
-import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
+import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/workflow/presentation";
-import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
@@ -172,14 +172,15 @@ export function PlanWorkspace({
   const [channelFilter, setChannelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [openId, setOpenId] = useState<string | null>(null);
-  const { open: openModal } = useModal();
+  const router = useRouter();
   const visible = (items: WorkflowView[]) => items.filter((item) =>
     (channelFilter === "all" || item.channel === channelFilter)
     && (statusFilter === "all" || stateGroup(item.status) === statusFilter));
   const statusOptions = [...new Set(snapshot.items.map((item) => stateGroup(item.status)))];
   const selected = openId ? snapshot.items.find((item) => item.draftId === openId) ?? null : null;
   const buildLabel = busy ? "Building…" : outcome?.state === "already_up_to_date" ? "✓ Plan up to date" : snapshot.items.length ? "Replenish plan" : "Build plan";
-  const addContent = () => openModal(<CreateContentModal onChanged={() => window.dispatchEvent(new Event("voom:data-changed"))} />);
+  // Track A8a: "Create post" leads to the one Create screen (a post outside the plan).
+  const addContent = () => router.push(oneOffCreateHref());
 
   return (
     <div className="min-w-0">

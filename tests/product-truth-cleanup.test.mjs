@@ -217,7 +217,7 @@ test("onboarding wizard no longer fakes an email connection or misdescribes the 
 
 test("no UI or domain comment still claims YouTube or TikTok publishing is unimplemented", async () => {
   const files = [
-    "components/voom/modals/CreateContentModal.tsx",
+    "components/voom/create/MakeOnePost.tsx",
     "components/voom/modals/BuildCampaignModal.tsx",
     "components/voom/modals/AutomatedCampaignModal.tsx",
     "components/voom/onboarding/OnboardingWizard.tsx",
@@ -245,10 +245,9 @@ test("no UI or domain comment still claims YouTube or TikTok publishing is unimp
   }
   // The truthful limitations stay: Published only after the provider confirms,
   // and the flow never fakes a publication.
-  const create = await read("components/voom/modals/CreateContentModal.tsx");
+  const create = await read("components/voom/create/MakeOnePost.tsx");
   assert.match(create, /Nothing is published to any platform/);
-  assert.match(create, /only after YouTube confirms/);
-  assert.match(create, /never fakes a publication/);
+  assert.match(create, /Published appears only after the platform confirms it/);
 });
 
 // ── 4. Website persists through its real consumer; colour is gone ──────────

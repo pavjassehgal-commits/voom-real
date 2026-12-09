@@ -9,7 +9,7 @@ import { BTN, ChannelGlyph, FORM, PageHeader } from "@/components/voom/redesign/
 import { cx } from "@/lib/voom/cx";
 import { useModal } from "@/lib/voom/modal";
 import {
-  cleanTopic, oneOffAttempt, oneOffChannel, oneOffChannels, oneOffCreateRequest, ONE_OFF_TOPIC_MAX,
+  channelOfKind, cleanTopic, oneOffAttempt, oneOffChannel, oneOffChannels, oneOffCreateRequest, ONE_OFF_TOPIC_MAX,
   type OneOffAttempt, type OneOffChannel, type OneOffKind, type OneOffMode, type OneOffWords,
 } from "@/lib/voom/create/one-off";
 
@@ -19,12 +19,12 @@ import {
  * through the existing create routes and open the existing UnifiedEditor;
  * nothing is approved, scheduled or published from this screen.
  */
-export function MakeOnePost({ youtube }: { youtube: boolean }) {
+export function MakeOnePost({ youtube, initialKind = "instagram_post" }: { youtube: boolean; initialKind?: OneOffKind }) {
   const router = useRouter();
   const { open } = useModal();
   const channels = useMemo(() => oneOffChannels({ youtube }), [youtube]);
-  const [channel, setChannel] = useState<OneOffChannel>("instagram");
-  const [kind, setKind] = useState<OneOffKind>("instagram_post");
+  const [channel, setChannel] = useState<OneOffChannel>(() => channelOfKind(initialKind));
+  const [kind, setKind] = useState<OneOffKind>(initialKind);
   const [topic, setTopic] = useState("");
   const [busy, setBusy] = useState<OneOffMode | null>(null);
   const [error, setError] = useState("");
@@ -150,7 +150,10 @@ export function MakeOnePost({ youtube }: { youtube: boolean }) {
       </form>
 
       <p className="mt-4 text-center text-[13.5px] text-text-2">
-        Planned posts live in <Link href="/app/plan" className="font-semibold text-[var(--brand-ink)] hover:underline">Plan</Link>; every draft is in <Link href="/app/library?tab=drafts" className="font-semibold text-[var(--brand-ink)] hover:underline">Library</Link>.
+        Nothing is published to any platform from here. Published appears only after the platform confirms it.
+      </p>
+      <p className="mt-2 text-center text-[13.5px] text-text-2">
+        Planned posts live in <Link href="/app/plan" className="font-semibold text-[var(--brand-ink)] hover:underline">Plan</Link>; every draft is in <Link href="/app/library?tab=drafts" className="font-semibold text-[var(--brand-ink)] hover:underline">Library</Link>; anything waiting for a decision is in <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link>.
       </p>
     </div>
   );

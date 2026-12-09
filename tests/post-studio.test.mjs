@@ -412,11 +412,10 @@ test("existing image becomes an Instagram Post and existing video becomes a Reel
   // plus the TikTok/YouTube planning kinds.
   assert.match(list, /kind: z\.enum\(\["instagram_post", "reel", "story", "tiktok_video", "youtube_short", "youtube_video"\]\)/);
   assert.match(list, /origin: z\.enum\(POST_ORIGINS\)/);
-  const modal = await read("components/voom/modals/CreateContentModal.tsx");
-  assert.match(modal, /Import an existing video/);
-  assert.match(modal, /create\("reel", "existing_content"\)/);
-  assert.match(modal, /create\("instagram_post", "own_asset"\)/);
-  assert.match(modal, /create\("instagram_post", "mara"\)/);
+  // Track A8a: Create starts a MARA-worded or own draft; importing existing
+  // content is chosen in the editor's Source control (the route still accepts it).
+  const create = await read("lib/voom/create/one-off.ts");
+  assert.match(create, /origin: input\.words \? "mara" : "own_asset"/);
 });
 
 test("existing-content suggestions disclose exactly what MARA saw: a photo through one vision look (slice 5b), a video never", async () => {
@@ -477,7 +476,7 @@ test("approved posts appear on the existing Content Calendar with a resolved typ
   assert.match(modal, /Nothing has been published or sent externally/);
 
   const page = await read("app/app/(shell)/calendar/page.tsx");
-  assert.match(page, /CreateContentModal/);
+  assert.match(page, /oneOffCreateHref/);
   assert.match(page, /Create content/);
   assert.match(page, /item\.contentType/);
 });
@@ -512,7 +511,7 @@ test("storage_path and provider secrets never reach the client", async () => {
 
   for (const path of [
     "components/voom/modals/PostEditorModal.tsx",
-    "components/voom/modals/CreateContentModal.tsx",
+    "components/voom/create/MakeOnePost.tsx",
     "app/app/(shell)/studio/page.tsx",
   ]) {
     const source = await read(path);
@@ -543,7 +542,7 @@ test("Post Studio never calls Instagram and never claims a post went live", asyn
     read("lib/post/core.ts"),
     read("lib/post/prompt.ts"),
     read("components/voom/modals/PostEditorModal.tsx"),
-    read("components/voom/modals/CreateContentModal.tsx"),
+    read("components/voom/create/MakeOnePost.tsx"),
     read("app/app/(shell)/studio/page.tsx"),
   ]);
   const all = sources.join("\n");
