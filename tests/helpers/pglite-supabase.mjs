@@ -33,6 +33,34 @@ create table if not exists auth.users (
   email text,
   created_at timestamptz not null default now()
 );
+-- The real Supabase Auth columns and tables the Google admission/connect
+-- migrations (0091/0094) read; nullable so existing fixtures are unchanged.
+alter table auth.users
+  add column if not exists encrypted_password text,
+  add column if not exists raw_app_meta_data jsonb,
+  add column if not exists email_confirmed_at timestamptz,
+  add column if not exists email_change text,
+  add column if not exists banned_until timestamptz,
+  add column if not exists deleted_at timestamptz,
+  add column if not exists is_anonymous boolean not null default false,
+  add column if not exists is_sso_user boolean not null default false;
+create table if not exists auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  created_at timestamptz not null default now(),
+  not_after timestamptz
+);
+create table if not exists auth.identities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  provider text not null,
+  provider_id text not null
+);
+create table if not exists auth.mfa_amr_claims (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null,
+  authentication_method text not null
+);
 create or replace function auth.uid() returns uuid
 language sql stable
 as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -54,6 +82,11 @@ begin
   end if;
   if not exists (select 1 from pg_roles where rolname = 'service_role') then
     create role service_role nologin bypassrls;
+  end if;
+  -- Supabase's Auth role. Real projects always have it; 0091/0094 grant the
+  -- Google admission hook to it, so suites that apply every migration need it.
+  if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
+    create role supabase_auth_admin nologin;
   end if;
 end
 $$;
