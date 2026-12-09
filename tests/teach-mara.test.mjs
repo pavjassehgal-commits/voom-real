@@ -9,6 +9,9 @@ import { RenderedSurfaceUnavailable, documentFrom, importApp, measureRenderedPag
 const { teachMaraChecklist, TEACH_MARA_PRODUCT_PHOTOS } = await import('../lib/voom/teach-mara.ts');
 const { brandHubValues, BRAND_SECTIONS } = await import('../lib/brand/sections.ts');
 const { buildTodayView } = await import('../lib/voom/today-view.ts');
+const { loadBrandKitHistory } = await import('../lib/brand/read.ts');
+const { createSupabaseLite } = await import('./helpers/pglite-supabase.mjs');
+const { nativeVideoDb } = await import('./helpers/native-video-db.mjs');
 const { buildTodayMetrics } = await import('../lib/voom/today-metrics.ts');
 const { createElement: h } = react;
 const source = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -27,6 +30,51 @@ test('a new kit shows all six items open, each linking to the Brand section that
   const ids = BRAND_SECTIONS.map((s) => s.id);
   for (const section of ['voice', 'avoid', 'facts', 'assets']) assert.ok(ids.includes(section));
   assert.match(source('components/voom/brand/BrandHub.tsx'), /id=\{`brand-\$\{section\.id\}`\}/);
+});
+
+test('five items come from the blueprint; the unnamed sixth is marked as a proposal', () => {
+  const list = teachMaraChecklist(empty);
+  assert.deepEqual(list.items.filter((i) => i.basis === 'blueprint').map((i) => i.id), ['samples', 'avoid', 'banned', 'facts', 'products']);
+  assert.deepEqual(list.items.filter((i) => i.basis === 'proposal').map((i) => i.id), ['past_posts']);
+  assert.match(source('lib/voom/teach-mara.ts'), /PROPOSAL/);
+});
+
+test('owner isolation: each owner\'s checklist comes only from their own newest Brand Kit (RLS + owner filter)', async () => {
+  const { db } = await createSupabaseLite();
+  const A = '00000000-0000-4000-8000-0000000000a3', B = '00000000-0000-4000-8000-0000000000b3', C = '00000000-0000-4000-8000-0000000000c3';
+  await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@example.test'), ('${B}', 'b@example.test'), ('${C}', 'c@example.test');`);
+  const kit = (answers) => JSON.stringify(answers).replace(/'/g, "''");
+  await db.exec(`insert into public.brand_kits (owner_user_id, version, answers, source) values
+    ('${A}', 1, '${kit({})}', 'onboarding'),
+    ('${A}', 2, '${kit({ avoid: { rules: ['No hype'], words: ['cheap'] }, facts_confirmed: ['Since 2014'] })}', 'brand_hub'),
+    ('${B}', 1, '${kit({ voice_samples: { liked: ['x', 'y', 'z'], disliked: [] }, avoid: { rules: ['B rule'], words: ['B word'] }, facts_confirmed: ['B fact'] })}', 'brand_hub');`);
+  const client = nativeVideoDb(db, { standalone: true });
+  const asUser = (uid) => db.exec(`set request.jwt.claim.sub = '${uid}'; set role authenticated;`);
+  const checklistFor = async (uid) => { const [newest] = await loadBrandKitHistory(client, uid, 1); return { newest, list: teachMaraChecklist(brandHubValues(null, newest ?? null)) }; };
+  try {
+    await asUser(A);
+    const a = await checklistFor(A);
+    assert.equal(a.newest.version, 2, 'newest version only');
+    assert.equal(a.list.doneCount, 3);
+    assert.deepEqual(a.list.items.filter((i) => i.done).map((i) => i.id), ['avoid', 'banned', 'facts']);
+    // A asking for B's kit gets nothing: RLS hides it even if code passed the wrong id.
+    assert.deepEqual(await loadBrandKitHistory(client, B, 1), []);
+
+    await asUser(B);
+    const b = await checklistFor(B);
+    assert.equal(b.list.doneCount, 4, 'B sees its own sorted samples + rules + words + facts');
+    assert.deepEqual(await loadBrandKitHistory(client, A, 1), []);
+
+    await asUser(C);
+    const c = await checklistFor(C);
+    assert.equal(c.newest, undefined);
+    assert.equal(c.list.doneCount, 0, 'an account with no kit starts at 0 of 6, never another owner\'s progress');
+  } finally {
+    await db.exec('reset role;');
+  }
+  // Reads only: no Brand Kit rows were added or changed.
+  const rows = await db.query('select owner_user_id, version from public.brand_kits order by owner_user_id, version');
+  assert.equal(rows.rows.length, 3);
 });
 
 test('thresholds: three sorted samples, real text only, enough product photos', () => {

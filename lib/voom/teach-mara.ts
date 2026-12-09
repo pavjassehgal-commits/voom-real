@@ -7,6 +7,13 @@
  * always agree. Nothing here writes, generates or spends credits; every item
  * only links to the existing Brand section that already saves it and that
  * MARA's prompts already read (lib/brand/context.ts).
+ *
+ * Blueprint basis (3-final-plan.html): the "Asked later, on Home's checklist"
+ * cell lists FIVE items: like or dislike 3 sample captions · things to avoid ·
+ * banned words · facts MARA may state · more product photos. The Home mockup
+ * shows "Teach MARA more · 2 of 6", so a sixth item is implied but never
+ * named. `past_posts` is a PROPOSAL (basis "proposal") pending owner/Gurnoor
+ * confirmation; it is the remaining Brand input MARA reads for the look.
  */
 
 /** The slice of Brand Kit values the checklist reads (structural, so this module stays pure). */
@@ -25,6 +32,8 @@ export interface TeachMaraItem {
   /** Why it helps, in one plain line. */
   hint: string;
   done: boolean;
+  /** "blueprint" = named in the plan; "proposal" = Voom's suggestion for the unnamed sixth item. */
+  basis: "blueprint" | "proposal";
   /** The Brand section that saves this answer. */
   href: string;
 }
@@ -58,6 +67,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Sort three sample captions",
       hint: "Mark captions “Sounds like us” or “Not us” so MARA learns your voice.",
       done: count(values.voice?.liked) + count(values.voice?.disliked) >= TEACH_MARA_SAMPLES,
+      basis: "blueprint",
       href: BRAND_SECTION_HREF("voice"),
     },
     {
@@ -65,6 +75,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Things MARA should never say",
       hint: "Hard rules, like “No discounts talk” or “Never mention competitors”.",
       done: filled(values.avoid?.rules),
+      basis: "blueprint",
       href: BRAND_SECTION_HREF("avoid"),
     },
     {
@@ -72,6 +83,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Banned words",
       hint: "Words or emoji that must never appear in your posts.",
       done: filled(values.avoid?.words),
+      basis: "blueprint",
       href: BRAND_SECTION_HREF("avoid"),
     },
     {
@@ -79,6 +91,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Facts MARA may state",
       hint: "Years, awards or numbers you can stand behind. MARA says no others.",
       done: filled(values.facts?.facts),
+      basis: "blueprint",
       href: BRAND_SECTION_HREF("facts"),
     },
     {
@@ -86,6 +99,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "More product photos",
       hint: `Add at least ${TEACH_MARA_PRODUCT_PHOTOS} so MARA can show what you really sell.`,
       done: kinds("product") >= TEACH_MARA_PRODUCT_PHOTOS,
+      basis: "blueprint",
       href: BRAND_SECTION_HREF("assets"),
     },
     {
@@ -93,6 +107,7 @@ export function teachMaraChecklist(values: TeachMaraInput): TeachMaraChecklist |
       label: "Posts you’re proud of",
       hint: "One or two past posts help MARA keep your look.",
       done: kinds("past_post") >= 1,
+      basis: "proposal",
       href: BRAND_SECTION_HREF("assets"),
     },
   ];
