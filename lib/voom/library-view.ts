@@ -47,6 +47,25 @@ export function libraryWhenLabel(
   return `${sameDay ? "Today · " : ""}${day} · ${time}`;
 }
 
+/**
+ * Detail-page timestamp, e.g. "Thu 10 Dec, 2:30 pm", in the business timezone.
+ * Same wording the detail page always used; only the zone is now explicit
+ * (it previously used the server's zone, UTC on Vercel).
+ */
+export function libraryDetailWhen(iso: string, timeZone: string = DEFAULT_TIMEZONE): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+}
+
+/** Clock time only, e.g. "2:30 PM", in the business timezone (matches the Library label). */
+export function libraryClockTime(iso: string | null, timeZone: string = DEFAULT_TIMEZONE): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(date);
+}
+
 /** Human form of an IANA zone for the "times in …" note. */
 export function timeZoneLabel(timeZone: string): string {
   return timeZone.replace(/_/g, " ");

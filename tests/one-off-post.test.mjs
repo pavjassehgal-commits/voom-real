@@ -201,7 +201,7 @@ test("the LinkedIn detail reads only its owner's draft and its queue state", asy
 test('the detail page and Create preview choose the view by stored kind; LinkedIn uses its own editor', () => {
   const page = source('app/app/(shell)/content/[id]/page.tsx');
   assert.match(page, /const kind = await readDraftKind\(admin, user\.id, id\)\.catch\(\(\) => undefined\);\s*if \(!kind\) notFound\(\);/);
-  assert.match(page, /if \(kind === "linkedin_text"\)[\s\S]*?return <LinkedInDetail item=\{linkedin\} \/>/);
+  assert.match(page, /if \(kind === "linkedin_text"\)[\s\S]*?return <LinkedInDetail item=\{linkedin\}(?: timeZone=\{timeZone\})? \/>/);
   assert.match(page, /<ContentDetailActions id=\{item\.id\} editor="linkedin"/);
   assert.match(page, /kind: async \(\) => kind/);
   assert.match(source('lib/voom/create-draft.ts'), /kind: \(draftId\) => readDraftKind\(admin, ownerId, draftId\)/);

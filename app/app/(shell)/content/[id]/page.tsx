@@ -8,7 +8,9 @@ import { loadPerformanceReport } from "@/lib/performance/data";
 import { getPostDraft } from "@/lib/post/server-data";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
-import { fromPost, fromSocial, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
+import { fromPost, fromSocial, loadLibraryTimeZone, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
+import { libraryClockTime, libraryDetailWhen } from "@/lib/voom/library-view";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 import { resolveContentDetail } from "@/lib/voom/content-library-core";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { compactNumber } from "@/lib/voom/today-metrics";
@@ -36,14 +38,20 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   const admin = createAdminClient();
   const db = await createClient();
 
+  // Track A8b: times show in the owner's business timezone, the same source
+  // the Library and Calendar use. Presentation only; stored instants are untouched.
+  const timeZoneRead = loadLibraryTimeZone(admin, user.id).catch(() => DEFAULT_TIMEZONE);
+
   // Track A8a: the stored kind decides the view, so a LinkedIn draft is never
   // shown as an Instagram post. An unreadable kind fails closed.
   const kind = await readDraftKind(admin, user.id, id).catch(() => undefined);
   if (!kind) notFound();
+  const timeZone = await timeZoneRead;
+  const formatWhen = (iso: string) => libraryDetailWhen(iso, timeZone);
   if (kind === "linkedin_text") {
     const linkedin = await loadLinkedInDetail(admin, user.id, id).catch(() => null);
     if (!linkedin) notFound();
-    return <LinkedInDetail item={linkedin} />;
+    return <LinkedInDetail item={linkedin} timeZone={timeZone} />;
   }
 
   const found = await resolveContentDetail(id, {
@@ -132,7 +140,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
                 <tr>
                   <td className="py-3"><span className="flex items-center gap-2.5 font-semibold text-text"><ChannelGlyph channel={item.channel} size={22} />{CHANNEL_NAME[item.channel]}</span></td>
                   <td className="py-3 text-text-2">{item.typeLabel}</td>
-                  <td className="py-3 text-text-2">{item.scheduledAt ? new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(item.scheduledAt)) : "—"}</td>
+                  <td className="py-3 text-text-2">{libraryClockTime(item.scheduledAt, timeZone)}</td>
                   <td className="py-3"><StatusChip status={notConnected && item.bucket !== "published" ? "connection_required" : item.state} label={notConnected && item.bucket !== "published" ? "Connect to publish" : item.stateLabel} small /></td>
                 </tr>
               </tbody>
@@ -187,7 +195,7 @@ const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTu
  * the state from the LinkedIn queue; Edit / Reschedule open the existing
  * LinkedIn editor, which owns every approval and scheduling rule.
  */
-function LinkedInDetail({ item }: { item: ContentItem }) {
+function LinkedInDetail({ item, timeZone }: { item: ContentItem; timeZone: string }) {
   return (
     <div className="min-w-0">
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13.5px] text-text-2">
@@ -202,7 +210,7 @@ function LinkedInDetail({ item }: { item: ContentItem }) {
           <h1 className="break-words text-[clamp(1.75rem,3.2vw,2.25rem)] font-bold leading-[1.1] tracking-[-0.04em] text-text">{item.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-text-2">
             <StatusChip status={item.state} label={item.stateLabel} small />
-            <span>{item.scheduledAt ? formatWhen(item.scheduledAt) : "No time set"}</span>
+            <span>{item.scheduledAt ? libraryDetailWhen(item.scheduledAt, timeZone) : "No time set"}</span>
             <span className="flex items-center gap-1.5">· <ChannelGlyph channel="linkedin" size={16} /> {item.typeLabel}</span>
           </div>
         </div>
@@ -219,10 +227,4 @@ function LinkedInDetail({ item }: { item: ContentItem }) {
       </section>
     </div>
   );
-}
-
-function formatWhen(iso: string) {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
 }

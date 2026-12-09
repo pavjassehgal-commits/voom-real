@@ -53,7 +53,7 @@ export function ContentLibrary({ items, limited, unavailable, performance, initi
   const [shown, setShown] = useState(PAGE_SIZE);
 
   const counts = useMemo(() => items.reduce((acc, item) => ({ ...acc, [item.bucket]: (acc[item.bucket] ?? 0) + 1 }), {} as Record<ContentBucket, number>), [items]);
-  const visible = useMemo(() => filterContent(items, { tab, channel, period, query, sort, now: new Date() }), [items, tab, channel, period, query, sort]);
+  const visible = useMemo(() => filterContent(items, { tab, channel, period, query, sort, now: new Date(), timeZone }), [items, tab, channel, period, query, sort, timeZone]);
   const tabs = CONTENT_TABS.filter((entry) => entry.id !== "attention" || (counts.attention ?? 0) > 0);
 
   function selectTab(next: Tab) {

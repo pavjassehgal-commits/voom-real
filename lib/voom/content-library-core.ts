@@ -3,6 +3,7 @@
  * read model and the client library screen, and unit-testable.
  */
 import { SOCIAL_PUBLISH_STATE_LABELS } from "../social/publish-state.ts";
+import { DEFAULT_TIMEZONE, localDate, localToUtcIso } from "./timezone.ts";
 
 export type ContentBucket = "drafts" | "scheduled" | "published" | "attention" | "rejected";
 
@@ -114,10 +115,12 @@ export function filterContent(items: ContentItem[], options: {
   query: string;
   sort: "newest" | "oldest";
   now: Date;
+  /** Business timezone; "This month" starts at local midnight on the 1st. */
+  timeZone?: string;
 }): ContentItem[] {
   const query = options.query.trim().toLowerCase();
   const start = options.period === "all" ? null
-    : options.period === "month" ? new Date(Date.UTC(options.now.getUTCFullYear(), options.now.getUTCMonth(), 1)).getTime()
+    : options.period === "month" ? localMonthStart(options.now, options.timeZone ?? DEFAULT_TIMEZONE)
       : options.now.getTime() - Number(options.period) * 86_400_000;
   const filtered = items.filter((item) =>
     (options.tab === "all" || item.bucket === options.tab)
@@ -125,6 +128,16 @@ export function filterContent(items: ContentItem[], options: {
     && (start === null || Date.parse(item.sortAt) >= start)
     && (!query || `${item.title} ${item.excerpt} ${item.typeLabel}`.toLowerCase().includes(query)));
   return filtered.sort((a, b) => options.sort === "newest" ? b.sortAt.localeCompare(a.sortAt) : a.sortAt.localeCompare(b.sortAt));
+}
+
+/**
+ * Track A8b: the UTC instant at which the current month began in the business
+ * timezone (local midnight on the 1st), via the shared timezone helpers so
+ * DST and month/year boundaries follow the zone. "Last 7/30 days" stay
+ * rolling windows, which are the same instant in every zone.
+ */
+export function localMonthStart(now: Date, timeZone: string = DEFAULT_TIMEZONE): number {
+  return Date.parse(localToUtcIso(`${localDate(now, timeZone).slice(0, 7)}-01`, 0, timeZone));
 }
 
 /**
