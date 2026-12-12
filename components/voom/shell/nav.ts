@@ -1,3 +1,5 @@
+import { discoveryHrefVisible } from "../../../lib/voom/feature-visibility.ts";
+
 export interface NavItem {
   id: string;
   n: string;
@@ -23,7 +25,10 @@ export const PRIMARY_NAV: NavItem[] = [
 ];
 
 // No extra headings or invented groups in the blueprint menu.
-export const NAV: NavGroup[] = [{ g: "", items: PRIMARY_NAV }];
+export const NAV: NavGroup[] = [{ g: "", items: [...PRIMARY_NAV,
+  { id: "campaigns", n: "Campaigns", i: "mail" },
+  { id: "contacts", n: "Contacts", i: "users" },
+].filter(item => discoveryHrefVisible(`/app/${item.id}`)) }];
 export const UTILITY_NAV: NavItem[] = [
   { id: "connections", n: "Channels", i: "share" },
   { id: "settings", n: "Settings", i: "settings" },

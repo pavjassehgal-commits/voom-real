@@ -170,6 +170,7 @@ test("provider configuration is surfaced truthfully without enabling sending", a
   // Multi-Social Core: the active product is Instagram + TikTok + YouTube +
   // email; SMS stays named as removed. TikTok/YouTube are truthfully
   // planning-only (no invented provider), Instagram + email stay real.
-  assert.match(connections, /campaigns run on Instagram, TikTok, YouTube and email/);
+  assert.match(connections, /featureVisible\("email"/);
+  assert.match(connections, /Voom supports Instagram, TikTok and LinkedIn personal-profile text posts/);
   assert.doesNotMatch(connections, /ClickSend|Twilio/);
 });

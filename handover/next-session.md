@@ -60,6 +60,51 @@ write is authorized by this task. No individual account, including the earlier r
 was upgraded. Identify the local commit with `git log -1` on this branch.
 
 ---
+
+---
+
+## Staging variant independently checked — 12 December 2026, local only
+
+This branch is the Track A patch applied directly to deployed staging source f51b237.
+It excludes all later PostOnce Production-integration changes. Integration source commit:
+f8fe0a7a4cb9d66053664c284daa0848331cf666. Staging targeted 190 PASS / 0 FAIL / 17 SKIP;
+TypeScript, production build and changed-file lint pass. Full lint has 15 existing warnings,
+0 errors. Exact evidence: docs/evidence/track-a-completion-staging.json. No hosted actions.
+All staging migrations, PostOnce integration/stop/single-send source, auth and workflow
+writers remain byte-identical to f51b237. Manual acceptance remains NOT TESTED.
+
+---
+
+## Track A two-requirement completion candidate — 12 December 2026, local only
+
+Owner requested isolated implementation, regression checks and exact local commit; this
+supersedes the general no-agent-git/second-plan-confirmation rules for this task. Integration
+baseline: 3a8519145b54ebd401a6070e3e7939c9b0e44f55 (contains audited Production and staging).
+Staging baseline: f51b23758104d036b3e87a53413fa187f750df3c. Identify candidate SHAs from the
+local branches `feature/track-a-completion` and `feature/track-a-completion-staging`.
+
+Implemented the common discovery switch and read-only one-off Plan section. Details, exact
+UX, test evidence, baseline failures, migration compatibility and acceptance checklist are in
+`docs/track-a-completion.md` and `docs/evidence/track-a-completion.json`.
+
+No new migration; every existing migration and PostOnce/auth/approval/workflow writer file
+is unchanged relative to its candidate baseline. Do not apply 0099/0100 merely because they
+exist in the integration baseline. The staging candidate must contain only this Track A patch
+above f51b237; this preserves its single-send configuration and historical publishing records.
+
+Targeted checks are automated evidence, not Pav's manual acceptance. Chromium launch is
+unavailable here; do not mark browser cases passed. QA-BRAND-001 and QA-UX-001 remain open.
+No generation, credits, external provider test, hosted write, stop change, deployment, push or
+Production action was performed. Emergency stop remains untouched. Review, separately
+authorized isolated staging deployment and Pav's manual acceptance are next; no Track B work.
+
+The original repository's Git metadata is sandbox read-only. Worktrees use an isolated local
+Git clone at `/tmp/voom-track-a-completion-source`, sharing only read-only original objects.
+A Git bundle is preserved alongside the worktrees for importing the commits into the existing
+repository; it requires the already present source/staging baselines.
+
+---
+
 ## Google Connect — accepted release pinned locally, 8 December 2026
 
 The owner explicitly authorized this local release commit, superseding the general no-agent-commit rule for this action only. Identify the exact SHA with `git log -1`. Base is 206f1e601fef66b6299b2e49bde01955a53f4418. Includes Connect API/UI, independent OIDC proof, one-use service-only approval RPC, migration 0094 future password-first protection, expiry/stale-session guard, browser timer correction and NextRequest type correction. No push, deployment or hosted writes.

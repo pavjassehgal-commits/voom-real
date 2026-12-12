@@ -1,5 +1,7 @@
 "use client";
 
+import { discoverableChannels, featureVisible, hasOwnedYouTubeHistory } from "@/lib/voom/feature-visibility";
+
 import Link from "next/link";
 import { ConnectGoogle } from "@/components/voom/settings/ConnectGoogle";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -53,12 +55,21 @@ const NAV: { group: string; items: { id: SectionId; label: string }[] }[] = [
 const SECTION_IDS = new Set<string>(NAV.flatMap((group) => group.items.map((item) => item.id)));
 
 export default function SettingsPage() {
-  const { brand, mediaSpend, theme, displayName, email, settingsSaving, settingsError, plan, automationMode } = useVoomState();
+  const { brand, mediaSpend, theme, displayName, email, settingsSaving, settingsError, plan, automationMode, ownerId } = useVoomState();
   const { setTheme, toast, restartOnboarding, saveBrandSettings, saveMediaSpend } = useVoomActions();
 
   const [section, setSection] = useState<SectionId>("general");
   const [nameInput, setNameInput] = useState(displayName);
   const [channels, setChannels] = useState(brand.channels);
+  const [youTubeHistory, setYouTubeHistory] = useState<{ ownerId: string; exists: boolean } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/integrations/youtube/status", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : null)
+      .then(body => { if (active) setYouTubeHistory({ ownerId: ownerId ?? "", exists: hasOwnedYouTubeHistory(body?.connection) }); })
+      .catch(() => { /* Preserve saved selections; unavailable history grants no new discovery. */ });
+    return () => { active = false; };
+  }, [ownerId]);
   const [restarting, setRestarting] = useState(false);
   const [allowAutomaticMedia, setAllowAutomaticMedia] = useState(mediaSpend.allowAutomaticPaidMedia);
   const [mediaBudgetInput] = useState(String(mediaSpend.monthlyMediaBudgetUsd));
@@ -98,6 +109,7 @@ export default function SettingsPage() {
     window.history.replaceState(null, "", `#${id}`);
   }
 
+  const visibleNav = NAV.map(group => ({ ...group, items: group.items.filter(item => item.id !== "email" || featureVisible("email", brand.channels.includes("Email"))) }));
   const planConfig = getPlanConfig(plan);
   const autopilotEnabled = effectiveAutomationMode(automationMode, plan) === "autopilot";
 
@@ -164,7 +176,7 @@ export default function SettingsPage() {
         <label className="block lg:hidden">
           <span className="mb-1.5 block text-[13px] font-semibold text-text">Settings section</span>
           <select className={cx(BTN.field, "w-full")} value={section} onChange={(e) => open(e.target.value as SectionId)}>
-            {NAV.map((group) => (
+            {visibleNav.map((group) => (
               <optgroup key={group.group} label={group.group}>
                 {group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </optgroup>
@@ -173,7 +185,7 @@ export default function SettingsPage() {
         </label>
         <nav aria-label="Settings sections" className="hidden min-w-0 lg:block">
           <div>
-            {NAV.map((group) => (
+            {visibleNav.map((group) => (
               <div key={group.group} className="mb-4">
                 <div className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-3">{group.group}</div>
                 {group.items.map((item) => (
@@ -232,7 +244,7 @@ export default function SettingsPage() {
             <Panel title="Channels" hint="Which channels MARA plans for. Connections live on the Channels page.">
               <div className="p-5 sm:p-6">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {Q_CHANNELS.map((c) => {
+                  {discoverableChannels(Q_CHANNELS, channels, undefined, youTubeHistory?.ownerId === ownerId && youTubeHistory?.exists).map((c) => {
                     const on = channels.includes(c);
                     return (
                       <button key={c} type="button" aria-pressed={on} onClick={() => setChannels((prev) => on ? prev.filter((x) => x !== c) : [...prev, c])}
@@ -262,7 +274,7 @@ export default function SettingsPage() {
                 <Row label="Automation level" hint="How proactive MARA is overall." value={automationModeDisplayLabel(automationMode)} tone="brand" />
                 <Row label="Draft content" hint="Write captions, ideas and post drafts." value="Always" tone="green" />
                 <Row label="Publish to social channels" hint={autopilotEnabled ? AUTOPILOT_POST_APPROVAL : "You approve new posts before they can be scheduled for publishing."} value={autopilotEnabled ? "Eligible Instagram posts can be auto-approved" : "Your approval required"} tone="amber" />
-                <Row label="Send email campaigns" hint="Only through an explicit send action." value="Ask first" tone="amber" />
+                {featureVisible("email", brand.channels.includes("Email")) && <Row label="Send email campaigns" hint="Only through an explicit send action." value="Ask first" tone="amber" />}
                 <Row label="Spend ad budget" hint="Always needs your approval." value="Always ask" tone="coral" />
                 <Row label="Posting frequency" hint="MARA plans around this." value={brand.freq || "Not set yet"} tone="brand" />
                 <Row label="Monthly ad budget" hint="Upper limit MARA can propose." value={brand.budget || "Not set yet"} tone="brand" />

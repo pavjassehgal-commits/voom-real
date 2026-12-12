@@ -25,12 +25,13 @@ export async function loadContentLibrary(
   admin: AdminClient,
   ownerId: string,
   performance: PerformanceReport | null,
+  scope: { standaloneOnly?: boolean } = {},
 ): Promise<{ items: ContentItem[]; limited: boolean }> {
   const [posts, social, queue, linkedin] = await Promise.all([
-    listPostDrafts(admin, ownerId),
-    listSocialDrafts(admin, ownerId),
+    listPostDrafts(admin, ownerId, scope),
+    listSocialDrafts(admin, ownerId, scope),
     listPublishQueue(admin, ownerId, 200),
-    listLinkedInLibrary(admin, ownerId),
+    listLinkedInLibrary(admin, ownerId, scope),
   ]);
   const queueByDraft = new Map<string, PublishQueueRow>(queue.map((row) => [row.draft_id, row]));
   const metricsByDraft = new Map((performance?.items ?? []).filter((item) => item.draftId).map((item) => [item.draftId as string, item.metrics]));
@@ -54,11 +55,12 @@ export async function loadLibraryTimeZone(admin: AdminClient, ownerId: string): 
 }
 
 /** Owner-scoped LinkedIn text drafts and their queue rows (read-only, bounded, fails closed). */
-async function listLinkedInLibrary(admin: AdminClient, ownerId: string): Promise<{ drafts: LinkedInLibraryDraft[]; queue: Map<string, LinkedInLibraryQueue> }> {
-  const { data, error } = await admin.from("mara_drafts")
+async function listLinkedInLibrary(admin: AdminClient, ownerId: string, scope: { standaloneOnly?: boolean } = {}): Promise<{ drafts: LinkedInLibraryDraft[]; queue: Map<string, LinkedInLibraryQueue> }> {
+  let query = admin.from("mara_drafts")
     .select("id,title,content,status,content_version,proposed_publish_at,created_at,updated_at")
-    .eq("owner_user_id", ownerId).eq("kind", "linkedin_text")
-    .order("created_at", { ascending: false }).limit(50);
+    .eq("owner_user_id", ownerId).eq("kind", "linkedin_text");
+  if (scope.standaloneOnly) query = query.is("source_plan_id", null);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
   if (error) throw new Error("linkedin_drafts_read_failed");
   const drafts = (data ?? []) as LinkedInLibraryDraft[];
   if (!drafts.length) return { drafts, queue: new Map() };

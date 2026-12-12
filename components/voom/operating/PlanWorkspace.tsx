@@ -1,5 +1,7 @@
 "use client";
 
+import { featureVisible } from "@/lib/voom/feature-visibility";
+import { OneOffPlanPosts } from "@/components/voom/operating/OneOffPlanPosts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -201,6 +203,8 @@ export function PlanWorkspace({
         </>}
       />
 
+      <OneOffPlanPosts key={ownerId} ownerId={ownerId} timeZone={snapshot.timeZone} />
+
       <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} />
       <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
 
@@ -387,8 +391,8 @@ export function PlanWorkspace({
         <Link href="/app/today" className="font-semibold text-[var(--brand-ink)] hover:underline">Today</Link>,{" "}
         <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link> and the{" "}
         <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
-        Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
-        <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.
+        {featureVisible("campaigns") && <>Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
+        <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.</>}
       </p>
 
       {selected && (

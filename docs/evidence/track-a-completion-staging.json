@@ -1,0 +1,39 @@
+{
+  "variant": "isolated-staging candidate; local only",
+  "baseline": "f51b23758104d036b3e87a53413fa187f750df3c",
+  "integrationCommit": "f8fe0a7a4cb9d66053664c284daa0848331cf666",
+  "targeted": {
+    "tests": 207,
+    "passed": 190,
+    "failed": 0,
+    "skipped": 17
+  },
+  "typecheckPassed": true,
+  "buildPassed": true,
+  "buildConfiguration": "dummy public Supabase values only",
+  "lint": {
+    "exitCode": 0,
+    "errors": 0,
+    "existingWarnings": 15,
+    "changedFilesWarnings": 0
+  },
+  "protectedPathsIdenticalToDeployedStagingSource": [
+    "supabase",
+    "lib/postonce",
+    "app/api/integrations/postonce",
+    "vercel.json",
+    "lib/auth",
+    "app/api/auth",
+    "app/auth",
+    "lib/voom/workflow/service.ts",
+    "lib/voom/workflow/read.ts"
+  ],
+  "migrationManifestSha256": "690f82ea0ccf04e27547758315796ceb3ecd855c59b4552aa48831a6fb498b07",
+  "newMigrations": false,
+  "deployed": false,
+  "hostedWrites": false,
+  "stopControlsChanged": false,
+  "manualAcceptance": "NOT TESTED",
+  "logs": "docs/evidence/track-a-completion-staging",
+  "sourcePatchMatchesIntegration": true
+}

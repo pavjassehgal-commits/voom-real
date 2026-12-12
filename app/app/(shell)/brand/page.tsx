@@ -30,6 +30,7 @@ export default async function BrandPage() {
     if (!(reason instanceof BrandKitReadError)) throw reason;
     return <div role="alert" className="voom-card p-6"><h1>Brand Kit unavailable</h1><p>Your saved Brand Kit could not be loaded. Please retry before editing.</p><Link href="/app/brand">Retry</Link></div>;
   }
+  const { data: youTubeHistory } = await (await createClient()).from("youtube_connections").select("owner_user_id").eq("owner_user_id", user.id).maybeSingle();
   const current = history[0] ?? null;
   const values = brandHubValues(business, current);
   // Slice 5: the bucket is private, so thumbnails use one-hour signed links.
@@ -50,6 +51,7 @@ export default async function BrandPage() {
         mode="hub"
         initialValues={values}
         history={history}
+        hasYouTubeHistory={Boolean(youTubeHistory)}
         plan={normalizePlan(business.plan)}
         automation={normalizeAutomationMode(business.automation_level)}
         starterEligible={business.starter_trial_eligible}

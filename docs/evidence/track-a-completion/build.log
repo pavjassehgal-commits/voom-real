@@ -1,0 +1,181 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> voom@0.1.0 build
+> next build --webpack
+
+▲ Next.js 16.3.6 (webpack)
+✓ Running next.config.ts took 19ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 20.1s
+  Running TypeScript ...
+  Finished TypeScript in 4.0s ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/79) ...
+  Generating static pages using 9 workers (19/79)
+  Generating static pages using 9 workers (39/79)
+  Generating static pages using 9 workers (59/79)
+✓ Generating static pages using 9 workers (79/79) in 314ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/admin/instagram/rotate-token-key
+├ ƒ /api/auth/connect-google
+├ ƒ /api/automation-mode
+├ ƒ /api/automation/pause
+├ ƒ /api/automation/resume
+├ ƒ /api/billing/summary
+├ ƒ /api/brand/assets
+├ ƒ /api/brand/assets/describe
+├ ƒ /api/cron/email-flows
+├ ƒ /api/cron/instagram-performance
+├ ƒ /api/cron/instagram-publish
+├ ƒ /api/cron/instagram-token-refresh
+├ ƒ /api/cron/linkedin-publish
+├ ƒ /api/cron/media-generation
+├ ƒ /api/cron/tiktok-publish
+├ ƒ /api/cron/tiktok-reconcile
+├ ƒ /api/cron/transactional-email
+├ ƒ /api/cron/trend-collection
+├ ƒ /api/cron/weekly-plans
+├ ƒ /api/cron/youtube-performance
+├ ƒ /api/cron/youtube-publish
+├ ƒ /api/cron/youtube-reconcile
+├ ƒ /api/instagram/publishing-queue
+├ ƒ /api/integrations/instagram/callback
+├ ƒ /api/integrations/instagram/connect
+├ ƒ /api/integrations/instagram/data-deletion
+├ ƒ /api/integrations/instagram/deauthorize
+├ ƒ /api/integrations/instagram/disconnect
+├ ƒ /api/integrations/instagram/insights
+├ ƒ /api/integrations/instagram/status
+├ ƒ /api/integrations/linkedin/callback
+├ ƒ /api/integrations/linkedin/connect
+├ ƒ /api/integrations/linkedin/disconnect
+├ ƒ /api/integrations/linkedin/drafts
+├ ƒ /api/integrations/linkedin/drafts/[id]
+├ ƒ /api/integrations/linkedin/status
+├ ƒ /api/integrations/postonce/callback
+├ ƒ /api/integrations/postonce/connect
+├ ƒ /api/integrations/postonce/status
+├ ƒ /api/integrations/postonce/webhook
+├ ƒ /api/integrations/tiktok/callback
+├ ƒ /api/integrations/tiktok/connect
+├ ƒ /api/integrations/tiktok/disconnect
+├ ƒ /api/integrations/tiktok/queue
+├ ƒ /api/integrations/tiktok/settings
+├ ƒ /api/integrations/tiktok/status
+├ ƒ /api/integrations/youtube/callback
+├ ƒ /api/integrations/youtube/connect
+├ ƒ /api/integrations/youtube/data
+├ ƒ /api/integrations/youtube/disconnect
+├ ƒ /api/integrations/youtube/performance
+├ ƒ /api/integrations/youtube/queue
+├ ƒ /api/integrations/youtube/refresh-diagnostic
+├ ƒ /api/integrations/youtube/settings
+├ ƒ /api/integrations/youtube/status
+├ ƒ /api/mara
+├ ƒ /api/mara/actions/[id]
+├ ƒ /api/mara/drafts/[id]
+├ ƒ /api/mara/media/[id]
+├ ƒ /api/plan
+├ ƒ /api/plan/items/[id]/words
+├ ƒ /api/plan/one-off
+├ ƒ /api/plan/weekly
+├ ƒ /api/plan/weekly-note
+├ ƒ /api/posts
+├ ƒ /api/posts/[id]
+├ ƒ /api/posts/[id]/asset
+├ ƒ /api/posts/[id]/generate
+├ ƒ /api/posts/[id]/generation
+├ ƒ /api/posts/[id]/suggest
+├ ƒ /api/posts/[id]/versions
+├ ƒ /api/posts/[id]/video-upload
+├ ƒ /api/reels/assets/[actionId]
+├ ƒ /api/reels/assets/[actionId]/[assetId]
+├ ƒ /api/reels/produce/[actionId]
+├ ƒ /api/search
+├ ƒ /api/social-drafts/[id]
+├ ƒ /api/social-drafts/[id]/generation
+├ ƒ /api/social-drafts/[id]/tiktok-post
+├ ƒ /api/unsubscribe
+├ ƒ /api/voom/audiences
+├ ƒ /api/voom/audiences/[id]/contacts
+├ ƒ /api/voom/audiences/[id]/eligibility
+├ ƒ /api/voom/calendar
+├ ƒ /api/voom/calendar/[id]
+├ ƒ /api/voom/campaigns
+├ ƒ /api/voom/campaigns/[id]
+├ ƒ /api/voom/campaigns/[id]/actions
+├ ƒ /api/voom/campaigns/[id]/actions/[actionId]
+├ ƒ /api/voom/campaigns/[id]/actions/[actionId]/regenerate
+├ ƒ /api/voom/campaigns/[id]/delivery
+├ ƒ /api/voom/campaigns/[id]/preview
+├ ƒ /api/voom/campaigns/[id]/results
+├ ƒ /api/voom/campaigns/[id]/timeline
+├ ƒ /api/voom/campaigns/build
+├ ƒ /api/voom/contacts/snapshot
+├ ƒ /api/voom/create/words
+├ ƒ /api/voom/email-assets
+├ ƒ /api/voom/email-assets/[id]
+├ ƒ /api/voom/email-flows
+├ ƒ /api/voom/email-flows/[id]
+├ ƒ /api/voom/email-flows/[id]/preview
+├ ƒ /api/voom/email-identity
+├ ƒ /api/voom/workflow
+├ ƒ /api/webhooks/resend
+├ ƒ /api/webhooks/transactional-email
+├ ƒ /app
+├ ƒ /app/ads
+├ ƒ /app/approvals
+├ ƒ /app/automations
+├ ƒ /app/brand
+├ ƒ /app/calendar
+├ ƒ /app/campaigns
+├ ƒ /app/connections
+├ ƒ /app/contacts
+├ ƒ /app/content
+├ ƒ /app/content/[id]
+├ ƒ /app/home
+├ ƒ /app/instagram
+├ ƒ /app/library
+├ ƒ /app/linkedin
+├ ƒ /app/mara
+├ ƒ /app/onboarding
+├ ƒ /app/performance
+├ ƒ /app/plan
+├ ƒ /app/pricing
+├ ƒ /app/reels
+├ ƒ /app/results
+├ ƒ /app/settings
+├ ƒ /app/studio
+├ ƒ /app/studio/[id]
+├ ƒ /app/studio/[id]/schedule
+├ ƒ /app/tiktok
+├ ƒ /app/today
+├ ƒ /app/youtube
+├ ○ /apple-icon.png
+├ ƒ /auth/callback
+├ ƒ /auth/confirm
+├ ƒ /auth/connect-google
+├ ƒ /auth/recovery
+├ ○ /data-deletion
+├ ƒ /data-deletion/status
+├ ○ /forgot-password
+├ ○ /icon.png
+├ ƒ /login
+├ ○ /privacy
+├ ƒ /reset-password
+├ ƒ /signup
+├ ○ /terms
+├ ○ /unsubscribe
+└ ○ /verify-email
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand

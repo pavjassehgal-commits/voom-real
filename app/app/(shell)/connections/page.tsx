@@ -1,3 +1,4 @@
+import { featureVisible, hasOwnedYouTubeHistory } from "@/lib/voom/feature-visibility";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/voom/icons";
@@ -59,6 +60,8 @@ export default async function ConnectionsPage() {
     getTikTokConnection(admin, user.id, Boolean(tikTokConfig), tikTokConfig?.appAudited === true).catch(() => null),
     getLinkedInConnection(admin, user.id, Boolean(linkedInConfig)).catch(() => null),
   ]);
+  const showYouTube = featureVisible("youtube", selected.has("youtube") || hasOwnedYouTubeHistory(youTube));
+  const showEmail = featureVisible("email", data.business.preferred_channels.some(name => name.toLowerCase() === "email"));
   const youTubeConnected = Boolean(youTube?.connected) && Boolean(youTube?.scopes.includes(YOUTUBE_UPLOAD_SCOPE));
   const tikTokConnected = Boolean(tikTok?.connected) && Boolean(tikTok?.scopes.includes("video.publish"));
   const igReadiness = instagramPublishReadiness(instagram);
@@ -72,16 +75,16 @@ export default async function ConnectionsPage() {
   const igNeedsReconnect = igReadiness === "expired" || igReadiness === "permission_required" || needsAttention(instagram?.status);
   const attention = [
     igNeedsReconnect || (instagramConnected && igExpiresInDays !== null && igExpiresInDays <= 7),
-    needsAttention(tikTok?.status), needsAttention(youTube?.status), needsAttention(linkedIn?.status),
+    needsAttention(tikTok?.status), showYouTube && needsAttention(youTube?.status), needsAttention(linkedIn?.status),
   ].filter(Boolean).length;
-  const unread = [instagram, tikTok, youTube, linkedIn].filter((account) => account === null).length;
-  const connectedCount = [instagramConnected, tikTokConnected, youTubeConnected, linkedIn?.connected].filter(Boolean).length;
+  const unread = [instagram, tikTok, ...(showYouTube ? [youTube] : []), linkedIn].filter((account) => account === null).length;
+  const connectedCount = [instagramConnected, tikTokConnected, showYouTube && youTubeConnected, linkedIn?.connected].filter(Boolean).length;
 
   return (
     <div className="min-w-0">
       <PageHeader
         title="Connect your channels"
-        subtitle="Link your social accounts and email so Voom can publish, schedule and track performance for you."
+        subtitle="Link your social accounts so Voom can publish, schedule and track performance for you."
         actions={
           <div className="voom-card flex max-w-[380px] items-start gap-3 px-4 py-3.5">
             <span className="voom-create-btn grid h-9 w-9 shrink-0 place-items-center rounded-full text-white"><Icon name="lock" size={16} /></span>
@@ -96,7 +99,7 @@ export default async function ConnectionsPage() {
       <div className="mb-4">
         <h2 className="text-[17px] font-semibold text-text">Your accounts</h2>
         <p className="text-[13px] text-text-2">
-          {connectedCount} of {SOCIAL_CHANNEL_READINESS_ORDER.length} social accounts confirmed connected{unread > 0 ? ` · ${unread} unavailable` : ""}{attention ? ` · ${attention} need${attention === 1 ? "s" : ""} attention` : ""} · email is set up in Settings
+          {connectedCount} of {SOCIAL_CHANNEL_READINESS_ORDER.length - (showYouTube ? 0 : 1)} social accounts confirmed connected{unread > 0 ? ` · ${unread} unavailable` : ""}{attention ? ` · ${attention} need${attention === 1 ? "s" : ""} attention` : ""}{showEmail ? " · email is set up in Settings" : ""}
         </p>
       </div>
 
@@ -150,7 +153,7 @@ export default async function ConnectionsPage() {
             : tikTokConnected ? { href: "/app/tiktok", label: "Manage", primary: false }
             : { href: "/app/tiktok", label: needsAttention(tikTok?.status) ? "Reconnect TikTok" : "Connect TikTok", primary: true }}
         />
-        <ChannelCard
+        {showYouTube && <ChannelCard
           channel="youtube"
           name="YouTube"
           selected={selected.has("youtube")}
@@ -174,14 +177,14 @@ export default async function ConnectionsPage() {
           action={!youTube?.configured ? null
             : youTubeConnected ? { href: "/app/youtube", label: "Manage", primary: false }
             : { href: "/app/youtube", label: needsAttention(youTube?.status) ? "Reconnect YouTube" : "Connect YouTube", primary: true }}
-        />
+        />}
         <ChannelCard channel="linkedin" name="LinkedIn" selected={selected.has("linkedin")}
           tone={linkedIn?.connected ? "green" : needsAttention(linkedIn?.status) ? "amber" : "grey"} status={!linkedIn ? "Status unavailable" : linkedIn.connected ? "Connected" : needsAttention(linkedIn.status) ? "Needs attention" : linkedInConfig ? "Not connected" : "Setup required"}
           identity={linkedIn?.displayName ?? null} subline="Personal profile · text posts" facts={null}
           description="Connect your personal LinkedIn profile. Each text post requires your explicit review and approval. Company Pages, images and videos are not supported yet."
           warning={linkedInConfig && !linkedIn ? "LinkedIn status could not be read. Refresh before publishing." : null}
           action={{ href: "/app/linkedin", label: linkedIn?.connected ? "Manage" : "Connect LinkedIn", primary: !linkedIn?.connected }} />
-        <ChannelCard
+        {showEmail && <ChannelCard
           channel="email"
           name="Email"
           selected={data.business.preferred_channels.some((name) => name.toLowerCase() === "email")}
@@ -196,11 +199,11 @@ export default async function ConnectionsPage() {
             : "Campaign delivery integration is not configured yet."}
           warning={null}
           action={{ href: "/app/settings#email", label: "Manage", primary: false }}
-        />
+        />}
       </div>
 
       <p className="mt-5 max-w-3xl text-[12.5px] leading-relaxed text-text-3">
-        Voom campaigns run on Instagram, TikTok, YouTube and email. LinkedIn currently supports separately reviewed personal-profile text posts. Each reports Published only after the provider itself
+        Voom supports Instagram, TikTok and LinkedIn personal-profile text posts.{showYouTube ? " Existing YouTube channels remain available." : ""}{showEmail ? " Email is managed in Settings." : ""} Each reports Published only after the provider itself
         confirms (Instagram&apos;s media id, TikTok&apos;s own PUBLISH_COMPLETE, YouTube&apos;s processed video). SMS marketing is
         no longer part of the product.
       </p>

@@ -1,3 +1,4 @@
+import { featureVisible } from "@/lib/voom/feature-visibility";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/voom/icons";
@@ -323,7 +324,7 @@ function ChannelTable({ report, engagement, reach, follows, youTube, youTubeWith
       </div>
       <ul className="mt-4 space-y-1.5 text-[12px] leading-relaxed text-text-3">
         <li>Instagram: Meta Insights, read per published media id.</li>
-        <li>YouTube: views, likes and comments per published video, from the official YouTube Data API. <Link href="/app/youtube" className="font-semibold text-[var(--brand-ink)] hover:underline">Open YouTube</Link></li>
+        {featureVisible("youtube", Boolean(youTube?.length)) && <li>YouTube: views, likes and comments per published video, from the official YouTube Data API. <Link href="/app/youtube" className="font-semibold text-[var(--brand-ink)] hover:underline">Open YouTube</Link></li>}
         <li>TikTok performance data is unavailable through Voom&apos;s connection — and none is invented here. Voom asks TikTok only for publishing access, so check TikTok&apos;s own analytics for views and engagement.</li>
       </ul>
     </section>

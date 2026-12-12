@@ -1,0 +1,261 @@
+✔ Email provider secrets remain server-only and SMS secrets are gone (17.844625ms)
+(node:57446) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/email/core.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ the SMS provider module is fully removed and no SMS client is importable (2.78925ms)
+✔ Resend configuration validates required server env and exposes truthful availability (187.743292ms)
+✔ Resend client uses injected fetch with server auth headers (3.7485ms)
+✔ SMS execution is gone: no sender, no invented provider, retired availability (6.56825ms)
+✔ provider configuration is surfaced truthfully without enabling sending (1.67675ms)
+✔ a new owner's first week waiting for word review is what Home says needs them (8962.920833ms)
+✔ a partially reviewed week counts only the ideas still waiting (5.767125ms)
+✔ a completed review clears the count and Home says caught up only then (0.262375ms)
+✔ existing categories keep precedence; rejected, past, approved and in-flight ideas are not word reviews (0.729792ms)
+✔ Home, the Plan badge, Plan and the bell read the same number (5.983917ms)
+✔ Home shows the full count while listing only the first few entries (0.378083ms)
+✔ the words receipt must match the CURRENT saved words (0.268792ms)
+✔ the real read counts only the signed-in owner's unreviewed ideas (87.229583ms)
+✔ saving a review receipt refreshes the count on the next read (93.062542ms)
+✔ Home wires the list from the shared model and keeps it non-dismissible (1.24675ms)
+✔ phone navigation keeps the five blueprint tabs (0.187583ms)
+✔ Home renders actionable rows, a full count and caught-up only when nothing remains (717.301042ms)
+﹣ Home needs-you list has no horizontal overflow on phones (757.086959ms) # no Chromium available for rendered layout measurement
+(node:57448) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/voom/library-view.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ detail times follow the business timezone, not the server zone (89.8785ms)
+✔ detail labels agree with the Library list label for the same instant (11.679417ms)
+✔ midnight, year and DST boundaries move the local day correctly (0.744208ms)
+✔ "This month" starts at local midnight on the 1st in the business timezone (2.760417ms)
+✔ the period filter uses the business month; rolling windows and stored values are untouched (11.797042ms)
+✔ the detail page and list read the owner business timezone through the shared helpers (2.243792ms)
+(node:57449) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/voom/workflow/marketing-plan.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ complete horizon returns authoritative already-up-to-date with zero additions (2.062417ms)
+✔ new recommendations return exact added count and native server labels (0.299916ms)
+✔ content persistence failure cannot be reported as success (0.190542ms)
+✔ no selected social channel returns the actionable state and never an Instagram result (0.174542ms)
+✔ Marketing Plan hides expired cards without mutating historical workflow rows (0.305375ms)
+✔ repeat replenishment stays idempotent and an advancing horizon adds only the newly uncovered date (98.543625ms)
+✔ API and UI wire the authoritative lifecycle contract and exact user guidance (0.3905ms)
+✔ a partially saved Replenish never claims the plan is unchanged (0.293959ms)
+✔ Create offers Instagram, LinkedIn and TikTok; YouTube only with a connection; never Email (8432.059917ms)
+✔ each format is allowed only on its own channel: TikTok is video only, LinkedIn text only (0.716542ms)
+✔ the create request reuses the existing routes with the attempt id (0.682959ms)
+✔ a retry of the same request keeps its id and MARA words; any change starts a new attempt (0.32375ms)
+✔ MARA drafts words with a caption usage record and writes nothing (2.757791ms)
+✔ a failed or unusable MARA draft stops before any draft exists (0.970125ms)
+✔ the words route is authenticated, same-origin, strict and returns words only (0.438584ms)
+✔ a repeated Instagram create with the same id returns the same single draft (30.37675ms)
+✔ a repeated TikTok create with the same id returns the same single video draft (11.658708ms)
+✔ another owner's id or a different kind is a conflict and reveals nothing (26.173583ms)
+✔ creates without an id keep their existing behaviour (14.730583ms)
+✔ LinkedIn state comes from the queue only for the exact approved version (0.671958ms)
+✔ Library lists the owner's LinkedIn drafts and never another owner's (77.834042ms)
+✔ a LinkedIn draft never resolves to the Instagram post reader (0.619583ms)
+✔ the LinkedIn detail reads only its owner's draft and its queue state (16.596625ms)
+✔ the detail page and Create preview choose the view by stored kind; LinkedIn uses its own editor (1.14625ms)
+✔ every ordinary Create button leads to the one Make one post screen (1.442459ms)
+✔ the screen asks where and what, with both buttons and accessible controls (988.883ms)
+✔ the Create page reads only the YouTube connection id and fails closed (0.378ms)
+﹣ Make one post has no horizontal overflow on phones (817.057167ms) # no Chromium available for rendered layout measurement
+(node:57451) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/voom/schedule-guard.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ scheduling rejects past local dates (42.875292ms)
+✔ scheduling rejects a same-day time earlier than the current local time (32.415709ms)
+✔ scheduling accepts a same-day time later than now and any future time (4.80025ms)
+✔ scheduling validates against the business timezone, not UTC or the device zone (3.056459ms)
+✔ scheduling produces the correct absolute UTC instant (3.555083ms)
+✔ scheduling rejects malformed dates and times with actionable messages (1.426666ms)
+✔ min attributes derive from the real current local date (0.804083ms)
+✔ past instants are detected for truthful past-due display (0.161916ms)
+✔ both scheduling endpoints enforce the shared business-timezone guard (26.040417ms)
+✔ the post editor guards on the client too — never just HTML min attributes (1.120875ms)
+✔ the approval edit dialog validates the edited schedule too (0.677667ms)
+✔ the calendar opens on the real current month and highlights today from the snapshot (1.100875ms)
+✔ scheduled-but-past items surface as past due instead of pretending to be upcoming (0.990833ms)
+✔ no demo, sample or placeholder strings remain in production components (7.922375ms)
+✔ the dead demo components are actually gone from the tree (1.727666ms)
+✔ no hardcoded August/September 2026 dates remain in production UI or client state (2.2815ms)
+✔ the top-bar search is a real owner-scoped search over existing data (0.90975ms)
+✔ notifications render real workflow facts with a truthful empty state (1.311833ms)
+✔ creation always goes through the real persisted create flow (2.407458ms)
+✔ pricing never simulates a checkout and billing is labelled offline (0.803916ms)
+✔ duplicate submits are guarded on the remaining mutation surfaces (0.745417ms)
+✔ navigation contains only implemented features (6.372708ms)
+✔ the temporary planning preview control is dev-flag gated (0.671625ms)
+✔ the paid-advertising page invents no numbers (0.536792ms)
+✔ a new kit shows all six items open, each linking to the Brand section that saves it (12.416834ms)
+✔ five items come from the blueprint; the unnamed sixth is the owner-approved item (0.871542ms)
+✔ owner isolation: each owner's checklist comes only from their own newest Brand Kit (RLS + owner filter) (9293.526334ms)
+✔ thresholds: three sorted samples, real text only, enough product photos (3.629792ms)
+✔ a complete kit hides the card; partial progress is counted from real Brand values (0.611209ms)
+✔ Home reads the kit owner-scoped and read-only, and fails closed (1.162792ms)
+✔ Home renders "Teach MARA more · N of 6" with links only for open items (905.921625ms)
+﹣ the Teach MARA card has no horizontal overflow and 44px links on phones (979.753875ms) # no Chromium available for rendered layout measurement
+✔ one-off Plan client fixture compiles without live services (6855.283792ms)
+﹣ one-off Plan browser: load, refresh, error/retry, exact editor, owner switch and mobile fit (1379.845625ms) # browser exited early (null):
+(node:57454) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/voom/content-library.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ real owner-scoped library projection includes standalone Instagram/LinkedIn/TikTok without plan membership or an active Plan (9415.857208ms)
+✔ Plan reads preserve every draft field and queue/Calendar/approval counts; unscheduled stays unscheduled (47.134459ms)
+✔ published/rejected history stays in Library; an actual scheduled queue remains labelled scheduled (0.51475ms)
+✔ GET authenticates and refuses stale/missing owner before database reads; authenticated results are no-store (32.290417ms)
+✔ read errors return unavailable instead of an authoritative empty section (6.948208ms)
+✔ standalone section remains outside weekly snapshot, coverage and bulk actions, using the existing unified editor (2.049167ms)
+(node:57455) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/lib/voom/feature-visibility.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:57459) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/app/api/search/route.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:57461) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/app/api/search/route.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:57467) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/components/voom/shell/nav.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ shared discovery policy: switch off, legacy selections retained (1.747667ms)
+✔ shared discovery policy: switch on, legacy selections retained (0.165375ms)
+✔ real search route and navigation share build switch 0; hidden tables are not queried (297.843292ms)
+✔ real search route and navigation share build switch 1; hidden tables are not queried (263.871625ms)
+✔ relevant discovery surfaces consume the common policy; deep links and saved values are not removed (3.201416ms)
+✔ owned disconnected/expired YouTube history stays manageable without selecting it or enabling deferred features (0.347959ms)
+✔ Channels rendering matches discovery policy 0, preserving owned disconnected history and saved Email (1985.14425ms)
+✔ Channels rendering matches discovery policy 1, preserving owned disconnected history and saved Email (2317.283083ms)
+✔ pure shell and Create rules remain directly importable without Next alias hooks (259.896083ms)
+✔ the Library opens the content list unless the URL explicitly asks for the Calendar (8252.507875ms)
+✔ list times use the business timezone, the same one the Calendar shows (45.65ms)
+✔ the list and the Calendar resolve the timezone from the same source (2.329208ms)
+✔ Library is one destination; legacy Content and Calendar routes link into its two views (1.935084ms)
+✔ the Library page composes the existing list and Calendar; nothing is removed (1.548542ms)
+✔ status tabs, channel, search and sort all still filter the one list (1.672625ms)
+✔ each owner's Library shows their own drafts, including hand-made and LinkedIn ones, and never another owner's (70.663958ms)
+✔ the list's timezone is read only from the owner's own business, with a safe fallback (18.34175ms)
+✔ the view switch marks exactly the view on screen and links to both views (1076.705ms)
+﹣ the Library switch and list fit phones with 44px targets (840.031375ms) # no Chromium available for rendered layout measurement
+(node:57457) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/components/voom/shell/nav.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Wave 1 primary navigation follows the six-entry blueprint (83.25775ms)
+✔ Wave 1 utilities sit below the workspace context (5.788292ms)
+✔ folded tools remain available inside Plan and Library (1.573416ms)
+✔ active navigation state is preserved and accessible (1.334125ms)
+✔ BottomBar mirrors primary navigation (1.019375ms)
+✔ legacy routes remain accessible — approvals and automations preserved (3.600792ms)
+✔ removed routes still resolve without dead links (0.968875ms)
+✔ social provider routes remain reachable via connections hub (2.439125ms)
+✔ business/account context preserved in shell (1.257625ms)
+✔ responsive navigation behavior is preserved (1.582875ms)
+✔ no fake or dead controls introduced (1.581542ms)
+✔ MARA visual language is calm and operational, not chatbot (1.629833ms)
+✔ Voom 2.0 design system tokens are established (1.333625ms)
+✔ iridescent identity remains decorative, restrained and motion-safe (1.063ms)
+✔ surfaces use soft neutral, subtle border, restrained shadow (0.618958ms)
+✔ accessibility is preserved (1.235ms)
+Received `true` for a non-boolean attribute `prefetch`.
+
+If you want to write it to the DOM, pass a string instead: prefetch="true" or prefetch={value.toString()}.
+✔ the shared workspace layer is server-safe and carries no client-only code (241.13225ms)
+✔ the five redesigned surfaces share one vocabulary instead of five design systems (444.521833ms)
+﹣ all five surfaces fit every required viewport in light mode (351.191041ms) # no Chromium available for a rendered workspace measurement
+﹣ all five surfaces fit every required viewport in dark mode (338.099125ms) # no Chromium available for a rendered workspace measurement
+﹣ each surface really renders its loaded content at every width (159.613583ms) # no Chromium available for a rendered workspace measurement
+﹣ light mode renders the redesign's light card surfaces (Batch 2) (64.522833ms) # no Chromium available for a rendered workspace measurement
+﹣ the mobile shell survives the redesign: navigation stays and content is not clipped (93.699125ms) # no Chromium available for a rendered workspace measurement
+﹣ Marketing Plan shows the real horizon, the real mix and the connection truth (41.514041ms) # no Chromium available for a rendered workspace measurement
+﹣ Approvals answers only what needs a decision — and celebrates an empty queue (40.60675ms) # no Chromium available for a rendered workspace measurement
+﹣ Calendar month navigation and an approval decision update the visible totals (51.894834ms) # no Chromium available for rendered interaction
+﹣ Performance leads with measured results and reports unavailability honestly (41.997417ms) # no Chromium available for a rendered workspace measurement
+﹣ Create (Make one post) asks where and what, keeps channel rules and states it uses no credits (41.774375ms) # no Chromium available for a rendered workspace measurement
+﹣ Calendar keeps the provider truth distinct: scheduled is not published (40.442792ms) # no Chromium available for a rendered workspace measurement
+✔ exact blueprint hierarchy: six primary destinations and two footer utilities (8.033041ms)
+✔ active destination for /app is home (1.462041ms)
+✔ active destination for /app/ is home (0.242042ms)
+✔ active destination for /app/home is home (1.557833ms)
+✔ active destination for /app/today is home (0.349458ms)
+✔ active destination for /app/brand is brand (0.128875ms)
+✔ active destination for /app/studio is studio (0.499833ms)
+✔ active destination for /app/studio/id/schedule is studio (0.158333ms)
+✔ active destination for /app/create is studio (0.136458ms)
+✔ active destination for /app/reels is studio (0.273583ms)
+✔ active destination for /app/plan is plan (0.198375ms)
+✔ active destination for /app/approvals is plan (0.137792ms)
+✔ active destination for /app/mara is plan (0.1185ms)
+✔ active destination for /app/automations is plan (0.168209ms)
+✔ active destination for /app/library is library (0.526459ms)
+✔ active destination for /app/content is library (0.19975ms)
+✔ active destination for /app/content/id is library (0.213333ms)
+✔ active destination for /app/calendar is library (0.091042ms)
+✔ active destination for /app/performance is results (0.118292ms)
+✔ active destination for /app/results is results (0.105208ms)
+✔ active destination for /app/connections is connections (0.191917ms)
+✔ active destination for /app/instagram is connections (0.0875ms)
+✔ active destination for /app/tiktok is connections (0.504625ms)
+✔ active destination for /app/youtube is connections (0.137291ms)
+✔ active destination for /app/linkedin is connections (0.073459ms)
+✔ active destination for /app/settings is settings (0.060542ms)
+✔ active destination for /app/pricing is settings (0.052792ms)
+✔ Plan tools are reachable from Plan and every existing approval/automation deep link (0.303333ms)
+✔ Library retains the content list and Calendar, including nested content links (0.196708ms)
+Received `true` for a non-boolean attribute `prefetch`.
+
+If you want to write it to the DOM, pass a string instead: prefetch="true" or prefetch={value.toString()}.
+✔ new pages reuse existing loaders under the same protected shell; legacy pages survive (80.897041ms)
+✔ rendered sidebar exposes six main links, workspace context, footer utilities and billing (25.280292ms)
+✔ rendered phone tabs follow blueprint and preserve accessible selection (2.169125ms)
+✔ drawer closes after navigation and Plan badge reuses owner-scoped shared attention (3.699208ms)
+✔ six primary destinations and Channels utility/YouTube access remain unchanged (367.760125ms)
+﹣ YouTube visibility and owner-bound recovery work at desktop and 375px (0.167667ms) # SKIP
+✔ every supported kind has one editor contract; unknown kinds fail closed (1.345959ms)
+✔ channel restrictions are preserved, not flattened (4.446709ms)
+✔ primary action names the save whenever edits are unsaved (0.315291ms)
+✔ change request is built only from the saved version and is normalised (0.499917ms)
+✔ change request refuses unsaved edits, unknown versions, empty, oversize and unknown layers (0.452042ms)
+✔ layer-only changes are free; picture changes show the server price, never a browser guess (0.17525ms)
+✔ the default port is unavailable and changes nothing (0.192208ms)
+✔ Track A boundary does not touch Creative Director files or the media engine (1.136458ms)
+✔ change box is not rendered while the engine is switched off (43.127083ms)
+✔ change box sends this post + this sentence for the saved version only (48.519833ms)
+✔ change box refuses while the editor has unsaved edits; nothing reaches the engine (31.1605ms)
+✔ an engine failure is reported, not thrown, and charges nothing on the client (25.632708ms)
+✔ versions are ordered oldest→newest, labelled from full history, current marked (21.379167ms)
+✔ non-image, unfinished, duplicate and unsupported records are not versions (0.459333ms)
+✔ the owner's current upload appears once, as in use (0.233666ms)
+✔ history is bounded and always keeps the version in use (0.277667ms)
+✔ the public shape never carries storage paths (0.270125ms)
+✔ version reader is owner-scoped on every query and selects no prompt, provider or cost data (1.640083ms)
+✔ another account's draft id reads as not found and signs nothing (0.45625ms)
+✔ TikTok/YouTube drafts have no picture versions in this slice (0.373708ms)
+✔ only the owner's own objects are ever signed (0.274ms)
+✔ a failed read fails closed with a typed error (0.945417ms)
+✔ versions route authenticates, validates the id and never mutates (0.653875ms)
+✔ changing format keeps unsaved title, caption and CTA (previously overwritten) (202.213125ms)
+✔ changing source keeps unsaved text (161.8325ms)
+✔ a finished video job refreshes the saved post without wiping typed text (153.670209ms)
+✔ Save and approve on an approved post with only a new time keeps approval and does not re-approve (136.472833ms)
+✔ version strip reads with GET only; viewing an older picture changes nothing (106.637ms)
+✔ change box slot gets the saved version, dirty state and the switched-off port by default (77.043125ms)
+✔ YouTube: clean editor says Approve; edited editor says Save and approve (33.507542ms)
+✔ TikTok keeps its per-post confirmation sheet and never shows a plain Approve (39.796083ms)
+ℹ tests 207
+ℹ suites 0
+ℹ pass 190
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 17
+ℹ todo 0
+ℹ duration_ms 19744.613291

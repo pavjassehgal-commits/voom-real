@@ -104,3 +104,15 @@ Environment: Node v26.0.0, npm 11.12.1, macOS.
 | 2026-11-02 | 2292 / **19** / 4 | clean | 0 / 15 | Phase C of `handover/merge-plan.md`: our Brand page and 11-screen wizard in the redesign (main's setup layout, 3D icons, SetupComplete at the end, `completedOnServer` bypass); `AnalyzingScreen` deleted; the 2 todo tests pass again (+2). The 19: 14 parked trend (2 more aged out with the date, Notes above) + 5 identical on plain `main`; no cleanup flake this run. See DECISIONS 2026-11-02. |
 | 2026-11-01 | 2290 / **20** / 4 (+2 todo) | clean | 0 / 15 | Merged GitHub `main` (73 commits, head `ea1676b`: redesign, LinkedIn, native TikTok/Shorts videos, YouTube uploads, cost tracking, automation safety) into Gurnoor's branch; our migration 0059 renumbered 0075. 26 conflicts resolved per `handover/merge-plan.md` B2; 8 of our tests and 7 of main's re-pointed at the merged shape; wizard footer gained `data-toast-clearance` and the haptic warning. The 20 failures: 12 parked trend + 5 identical on plain `main` + 3 cleanup flake (Notes above). See DECISIONS 2026-10-31 and 2026-11-01. |
 | 2026-10-29 | 1773 / **9** / 4 | clean | 0 / 16 | Brand Kit v2 slice 7: MARA reads the website in place from a "Read my website" button (text plus one homepage screenshot for the look, side by side), drafts the description with the text model, shows the read's state on screens 2 and 3 with "Try again" / "Back to the website", colours kept per source with the owner choosing which leads (+12 tests; 6 existing assertions reworded for the new colour shape, the website field's copy and the flow). Two new dependencies (`puppeteer-core`, `@sparticuz/chromium`). Same 9 parked trend failures. See DECISIONS 2026-10-28 (slice 7) and its 2026-10-29 notes. |
+
+
+## 12 December 2026 — Track A completion regression evidence
+
+See `docs/track-a-completion.md` and `docs/evidence/track-a-completion.json`. The initial
+full diagnostic run was not green: 3597 tests, 3334 passed, 224 failed, 39 skipped. Replay
+on unchanged baseline 3a85191 reproduced the historical failure set; newly introduced
+navigation-import resolution and outdated changed-UI assertions were corrected and are
+covered in the final targeted run. Do not report that initial full run as final acceptance.
+Current targeted run: 207 tests, 190 passed, 0 failed, 17 skipped (browser/environment gaps).
+TypeScript and production Webpack build pass. Full lint exits 0 with 15 warnings in unchanged
+files; changed-file lint is required to pass with zero warnings. No hosted checks were run.

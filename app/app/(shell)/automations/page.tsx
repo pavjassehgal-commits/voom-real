@@ -1,3 +1,4 @@
+import { featureVisible } from "@/lib/voom/feature-visibility";
 import Link from "next/link";
 import { AutomationMode } from "@/components/voom/operating/AutomationMode";
 import { AutomationPauseControl, AutomationPauseProvider, AutomationPauseBanner, AutomationPauseModeCard } from "@/components/voom/automations/AutomationPauseControl";
@@ -42,6 +43,7 @@ export default async function AutomationsPage() {
   const plan = getPlanConfig(planId);
   const timeZone = accountTimezone((data.business as { timezone?: string | null }).timezone);
   const lifecycle = data.coordinator?.state.emailState;
+  const showEmail = featureVisible("email", data.business.preferred_channels.some(channel => channel.toLowerCase() === "email") || (lifecycle?.activeLifecycleEnrollments ?? 0) > 0 || (lifecycle?.scheduledLifecycleEmailCount ?? 0) > 0);
   const mode = normalizeAutomationMode(data.business.automation_level);
   const modeConfirmed = automationModeConfirmed(data.business.automation_level);
   const items = data.snapshot.items;
@@ -54,7 +56,7 @@ export default async function AutomationsPage() {
   return <AutomationPauseProvider initialState={pause}><div className="min-w-0">
     <PageHeader
       title="Automations"
-      subtitle="Choose how much MARA does on its own, pause everything in one step, and manage the email flows that run automatically."
+      subtitle={showEmail ? "Choose how much MARA does on its own, pause everything in one step, and manage the email flows that run automatically." : "Choose how much MARA does on its own and pause automatic work in one step."}
       actions={<AutomationPauseControl />}
     />
 
@@ -86,7 +88,7 @@ export default async function AutomationsPage() {
       )}
       <div className="mt-4 grid gap-3 text-[13.5px] leading-relaxed text-text-2 md:grid-cols-2">
         <p className="rounded-[14px] bg-surface-2 px-4 py-3"><b className="font-semibold text-text">Switching mode</b> changes what MARA prepares from now on. It doesn’t cancel posts that are already approved and scheduled — those still go out at their time. To stop scheduled Autopilot posts, use <b className="font-semibold text-text">Pause all</b>.</p>
-        <p className="rounded-[14px] bg-surface-2 px-4 py-3"><b className="font-semibold text-text">Email flows</b> are separate: in every mode a flow only runs after you activate it yourself.</p>
+        {showEmail && <p className="rounded-[14px] bg-surface-2 px-4 py-3"><b className="font-semibold text-text">Email flows</b> are separate: in every mode a flow only runs after you activate it yourself.</p>}
       </div>
     </section>
 
@@ -128,7 +130,7 @@ export default async function AutomationsPage() {
       </section>
     </div>
 
-    <EmailFlowsPanel timeZone={timeZone} />
+    {showEmail && <EmailFlowsPanel timeZone={timeZone} />}
 
     {lifecycle && lifecycle.activeLifecycleEnrollments > 0 && (
       <section className="voom-card mt-5 p-5 sm:p-6" aria-labelledby="automation-now">

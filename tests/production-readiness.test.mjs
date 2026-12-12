@@ -266,7 +266,7 @@ test("the top-bar search is a real owner-scoped search over existing data", asyn
   }
   assert.match(topbar, /api\/search/);
   assert.doesNotMatch(topbar, /isn't available in this version/);
-  assert.match(topbar, /placeholder="Search content, campaigns, contacts…"/);
+  assert.match(topbar, /placeholder=\{DEFERRED_FEATURES_VISIBLE \? "Search content, campaigns, contacts…" : "Search content…"\}/);
   // No dead "read-only" search input remains.
   assert.equal(/readOnly/.test(topbar), false);
 });
@@ -333,17 +333,13 @@ test("navigation contains only implemented features", async () => {
   // (ads/reels routes still resolve but are not primary navigation)
   assert.doesNotMatch(nav, /id:\s*"reels"/);
   assert.doesNotMatch(nav, /id:\s*"ads"/);
-  for (const kept of ["today", "approvals", "plan", "studio", "calendar", "campaigns", "automations", "performance", "connections", "contacts", "settings"]) {
-    assert.match(nav, new RegExp(`id: "${kept}"`));
+  const { PRIMARY_NAV, NAV, UTILITY_NAV } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(PRIMARY_NAV.map(item => item.id), ["home", "plan", "studio", "library", "results", "brand"]);
+  assert.deepEqual(UTILITY_NAV.map(item => item.id), ["connections", "settings"]);
+  for (const item of [...NAV.flatMap(group => group.items), ...UTILITY_NAV]) {
+    assert.equal(await exists(`app/app/(shell)/${item.id}/page.tsx`), true, `${item.id} has an implemented server page`);
   }
-  // Voom 2.0 primary hierarchy must be present
-  for (const primary of ["today", "plan", "studio", "calendar", "performance"]) {
-    assert.match(nav, new RegExp(`id: "${primary}"`), `Primary nav must include ${primary}`);
-  }
-  for (const secondary of ["campaigns", "contacts", "connections"]) {
-    assert.match(nav, new RegExp(`id: "${secondary}"`), `Secondary nav must include ${secondary}`);
-  }
-  assert.match(nav, /id: "settings"/, "Utility nav must include settings");
+  assert.match(nav, /discoveryHrefVisible/, "deferred menu entries share the discovery switch");
   const bottom = await read("components/voom/shell/BottomBar.tsx");
   assert.doesNotMatch(bottom, /"reels"/);
   // The removed routes still resolve: no dead links.

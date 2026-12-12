@@ -1,5 +1,7 @@
 "use client";
 
+import { discoverableChannels } from "@/lib/voom/feature-visibility";
+
 /**
  * Brand Hub (Brand Kit v2, slice 2).
  *
@@ -39,6 +41,7 @@ export interface BrandHubProps {
   plan: PlanId;
   automation: AutomationModeValue;
   starterEligible?: boolean;
+  hasYouTubeHistory?: boolean;
   /** Onboarding mode only: "Looks right". */
   onDone?: () => void;
   /**
@@ -142,7 +145,7 @@ function Pick({ options, value, onChange, disabled }: { options: readonly string
   );
 }
 
-export function BrandHub({ mode, initialValues, history, plan, automation, starterEligible = false, onDone, persist = "server", onLocalSave, assetUrls, visionEnabled = false }: BrandHubProps) {
+export function BrandHub({ mode, initialValues, history, plan, automation, starterEligible = false, hasYouTubeHistory = false, onDone, persist = "server", onLocalSave, assetUrls, visionEnabled = false }: BrandHubProps) {
   const [values, setValues] = useState<BrandSectionValues>(initialValues);
   const [editing, setEditing] = useState<BrandSectionId | null>(null);
   const [draft, setDraft] = useState<BrandSectionValues[BrandSectionId] | null>(null);
@@ -303,7 +306,7 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
                   disabled={busy}
                 />
               ) : (
-                <SectionEditor id={section.id} draft={draft} onChange={setDraft} disabled={busy} values={values} />
+                <SectionEditor id={section.id} draft={draft} onChange={setDraft} disabled={busy} values={values} hasYouTubeHistory={hasYouTubeHistory} />
               )
             ) : (
               <SectionView id={section.id} values={values} plan={plan} automation={automation} starterEligible={starterEligible} mode={mode} onConfirmFact={oneTapConfirm} previews={previews} />
@@ -612,7 +615,7 @@ function VoiceSamplesWriter({ values, draft, disabled, onChange }: { values: Bra
   );
 }
 
-function SectionEditor({ id, draft, onChange, disabled, values }: { id: BrandSectionId; draft: BrandSectionValues[BrandSectionId]; onChange: (next: BrandSectionValues[BrandSectionId]) => void; disabled: boolean; values?: BrandSectionValues }) {
+function SectionEditor({ id, draft, onChange, disabled, values, hasYouTubeHistory = false }: { hasYouTubeHistory?: boolean; id: BrandSectionId; draft: BrandSectionValues[BrandSectionId]; onChange: (next: BrandSectionValues[BrandSectionId]) => void; disabled: boolean; values?: BrandSectionValues }) {
   switch (id) {
     case "basics": {
       const d = draft as BrandSectionValues["basics"];
@@ -696,7 +699,7 @@ function SectionEditor({ id, draft, onChange, disabled, values }: { id: BrandSec
       return (
         <div className="space-y-3">
           <div><div className={FORM.label}>Posting pace</div><Pick options={Q_FREQ} value={d.pace} disabled={disabled} onChange={(pace) => onChange({ ...d, pace })} /></div>
-          <div><div className={FORM.label}>Channels</div><Toggle options={Q_CHANNELS} selected={d.channels} disabled={disabled} onChange={(channels) => onChange({ ...d, channels })} /></div>
+          <div><div className={FORM.label}>Channels</div><Toggle options={discoverableChannels(Q_CHANNELS, d.channels, undefined, hasYouTubeHistory)} selected={d.channels} disabled={disabled} onChange={(channels) => onChange({ ...d, channels })} /></div>
           <p className="text-[12.5px] text-text-2">The automation level is changed with the cards below; it saves on its own.</p>
         </div>
       );

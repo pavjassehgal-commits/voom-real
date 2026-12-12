@@ -309,12 +309,12 @@ export async function cancelSocialDraftQueueBeforeContentMutation(
 }
 
 /** Lists the owner's TikTok/YouTube drafts, newest first. */
-export async function listSocialDrafts(admin: AdminClient, ownerId: string): Promise<SocialDraftView[]> {
-  const { data, error } = await admin.from("mara_drafts").select(DRAFT_COLUMNS)
+export async function listSocialDrafts(admin: AdminClient, ownerId: string, scope: { standaloneOnly?: boolean } = {}): Promise<SocialDraftView[]> {
+  let query = admin.from("mara_drafts").select(DRAFT_COLUMNS)
     .eq("owner_user_id", ownerId)
-    .in("kind", ["tiktok_video", "youtube_short", "youtube_video"])
-    .order("created_at", { ascending: false })
-    .limit(50);
+    .in("kind", ["tiktok_video", "youtube_short", "youtube_video"]);
+  if (scope.standaloneOnly) query = query.is("source_plan_id", null);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
   if (error) throw new Error("social_drafts_read_failed");
   const rows = (data ?? []) as Record<string, unknown>[];
   const youtubeIds = rows

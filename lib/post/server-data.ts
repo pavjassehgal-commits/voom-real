@@ -196,9 +196,12 @@ export async function getPostDraftForIngestion(
 }
 
 /** Owner-scoped list of every Post Studio draft, newest first. */
-export async function listPostDrafts(admin: AdminClient, ownerId: string): Promise<PostView[]> {
-  const { data: drafts } = await admin.from("mara_drafts").select(DRAFT_COLUMNS)
-    .eq("owner_user_id", ownerId).in("kind", ["instagram_post", "reel", "story"]).order("created_at", { ascending: false }).limit(50);
+export async function listPostDrafts(admin: AdminClient, ownerId: string, scope: { standaloneOnly?: boolean } = {}): Promise<PostView[]> {
+  let query = admin.from("mara_drafts").select(DRAFT_COLUMNS)
+    .eq("owner_user_id", ownerId).in("kind", ["instagram_post", "reel", "story"]);
+  if (scope.standaloneOnly) query = query.is("source_plan_id", null);
+  const { data: drafts, error } = await query.order("created_at", { ascending: false }).limit(50);
+  if (scope.standaloneOnly && error) throw new Error("standalone_posts_read_failed");
   const rows = (drafts ?? []) as Record<string, unknown>[];
   return Promise.all(rows.map(async (row) => toPostView(admin, ownerId, row, await loadAssetRow(admin, ownerId, String(row.id)))));
 }

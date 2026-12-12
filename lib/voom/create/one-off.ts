@@ -1,3 +1,5 @@
+import { featureVisible } from "../feature-visibility.ts";
+
 /**
  * Track A8a — "Make one post" (blueprint section 1, "Create a post outside
  * the plan"). Pure, client-safe rules shared by the Create screen, the
@@ -55,7 +57,7 @@ const CHANNELS: OneOffChannelOption[] = [
  * visibility only — it is not an entitlement or a publishing check).
  */
 export function oneOffChannels(options: { youtube: boolean }): OneOffChannelOption[] {
-  return CHANNELS.filter((entry) => entry.channel !== "youtube" || options.youtube);
+  return CHANNELS.filter((entry) => entry.channel !== "youtube" || featureVisible("youtube", options.youtube));
 }
 
 export function oneOffChannel(channel: unknown, options: { youtube: boolean }): OneOffChannelOption | null {

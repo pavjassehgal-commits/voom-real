@@ -1,5 +1,7 @@
 "use client";
 
+import { DEFERRED_FEATURES_VISIBLE } from "@/lib/voom/feature-visibility";
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -132,7 +134,7 @@ function AppSearch() {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        placeholder="Search content, campaigns, contacts…"
+        placeholder={DEFERRED_FEATURES_VISIBLE ? "Search content, campaigns, contacts…" : "Search content…"}
         aria-label="Search your workspace"
         aria-keyshortcuts="Meta+K Control+K"
         className="h-[44px] w-full rounded-[14px] border border-line bg-surface pl-[44px] pr-14 text-[14px] text-text outline-none placeholder:text-text-3 transition focus:border-[var(--brand-line)] focus:shadow-[0_0_0_4px_var(--brand-soft)]"

@@ -503,3 +503,22 @@ preflight and durable batch claims/results remain; paid and final approval paths
 ### Google Connect expiry and accepted browser behavior
 
 The candidate returns the original DB request deadline and remaining time to a browser guard in `lib/auth/google-connect-window.ts`. The guard removes the Google iframe at expiry; private request-status GET checks the current UUID/session/cookie/DB binding before a Google credential can be submitted. Native timer calls retain their browser global receiver. The API GET uses the required NextRequest type. Real isolated sandbox ownership proof, audited approval and same-UUID Google login passed; the temporary sandbox gate was closed. See `docs/releases/google-connect-acceptance-status.md`. Local server/trust records are excluded from the release.
+
+
+### Track A completion: discovery policy and standalone Plan read (12 December 2026)
+
+`lib/voom/feature-visibility.ts` is the one browser/server discovery policy. The public
+build-time switch `NEXT_PUBLIC_VOOM_DEFERRED_FEATURES` defaults off; only `1` restores
+deferred entry points. Menu, search, setup/Create channel discovery, Channels,
+Brand/Settings, Plan links, Automations discovery and the Results management link use it.
+Owned channel history/selections retain management access; deep routes, saved values,
+provider jobs and authorization are unchanged. This is not an emergency stop.
+
+Plan's `OneOffPlanPosts` calls read-only `/api/plan/one-off`, authenticated and fenced to
+its current owner header. Existing Library readers accept an opt-in `standaloneOnly`
+filter, applied before their bounds, without changing default Library reads. Canonical
+Library queue states and the shared UnifiedEditor are reused. Standalone records are
+shown independently of active Plan existence, never merged into rolling slots, weekly
+approvals, cadence coverage or Calendar. Draft times say Time set; null times say
+Unscheduled. Published/rejected history stays in Library. Reads change no records and
+require no migration. Details and pending manual checks: `docs/track-a-completion.md`.

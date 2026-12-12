@@ -1,3 +1,4 @@
+import { featureVisible } from "@/lib/voom/feature-visibility";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { createClient } from "@/utils/supabase/server";
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
         .or(`title.ilike.${like},content.ilike.${like}`)
         .order("publish_at", { ascending: false })
         .limit(MAX_PER_GROUP),
-      db.from("voom_campaigns")
+      featureVisible("campaigns") ? db.from("voom_campaigns")
         .select("id,name,subject,content,kind,is_automated,parent_campaign_id,updated_at")
         .eq("owner_user_id", user.id)
         // Automated child email campaigns appear on the campaign timeline,
@@ -59,19 +60,19 @@ export async function GET(request: Request) {
         .is("parent_campaign_id", null)
         .or(`name.ilike.${like},subject.ilike.${like},content.ilike.${like}`)
         .order("updated_at", { ascending: false })
-        .limit(MAX_PER_GROUP),
-      db.from("contacts")
+        .limit(MAX_PER_GROUP) : Promise.resolve({ data: [] }),
+      featureVisible("contacts") ? db.from("contacts")
         .select("id,first_name,last_name,email,phone,tags,created_at")
         .eq("owner_id", user.id)
         .or(`first_name.ilike.${like},last_name.ilike.${like},email.ilike.${like},phone.ilike.${like},tags.ilike.${like}`)
         .order("created_at", { ascending: false })
-        .limit(MAX_PER_GROUP),
-      db.from("audiences")
+        .limit(MAX_PER_GROUP) : Promise.resolve({ data: [] }),
+      featureVisible("contacts") ? db.from("audiences")
         .select("id,name,description,updated_at")
         .eq("owner_id", user.id)
         .or(`name.ilike.${like},description.ilike.${like}`)
         .order("updated_at", { ascending: false })
-        .limit(MAX_PER_GROUP),
+        .limit(MAX_PER_GROUP) : Promise.resolve({ data: [] }),
     ]);
 
     const groups: { label: string; href: string; items: SearchHit[] }[] = [];

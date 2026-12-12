@@ -753,3 +753,25 @@ Use a fresh password-only Supabase session plus a nonce-bound, server-verified G
 ## 2026-12-08 — Preserve browser timer receiver and completed acceptance
 
 Keep the existing ten-minute DB limit and fail-closed stale-session checks. Wrap native browser timer methods with their global receiver to correct the observed Chrome Illegal invocation. The required NextRequest GET parameter satisfies Next's generated type contract without changing runtime behavior. Reuse the 52 + 26 passing checks, two timer regressions, type/lint results and successful real sandbox dual-proof and same-UUID native Google sign-in. Local HTTPS operational records remain outside the release. Production migration, OAuth origin, deployment and promotion require separate authorization; preserve existing admission, ownership protection and quarantine. See `docs/releases/google-self-service-connect.md`.
+
+
+## 2026-12-12 — Complete shared deferred discovery and one-off Plan visibility
+
+The owner's explicit implementation request supersedes the earlier static-navigation-only
+boundary. Use one build-time public discovery flag, off by default, across relevant entry
+points and search queries; never repurpose it as authorization or a publishing pause.
+Existing selected Email and owned YouTube history remain manageable, including disconnected
+channels, without rewriting preferences or opening fresh channel discovery. Existing deep
+links and backend work remain intact. Google Login, billing and provider controls are outside
+this change.
+
+One-off Create posts appear in a separate Plan section using existing Library state readers
+and the shared Editor. Do not manufacture Plan membership, slots, schedule dates or approval.
+A proposed draft time is labelled Time set, not Scheduled; only canonical scheduled states
+receive that label. Retain the current 50-recent-record bound per channel group with a notice
+and Library link. Published/rejected records remain history in Library. No schema/backfill.
+
+Use latest source 3a8519145b54ebd401a6070e3e7939c9b0e44f55 for integration, and prepare a
+separate patch-equivalent candidate on deployed staging f51b23758104d036b3e87a53413fa187f750df3c.
+The latter preserves staging's existing PostOnce source/configuration instead of introducing
+unreleased Production-integration commits. Neither candidate is deployed or release-approved.
