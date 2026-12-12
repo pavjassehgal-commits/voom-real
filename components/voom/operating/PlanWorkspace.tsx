@@ -203,7 +203,7 @@ export function PlanWorkspace({
         </>}
       />
 
-      <OneOffPlanPosts key={ownerId} ownerId={ownerId} timeZone={snapshot.timeZone} />
+      <OneOffPlanPosts key={`one-off:${ownerId}`} ownerId={ownerId} timeZone={snapshot.timeZone} />
 
       <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} />
       <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />

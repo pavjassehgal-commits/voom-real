@@ -522,3 +522,12 @@ shown independently of active Plan existence, never merged into rolling slots, w
 approvals, cadence coverage or Calendar. Draft times say Time set; null times say
 Unscheduled. Published/rejected history stays in Library. Reads change no records and
 require no migration. Details and pending manual checks: `docs/track-a-completion.md`.
+
+
+### Plan sibling identity correction (12 December 2026, local only)
+
+OneOffPlanPosts has a stable `one-off:${ownerId}` key distinct from WeeklyReview's owner key.
+This preserves React identity when the attention-loading paragraph is inserted/removed; it
+prevents orphaned copies without altering one-off read state, slots or approval logic. The
+new full-Plan reconciliation fixture tests these components together. See
+`docs/qa-plan-001-correction.md` for owner evidence, regression checks and release limits.

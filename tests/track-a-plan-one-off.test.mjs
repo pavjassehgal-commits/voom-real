@@ -87,7 +87,7 @@ test('read errors return unavailable instead of an authoritative empty section',
 test('standalone section remains outside weekly snapshot, coverage and bulk actions, using the existing unified editor',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const workspace=read('components/voom/operating/PlanWorkspace.tsx');
-  assert.match(workspace,/<OneOffPlanPosts key=\{ownerId\}/);
+  assert.match(workspace,/<OneOffPlanPosts key=\{`one-off:\$\{ownerId\}`\}/);
   const section=read('components/voom/operating/OneOffPlanPosts.tsx');
   assert.match(section,/<UnifiedEditor draftId=\{item.id\} kind=\{item.kind\}/);
   assert.doesNotMatch(section,/approve|method:|POST|schedulePost|runOwnerWorkflow/);

@@ -63,6 +63,30 @@ was upgraded. Identify the local commit with `git log -1` on this branch.
 
 ---
 
+## QA-PLAN-001 — owner confirmed; local one-line correction verified, 12 December 2026
+
+Based on exact deployed staging b93f6010ad5660b0ce89dd2726cf1eb79810c07e. Pav confirmed the
+three One-off posts panels/two stuck loaders. Root cause: OneOffPlanPosts and WeeklyReview
+shared the same sibling React key. The new section now uses `one-off:${ownerId}`; this is
+the only runtime edit. No data/auth/approval/slot/weekly-bulk/PostOnce/migration changes.
+
+New integrated full Plan fixture reproduces the old failure and passes all nine scenarios in
+real Chrome after the fix, repeated after reload. Targeted Node: 37 PASS, 0 FAIL, 3 SKIP;
+TypeScript, production Webpack build and changed-file lint pass. One separate pre-existing
+partial-Replenish attention-harness failure was reproduced on unchanged b93f601. Full suite
+is not claimed green and was not rerun. Exact logs/limits: docs/qa-plan-001-correction.md and
+docs/evidence/qa-plan-001/results.json.
+
+User explicitly requested implementation and a corrected local commit SHA; this authorizes
+that local Git step without a second plan approval. No push, deployment or promotion. The
+live staging alias still serves b93f601 and retains the confirmed defect until a separately
+authorized corrected release. Keep emergency stop engaged and all test history intact.
+Next: authorize exact corrected staging candidate, deploy staging only, then Pav hard-reloads
+Plan and confirms one resolved section / same Draft · Unscheduled row / 0 dated planned posts.
+Owner reacceptance remains NOT TESTED; QA-BRAND-001 and QA-UX-001 remain open.
+
+---
+
 ## Staging variant independently checked — 12 December 2026, local only
 
 This branch is the Track A patch applied directly to deployed staging source f51b237.

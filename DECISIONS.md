@@ -775,3 +775,12 @@ Use latest source 3a8519145b54ebd401a6070e3e7939c9b0e44f55 for integration, and 
 separate patch-equivalent candidate on deployed staging f51b23758104d036b3e87a53413fa187f750df3c.
 The latter preserves staging's existing PostOnce source/configuration instead of introducing
 unreleased Production-integration commits. Neither candidate is deployed or release-approved.
+
+
+## 2026-12-12 — Repair the one-off/weekly-review sibling key collision
+
+Namespace only the new one-off section's owner key. Keep its owner-scoped remount boundary,
+existing loading/error/read logic and separate weekly approval data intact. A full Plan fixture
+must exercise parent attention loading transitions; testing the section alone missed the
+sibling collision. Runtime correction is one line on the deployed staging baseline. No hosted
+change or Track B/Production integration is authorized by preparation of this local candidate.

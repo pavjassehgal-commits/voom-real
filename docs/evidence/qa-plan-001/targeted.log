@@ -1,0 +1,56 @@
+(node:65237) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion-staging/lib/voom/workflow/marketing-plan.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion-staging/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ complete horizon returns authoritative already-up-to-date with zero additions (1.352125ms)
+✔ new recommendations return exact added count and native server labels (0.256417ms)
+✔ content persistence failure cannot be reported as success (0.16425ms)
+✔ no selected social channel returns the actionable state and never an Instagram result (0.130958ms)
+✔ Marketing Plan hides expired cards without mutating historical workflow rows (0.242667ms)
+✔ repeat replenishment stays idempotent and an advancing horizon adds only the newly uncovered date (40.458583ms)
+✔ API and UI wire the authoritative lifecycle contract and exact user guidance (0.484333ms)
+✔ a partially saved Replenish never claims the plan is unchanged (0.280333ms)
+✔ Create offers Instagram, LinkedIn and TikTok; YouTube only with a connection; never Email (3792.741542ms)
+✔ each format is allowed only on its own channel: TikTok is video only, LinkedIn text only (0.690292ms)
+✔ the create request reuses the existing routes with the attempt id (0.659208ms)
+✔ a retry of the same request keeps its id and MARA words; any change starts a new attempt (0.2805ms)
+✔ MARA drafts words with a caption usage record and writes nothing (2.533208ms)
+✔ a failed or unusable MARA draft stops before any draft exists (0.936041ms)
+✔ the words route is authenticated, same-origin, strict and returns words only (0.388666ms)
+✔ a repeated Instagram create with the same id returns the same single draft (19.105792ms)
+✔ a repeated TikTok create with the same id returns the same single video draft (6.765958ms)
+✔ another owner's id or a different kind is a conflict and reveals nothing (14.054042ms)
+✔ creates without an id keep their existing behaviour (5.676167ms)
+✔ LinkedIn state comes from the queue only for the exact approved version (0.5245ms)
+✔ Library lists the owner's LinkedIn drafts and never another owner's (41.718ms)
+✔ a LinkedIn draft never resolves to the Instagram post reader (0.388416ms)
+✔ the LinkedIn detail reads only its owner's draft and its queue state (6.411375ms)
+✔ the detail page and Create preview choose the view by stored kind; LinkedIn uses its own editor (0.712584ms)
+✔ every ordinary Create button leads to the one Make one post screen (1.110291ms)
+✔ the screen asks where and what, with both buttons and accessible controls (479.47875ms)
+✔ the Create page reads only the YouTube connection id and fails closed (0.247042ms)
+﹣ Make one post has no horizontal overflow on phones (534.332917ms) # no Chromium available for rendered layout measurement
+✔ Plan direct keyed siblings have distinct identities for the same owner (32.923125ms)
+✔ full Plan SSR starts with exactly one one-off section and one loading status (2091.603333ms)
+✔ full Plan reconciliation fixture compiles, blocks live network and never invokes a write (3908.1475ms)
+﹣ full Plan browser keeps exactly one resolved Draft · Unscheduled section through parent rerenders and read retries (1646.399084ms) # Headless unavailable; run the same checked-in full Plan fixture in existing Chrome. browser exited early (null):
+✔ one-off Plan client fixture compiles without live services (3046.904291ms)
+﹣ one-off Plan browser: load, refresh, error/retry, exact editor, owner switch and mobile fit (712.6935ms) # browser exited early (null):
+(node:65241) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion-staging/lib/voom/content-library.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/track-a-completion-staging/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ real owner-scoped library projection includes standalone Instagram/LinkedIn/TikTok without plan membership or an active Plan (4212.122292ms)
+✔ Plan reads preserve every draft field and queue/Calendar/approval counts; unscheduled stays unscheduled (32.226083ms)
+✔ published/rejected history stays in Library; an actual scheduled queue remains labelled scheduled (0.567875ms)
+✔ GET authenticates and refuses stale/missing owner before database reads; authenticated results are no-store (24.23625ms)
+✔ read errors return unavailable instead of an authoritative empty section (0.831916ms)
+✔ standalone section remains outside weekly snapshot, coverage and bulk actions, using the existing unified editor (0.977917ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 3
+ℹ todo 0
+ℹ duration_ms 8055.91725
