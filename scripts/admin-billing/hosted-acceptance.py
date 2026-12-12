@@ -63,7 +63,7 @@ from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where n.nspname in ('public','supabase_migrations') and c.relkind in ('r','p','v')
  and c.relname ilike '%migration%' order by 1,2"""
 BILLING_DEFINITIONS_SQL = """select p.proname name,p.oid::regprocedure::text signature,
-md5(pg_get_functiondef(p.oid)) definition,
+md5(pg_get_functiondef(p.oid)) definition,p.prorettype::regtype::text result_type,p.pronargs argument_count,
 has_function_privilege('anon',p.oid,'EXECUTE') anon_execute,
 has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated_execute,
 has_function_privilege('service_role',p.oid,'EXECUTE') service_execute
@@ -114,9 +114,31 @@ def migration_history(ref):
     assert '0087' in versions and '0093' not in versions, 'Migration history does not permit 0093 installation'
     return {'mode':'existing_supabase_history','discovered':discovered,'versions':versions}
 
+def reviewed_definition_differences(production,staging):
+    assert len(production)==len(staging), 'Billing function source or permissions differ between Production and staging'
+    assert len({row['signature'] for row in production})==len(production), 'Duplicate Production function signature'
+    assert len({row['signature'] for row in staging})==len(staging), 'Duplicate staging function signature'
+    reviewed=[]
+    for live,test in zip(production,staging):
+        if live==test:
+            continue
+        # Observed read-only in both hosted catalogs on 13 Dec. This is a trigger
+        # function, not an ordinary callable RPC. Production intentionally has the
+        # narrower service-role ACL. No ACL or function definition is changed.
+        allowed=(live.get('name')=='protect_business_automation_mode'
+            and live.get('result_type')=='trigger' and live.get('argument_count')==0
+            and live.get('definition')=='7acd0ea7ca4589cc81ed795f66a0a834'
+            and live.get('anon_execute') is False and live.get('authenticated_execute') is False
+            and live.get('service_execute') is False and test.get('service_execute') is True
+            and live==dict(test,service_execute=False))
+        assert allowed, 'Billing function source or permissions differ between Production and staging: '+str(live.get('signature','unknown'))
+        reviewed.append({'signature':live['signature'],'field':'service_execute','production':False,'staging':True,
+            'definition':live['definition'],'result_type':'trigger','action':'Preserve both ACLs unchanged'})
+    return reviewed
+
 def validate_billing_prerequisites(production_definitions,staging_definitions,production_schema,staging_schema):
     assert {row['name'] for row in production_definitions}==REQUIRED_BILLING_FUNCTIONS, 'Required Production billing functions missing'
-    assert production_definitions==staging_definitions, 'Billing function source or permissions differ between Production and staging'
+    reviewed=reviewed_definition_differences(production_definitions,staging_definitions)
     assert production_schema==staging_schema, 'Billing columns, constraints or starter triggers differ between Production and staging'
     columns=production_schema.get('columns') or []
     starter=next((row for row in columns if row['name']=='starter_credits_used'),None)
@@ -129,6 +151,7 @@ def validate_billing_prerequisites(production_definitions,staging_definitions,pr
         row=triggers[name]
         assert row['enabled']=='O' and row['type']==expected_type and row['arguments']==arguments, '0087 starter trigger disabled or malformed'
         assert row['has_arguments']==bool(arguments), '0087 starter cutoff argument missing'
+    return reviewed
 
 def guarded_migration(migration,history):
     guarded=migration.replace('begin;',"begin; set local lock_timeout='5s'; set local statement_timeout='45s';",1)
@@ -205,7 +228,9 @@ def main():
     phase('verifying staging billing definitions, permissions and starter schema')
     staging_definitions=sql(STAGE,BILLING_DEFINITIONS_SQL)
     staging_schema=sql(STAGE,BILLING_SCHEMA_SQL)[0]['fingerprint']
-    validate_billing_prerequisites(production_definitions,staging_definitions,production_schema,staging_schema)
+    reviewed_differences=validate_billing_prerequisites(production_definitions,staging_definitions,production_schema,staging_schema)
+    if reviewed_differences:
+        print('PASS reviewed trigger-only ACL difference; stricter Production permission preserved unchanged',flush=True)
     phase('checking 0093 objects are absent and staging jobs are paused')
     preflight=sql(STAGE,ADMIN_PREFLIGHT_SQL)[0]
     assert all(preflight[key]==0 for key in ['admin_relations','admin_types','admin_functions','admin_columns','active_jobs']), 'Staging preflight refused; inspect before retrying'
@@ -227,14 +252,15 @@ def main():
                 name,value=line.split('=',1)
                 env[name]=json.loads(value) if value.startswith('"') else value.strip("'")
         assert env['NEXT_PUBLIC_SUPABASE_URL'].rstrip('/')=='https://'+STAGE+'.supabase.co'
-        assert env['NEXT_PUBLIC_SITE_URL'].startswith('https://voom-approval-staging') and env['NEXT_PUBLIC_SITE_URL'].endswith('.vercel.app')
+        assert (env['NEXT_PUBLIC_SITE_URL'].rstrip('/')=='https://voom-postonce-staging.vercel.app' or
+            (env['NEXT_PUBLIC_SITE_URL'].startswith('https://voom-approval-staging') and env['NEXT_PUBLIC_SITE_URL'].endswith('.vercel.app'))), 'Staging site URL mismatch'
         service={'Authorization':'Bearer '+env['SUPABASE_SECRET_KEY'],'apikey':env['SUPABASE_SECRET_KEY'],'Content-Type':'application/json','Prefer':'return=representation'}
         anonymous={'apikey':env['NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'],'Content-Type':'application/json'}
     if options.check_only:
         print('READ_ONLY_PREFLIGHT_PASS — no migration, fixture, plan or credit writes made.',flush=True)
         return
     phase('installing reviewed migration in isolated staging only')
-    report={'status':'STAGING_ACCEPTANCE_STARTED','source_sha':source,'migration_sha256':SQL_SHA,'project':STAGE,'fixtures':fixtures,'production_writes':0,'google_before':before_google,'existing_before':existing,'migration_history':history,'billing_definitions':staging_definitions,'billing_schema':staging_schema,'checks':[]}
+    report={'status':'STAGING_ACCEPTANCE_STARTED','source_sha':source,'migration_sha256':SQL_SHA,'project':STAGE,'fixtures':fixtures,'production_writes':0,'google_before':before_google,'existing_before':existing,'migration_history':history,'billing_definitions':staging_definitions,'reviewed_definition_differences':reviewed_differences,'billing_schema':staging_schema,'checks':[]}
     def save():RECORD.write_text(json.dumps(report,indent=2)+'\n')
     def passed(label):report['checks'].append(label);save();print('PASS '+label,flush=True)
     save()

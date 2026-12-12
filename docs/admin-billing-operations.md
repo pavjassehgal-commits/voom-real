@@ -327,3 +327,41 @@ This remains read-only. The execution session's Supabase connection still times 
 proxy. Because the main project has advanced since the original December 6 source, do not
 release the old combined candidate unchanged: reconcile the latest serving source, Google
 Connect/configuration, migration numbering and security changes before any Production rollout.
+
+## Reviewed trigger-only ACL difference — 13 December 2026
+
+Read-only native Supabase dashboard queries identified the exact mismatch: all nine required
+billing/starter function bodies are identical between Production and staging. The only inspected
+function privilege difference is `protect_business_automation_mode()`: service_role EXECUTE is
+false in Production and true in staging. anon/authenticated EXECUTE is false in both. Both
+catalogs confirm its return type is `trigger`. This matches the stricter Production boundary;
+no role grant, revoke or security definition was changed in either hosted environment.
+
+The preflight recognizes only that exact source hash (`7acd0ea7ca4589cc81ed795f66a0a834`),
+zero-argument trigger return type, identical signature/all other metadata, and exact permission
+direction. Every other source or ACL difference still fails. The reviewed difference is recorded
+in acceptance evidence instead of being hidden. The current staging site alias
+`https://voom-postonce-staging.vercel.app` is accepted alongside the existing protected staging
+URLs; the database reference, project identity and secret-key safeguards remain mandatory.
+
+14 preflight regression tests PASS, including rejection of changed source, ordinary callable
+functions, customer privileges and the opposite permission direction. An embedded PostgreSQL
+probe confirmed that even with service EXECUTE granted this trigger function cannot be called
+as an RPC, while its installed INSERT trigger still runs with service EXECUTE denied. The probe
+needed the missing harness-only INSERT permission on its disposable businesses table; no
+hosted permission was changed. This is not a rerun or replacement of the existing native 10/10.
+
+Browser checks also confirmed identical ledger-column and constraint fingerprints and active
+starter trigger shapes; staging has no admin table, no CLI history table and zero active jobs.
+Production's existing ledger reaches 0101 and has no 0093. These are read-only observations,
+not Production release acceptance. Latest serving source/security must still be reconciled
+before any application rollout. No customer plans, credits, Auth configuration or jobs changed.
+
+Next isolated acceptance command (includes its own fresh preflight and refuses Production writes):
+
+```sh
+python3 scripts/admin-billing/hosted-acceptance.py
+```
+
+It applies/tests only isolated staging with new synthetic fixtures. Do not repeat this mutating
+mode blindly after a saved progress record exists. Inspect that record first.

@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-13",
+  "status": "EXACT_DIFFERENCE_IDENTIFIED_AND_LOCAL_FIX_PASS",
+  "evidence_source": "Authenticated Supabase dashboard, read-only SQL",
+  "projects": {
+    "production": "spqkkbznzxxkdtexyqzh",
+    "staging": "qcdpegwjofrqnfudyrqq"
+  },
+  "function_body_count_matched": 9,
+  "sole_inspected_function_acl_difference": {
+    "signature": "protect_business_automation_mode()",
+    "source_md5": "7acd0ea7ca4589cc81ed795f66a0a834",
+    "return_type": "trigger",
+    "production_service_execute": false,
+    "staging_service_execute": true,
+    "anon_execute_both": false,
+    "authenticated_execute_both": false,
+    "action": "Preserved both hosted ACLs unchanged"
+  },
+  "schema": {
+    "ledger_columns_md5_both": "faa571d729b0edbf0a6312c8c5a34f99",
+    "ledger_constraints_md5_both": "21d5c1458b120a062b5b312751ff5927",
+    "starter_trigger_shapes_match": true,
+    "staging_active_cron_jobs": 0,
+    "staging_admin_table": null,
+    "staging_cli_history": null
+  },
+  "production_ledger_observed": [
+    "0091",
+    "0092",
+    "0094",
+    "0095",
+    "0096",
+    "0097",
+    "0098",
+    "0099",
+    "0100",
+    "0101"
+  ],
+  "regression_tests_passed": 14,
+  "embedded_trigger_acl_probe": "PASS after supplying harness-only INSERT privilege on disposable table",
+  "hosted_database_writes": 0,
+  "production_configuration_changes": 0,
+  "native_10_of_10": "Preserved, not rerun",
+  "next": "Isolated hosted acceptance; current Production application reconciliation remains outstanding"
+}

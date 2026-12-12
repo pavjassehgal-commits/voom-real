@@ -61,10 +61,45 @@ class PreflightTests(unittest.TestCase):
             runner.validate_billing_prerequisites([],[],{}, {})
 
     def test_matching_names_with_different_permissions_do_not_pass(self):
-        production=[{'name':name,'service_execute':True} for name in sorted(runner.REQUIRED_BILLING_FUNCTIONS)]
+        production=[{'name':name,'signature':name+'()','service_execute':True} for name in sorted(runner.REQUIRED_BILLING_FUNCTIONS)]
         staging=[dict(row) for row in production];staging[0]['service_execute']=False
         with self.assertRaisesRegex(AssertionError,'permissions differ'):
             runner.validate_billing_prerequisites(production,staging,{}, {})
+
+    def trigger_pair(self):
+        live={'name':'protect_business_automation_mode','signature':'protect_business_automation_mode()',
+            'definition':'7acd0ea7ca4589cc81ed795f66a0a834','result_type':'trigger','argument_count':0,
+            'anon_execute':False,'authenticated_execute':False,'service_execute':False}
+        return live,dict(live,service_execute=True)
+
+    def test_only_exact_reviewed_trigger_acl_difference_is_accepted_without_mutation(self):
+        live,staging=self.trigger_pair()
+        before=(dict(live),dict(staging))
+        differences=runner.reviewed_definition_differences([live],[staging])
+        self.assertEqual(len(differences),1)
+        self.assertEqual(differences[0]['action'],'Preserve both ACLs unchanged')
+        self.assertEqual((live,staging),before)
+
+    def test_different_trigger_source_is_rejected(self):
+        live,staging=self.trigger_pair();staging['definition']='unreviewed'
+        with self.assertRaisesRegex(AssertionError,'permissions differ'):
+            runner.reviewed_definition_differences([live],[staging])
+
+    def test_ordinary_callable_function_does_not_receive_trigger_exception(self):
+        live,staging=self.trigger_pair();live['result_type']=staging['result_type']='jsonb'
+        with self.assertRaisesRegex(AssertionError,'permissions differ'):
+            runner.reviewed_definition_differences([live],[staging])
+
+    def test_customer_access_does_not_receive_trigger_exception(self):
+        for key in ['anon_execute','authenticated_execute']:
+            live,staging=self.trigger_pair();live[key]=staging[key]=True
+            with self.assertRaisesRegex(AssertionError,'permissions differ'):
+                runner.reviewed_definition_differences([live],[staging])
+
+    def test_reverse_permission_difference_is_rejected(self):
+        live,staging=self.trigger_pair()
+        with self.assertRaisesRegex(AssertionError,'permissions differ'):
+            runner.reviewed_definition_differences([staging],[live])
 
     def test_production_mutation_is_refused_before_network_request(self):
         with patch.object(runner,'request') as request, self.assertRaisesRegex(AssertionError,'Production writes'):
