@@ -56,6 +56,94 @@ def sql(ref, query, readonly=True):
     return request('https://api.supabase.com/v1/projects/'+ref+endpoint, management,
         {'query':query}, 'POST')[1]
 
+
+# Catalog-only discovery is safe even when the optional CLI history table is absent.
+HISTORY_DISCOVERY_SQL = """select n.nspname schema_name,c.relname relation_name
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where n.nspname in ('public','supabase_migrations') and c.relkind in ('r','p','v')
+ and c.relname ilike '%migration%' order by 1,2"""
+BILLING_DEFINITIONS_SQL = """select p.proname name,p.oid::regprocedure::text signature,
+md5(pg_get_functiondef(p.oid)) definition,
+has_function_privilege('anon',p.oid,'EXECUTE') anon_execute,
+has_function_privilege('authenticated',p.oid,'EXECUTE') authenticated_execute,
+has_function_privilege('service_role',p.oid,'EXECUTE') service_execute
+from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
+ and p.proname in ('media_credit_balance','reserve_media_credits','starter_credit_state',
+ 'voom_plan_allowance','refund_media_credits','settle_media_credits',
+ 'initialize_auth_starter_images','default_starter_approval_mode','protect_business_automation_mode') order by 2"""
+REQUIRED_BILLING_FUNCTIONS = {
+ 'media_credit_balance','reserve_media_credits','starter_credit_state','voom_plan_allowance',
+ 'refund_media_credits','settle_media_credits','initialize_auth_starter_images',
+ 'default_starter_approval_mode','protect_business_automation_mode'}
+BILLING_SCHEMA_SQL = """select jsonb_build_object(
+ 'columns',(select jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),
+ 'not_null',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid)) order by a.attnum)
+ from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum
+ where a.attrelid='public.voom_credit_ledger'::regclass and a.attnum>0 and not a.attisdropped),
+ 'constraints',(select jsonb_agg(jsonb_build_object('name',conname,'definition',pg_get_constraintdef(oid),'validated',convalidated) order by conname)
+ from pg_constraint where conrelid='public.voom_credit_ledger'::regclass),
+ 'triggers',(select jsonb_agg(jsonb_build_object('name',t.tgname,'table',t.tgrelid::regclass::text,
+ 'enabled',t.tgenabled,'type',t.tgtype,'function',t.tgfoid::regprocedure::text,
+ 'arguments',t.tgnargs,'has_arguments',octet_length(t.tgargs)>1) order by t.tgname)
+ from pg_trigger t where not t.tgisinternal and
+ ((t.tgrelid='auth.users'::regclass and t.tgname='initialize_new_auth_starter_images') or
+ (t.tgrelid='public.businesses'::regclass and t.tgname='default_starter_approval_mode')))
+) as fingerprint"""
+ADMIN_PREFLIGHT_SQL = """select
+ (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relname in ('voom_admin_billing_changes','voom_admin_user_accounts')) as admin_relations,
+ (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace
+ where n.nspname='public' and t.typname='voom_admin_plan') as admin_types,
+ (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname in ('admin_credit_state','admin_change_user_billing',
+ 'apply_admin_billing_change','finish_admin_billing_change','protect_admin_billing_receipt')) as admin_functions,
+ (select count(*) from pg_attribute where attrelid='public.voom_credit_ledger'::regclass
+ and attname='admin_credits_used' and not attisdropped) as admin_columns,
+ (select count(*) from cron.job where active) as active_jobs"""
+
+def migration_history(ref):
+    discovered=sql(ref,HISTORY_DISCOVERY_SQL)
+    standard={'schema_name':'supabase_migrations','relation_name':'schema_migrations'}
+    if standard not in discovered:
+        assert not discovered, 'Alternative migration history found; inspect its schema before release'
+        return {'mode':'schema_fingerprints_only','discovered':discovered,'versions':None}
+    columns=sql(ref,"select column_name,data_type from information_schema.columns where table_schema='supabase_migrations' and table_name='schema_migrations' order by ordinal_position")
+    types={row['column_name']:row['data_type'] for row in columns}
+    assert types.get('version')=='text' and types.get('name')=='text' and types.get('statements')=='ARRAY', 'Unrecognized migration history shape'
+    versions=[row['version'] for row in sql(ref,"select version from supabase_migrations.schema_migrations where version >= '0087' order by version")]
+    assert '0087' in versions and '0093' not in versions, 'Migration history does not permit 0093 installation'
+    return {'mode':'existing_supabase_history','discovered':discovered,'versions':versions}
+
+def validate_billing_prerequisites(production_definitions,staging_definitions,production_schema,staging_schema):
+    assert {row['name'] for row in production_definitions}==REQUIRED_BILLING_FUNCTIONS, 'Required Production billing functions missing'
+    assert production_definitions==staging_definitions, 'Billing function source or permissions differ between Production and staging'
+    assert production_schema==staging_schema, 'Billing columns, constraints or starter triggers differ between Production and staging'
+    columns=production_schema.get('columns') or []
+    starter=next((row for row in columns if row['name']=='starter_credits_used'),None)
+    assert starter and starter['type']=='integer' and starter['not_null'] and starter['default'] is not None, '0087 starter funding column missing or invalid'
+    constraints=production_schema.get('constraints') or []
+    assert any('starter_credits_used' in row['definition'] and row['validated'] for row in constraints), '0087 validated starter funding constraint missing'
+    triggers={row['name']:row for row in production_schema.get('triggers') or []}
+    assert set(triggers)=={'initialize_new_auth_starter_images','default_starter_approval_mode'}, '0087 starter triggers missing'
+    for name,expected_type,arguments in [('initialize_new_auth_starter_images',5,1),('default_starter_approval_mode',7,0)]:
+        row=triggers[name]
+        assert row['enabled']=='O' and row['type']==expected_type and row['arguments']==arguments, '0087 starter trigger disabled or malformed'
+        assert row['has_arguments']==bool(arguments), '0087 starter cutoff argument missing'
+
+def guarded_migration(migration,history):
+    guarded=migration.replace('begin;',"begin; set local lock_timeout='5s'; set local statement_timeout='45s';",1)
+    delimiter='$voom_admin_migration_0093$'
+    assert delimiter not in migration
+    if history['mode']=='existing_supabase_history':
+        receipt="insert into supabase_migrations.schema_migrations(version,name,statements) values('0093','admin_plan_credit_grants',array["+delimiter+migration+delimiter+"]::text[]); "
+    else:
+        assert history['mode']=='schema_fingerprints_only' and not history['discovered']
+        # Never create a CLI history table or claim older migrations were applied.
+        receipt=''
+        guard="do $history$ begin if to_regclass('supabase_migrations.schema_migrations') is not null then raise exception 'migration_history_changed_repeat_preflight'; end if; end $history$; "
+        guarded=guarded.replace("set local statement_timeout='45s';","set local statement_timeout='45s'; "+guard,1)
+    return guarded.rsplit('commit;',1)[0]+receipt+"notify pgrst,'reload schema'; commit;"
+
 def google_state():
     conf = request('https://api.supabase.com/v1/projects/'+PROD+'/config/auth', management)[1]
     state = sql(PROD, "select (select oauth_open from voom_google_private.admission_control where singleton) as oauth_open,(select to_jsonb(c) from voom_google_private.controlled_test c where singleton) as controlled,md5(pg_get_functiondef('public.voom_google_admission_hook(jsonb)'::regprocedure)) as hook_md5")[0]
@@ -107,15 +195,20 @@ def main():
     assert before_google['external_google_enabled'] and before_google['oauth_open']
     assert before_google['hook_custom_access_token_enabled'] and before_google['hook_custom_access_token_uri']=='pg-functions://postgres/public/voom_google_admission_hook'
     assert before_google['controlled']['enabled'] is False, 'Controlled test window must remain disarmed'
-    # Prerequisites must agree with Production before replacing billing functions in staging.
-    definitions="""select p.oid::regprocedure::text signature,md5(pg_get_functiondef(p.oid)) definition from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('media_credit_balance','reserve_media_credits','starter_credit_state','voom_plan_allowance','refund_media_credits','settle_media_credits') order by 1"""
-    phase('reading Production billing definitions')
-    production_definitions=sql(PROD,definitions)
-    phase('reading staging billing definitions')
-    assert production_definitions==sql(STAGE,definitions), 'Billing prerequisites differ between Production and staging'
-    phase('checking staging migration numbers and paused jobs')
-    preflight=sql(STAGE,"select to_regclass('public.voom_admin_billing_changes')::text admin_table,exists(select 1 from supabase_migrations.schema_migrations where version='0087') has_0087,exists(select 1 from supabase_migrations.schema_migrations where version='0093') has_0093,(select count(*) from cron.job where active) active_jobs")[0]
-    assert preflight['admin_table'] is None and preflight['has_0087'] and not preflight['has_0093'] and preflight['active_jobs']==0, 'Staging preflight refused; inspect before retrying'
+    # History and installed-schema verification are separate: manually installed staging
+    # may legitimately have no CLI ledger. Never manufacture historical version entries.
+    phase('discovering staging migration history')
+    history=migration_history(STAGE)
+    phase('reading Production billing definitions and schema')
+    production_definitions=sql(PROD,BILLING_DEFINITIONS_SQL)
+    production_schema=sql(PROD,BILLING_SCHEMA_SQL)[0]['fingerprint']
+    phase('verifying staging billing definitions, permissions and starter schema')
+    staging_definitions=sql(STAGE,BILLING_DEFINITIONS_SQL)
+    staging_schema=sql(STAGE,BILLING_SCHEMA_SQL)[0]['fingerprint']
+    validate_billing_prerequisites(production_definitions,staging_definitions,production_schema,staging_schema)
+    phase('checking 0093 objects are absent and staging jobs are paused')
+    preflight=sql(STAGE,ADMIN_PREFLIGHT_SQL)[0]
+    assert all(preflight[key]==0 for key in ['admin_relations','admin_types','admin_functions','admin_columns','active_jobs']), 'Staging preflight refused; inspect before retrying'
     fixtures=[str(uuid.uuid4()) for _ in range(4)]
     phase('reading staging preservation fingerprints')
     existing=snapshots(fixtures)
@@ -141,16 +234,14 @@ def main():
         print('READ_ONLY_PREFLIGHT_PASS — no migration, fixture, plan or credit writes made.',flush=True)
         return
     phase('installing reviewed migration in isolated staging only')
-    report={'status':'STAGING_ACCEPTANCE_STARTED','source_sha':source,'migration_sha256':SQL_SHA,'project':STAGE,'fixtures':fixtures,'production_writes':0,'google_before':before_google,'existing_before':existing,'checks':[]}
+    report={'status':'STAGING_ACCEPTANCE_STARTED','source_sha':source,'migration_sha256':SQL_SHA,'project':STAGE,'fixtures':fixtures,'production_writes':0,'google_before':before_google,'existing_before':existing,'migration_history':history,'billing_definitions':staging_definitions,'billing_schema':staging_schema,'checks':[]}
     def save():RECORD.write_text(json.dumps(report,indent=2)+'\n')
     def passed(label):report['checks'].append(label);save();print('PASS '+label,flush=True)
     save()
-    # Migration and ledger marker commit in the same transaction, with bounded locks.
-    guarded=migration.replace('begin;',"begin; set local lock_timeout='5s'; set local statement_timeout='45s';",1)
-    delimiter='$voom_admin_migration_0093$'
-    assert delimiter not in migration
-    guarded=guarded.rsplit('commit;',1)[0]+"insert into supabase_migrations.schema_migrations(version,name,statements) values('0093','admin_plan_credit_grants',array["+delimiter+migration+delimiter+"]::text[]); notify pgrst,'reload schema'; commit;"
-    sql(STAGE,guarded,False)
+    # Record only 0093 in an already-existing recognized ledger, when present.
+    # An environment without a ledger retains that state; the operation report records
+    # this run and its exact SQL checksum, without inventing migration history.
+    sql(STAGE,guarded_migration(migration,history),False)
     assert snapshots(fixtures)==existing, 'Installation changed pre-existing rows'
     passed('0093 staging installation preserves existing accounts and balances')
     fixture_values=','.join("('"+owner+"'::uuid,'"+owner+"@example.invalid','2000-01-01'::timestamptz)" for owner in fixtures)

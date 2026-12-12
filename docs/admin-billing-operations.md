@@ -295,3 +295,35 @@ python3 scripts/admin-billing/hosted-acceptance.py --check-only
 This option returns before the progress record and every hosted mutation. It does not bypass
 any release check or change the SQL migration. Inspect its output before choosing a correction;
 do not blindly rerun the mutating mode. Python syntax and the CLI help path are verified.
+
+## Missing staging history correction — 13 December 2026
+
+The operator's read-only diagnostic identified the actual failure: staging has no
+`supabase_migrations.schema_migrations`. The runner now discovers catalog history before
+querying it. It inspects recognized existing history when present and refuses unknown alternative
+history shapes. An environment without CLI history is verified through nine required billing
+function definitions and role privileges, ledger column/constraint fingerprints, and the two
+active starter triggers compared against Production. It also refuses any existing 0093 object,
+column or recorded version and requires paused staging jobs. Empty matching function lists fail.
+
+No history schema is created and no older version is fabricated. When a recognized history table
+already exists, only 0093 is recorded in the same transaction as installation. Otherwise the
+operation report preserves the exact reviewed SQL checksum without changing history storage.
+The transaction refuses if CLI history appears after an absent-history preflight.
+
+Validation: 9 offline regression tests PASS; catalog SQL executed against the actual embedded
+PostgreSQL migration baseline PASS (9 functions, 2 starter triggers); real 0087 schema acceptance
+and disabled-trigger rejection PASS; patch whitespace PASS. Existing native PostgreSQL 17.6
+10/10 acceptance is preserved and was not repeated. No live check PASS is claimed. The hosted
+record remains absent, confirming the earlier attempt stopped before its write boundary.
+
+Next operator command from this worktree:
+
+```sh
+python3 scripts/admin-billing/hosted-acceptance.py --check-only
+```
+
+This remains read-only. The execution session's Supabase connection still times out at the
+proxy. Because the main project has advanced since the original December 6 source, do not
+release the old combined candidate unchanged: reconcile the latest serving source, Google
+Connect/configuration, migration numbering and security changes before any Production rollout.
