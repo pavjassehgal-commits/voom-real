@@ -126,9 +126,15 @@ export async function createSupabaseLite({ stopBefore = null } = {}) {
   return {
     db,
     applied,
-    /** Applies the migrations held back by `stopBefore`, in order. */
-    async applyPending() {
-      for (const file of pending.splice(0)) {
+    /**
+     * Applies the migrations held back by `stopBefore`, in order. With `before`,
+     * applies only those whose name sorts before it and keeps the rest pending,
+     * so a test can isolate one migration from every later one.
+     */
+    async applyPending(before = null) {
+      const now = before ? pending.filter((file) => file < before) : pending.slice();
+      pending.splice(0, now.length);
+      for (const file of now) {
         await db.exec(migrationSql(file));
         applied.push(file);
       }

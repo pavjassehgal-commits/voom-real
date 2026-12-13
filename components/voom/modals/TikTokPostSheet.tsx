@@ -41,7 +41,10 @@ import { TIKTOK_TITLE_MAX } from "@/lib/tiktok/publishing";
  * against live creator info before it records the consent.
  */
 
+type Provider = "direct" | "postonce";
+
 interface SheetData {
+  provider?: "postonce";
   creator: TikTokCreatorOptions;
   appAudited: boolean;
   caption: string;
@@ -103,11 +106,41 @@ export function TikTokPostSheet({
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The direct TikTok flow loads exactly as before. Only when PostOnce is
+  // configured AND connected does the sheet also offer an explicit switch to
+  // post through PostOnce; nothing ever selects PostOnce on its own.
+  const [provider, setProvider] = useState<Provider>("direct");
+  const [postOnceAccount, setPostOnceAccount] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/integrations/postonce/status", { cache: "no-store" });
+        const body = response.ok ? await response.json() as { available?: boolean; connected?: boolean; username?: string | null } : null;
+        if (!cancelled && body?.available === true && body.connected === true) {
+          setPostOnceAccount(body.username ? `@${body.username}` : "your PostOnce-connected account");
+        }
+      } catch {
+        // PostOnce stays hidden; the direct flow is unaffected.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const choose = (next: Provider) => {
+    if (next === provider) return;
+    setData(null);
+    setLoadError("");
+    setConfirmed(false);
+    setProvider(next);
+  };
 
   const load = useCallback(async () => {
     setLoadError("");
     try {
-      const response = await fetch(`/api/social-drafts/${draftId}/tiktok-post`, { cache: "no-store" });
+      const query = provider === "postonce" ? "?provider=postonce" : "";
+      const response = await fetch(`/api/social-drafts/${draftId}/tiktok-post${query}`, { cache: "no-store" });
       const body = await response.json() as SheetData & { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Voom couldn't prepare this TikTok post.");
       setData(body);
@@ -124,7 +157,7 @@ export function TikTokPostSheet({
     } catch (reason) {
       setLoadError(reason instanceof Error ? reason.message : "Voom couldn't prepare this TikTok post.");
     }
-  }, [draftId, timeZone]);
+  }, [draftId, timeZone, provider]);
 
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
@@ -180,6 +213,7 @@ export function TikTokPostSheet({
           scheduledAt,
           videoDurationSec: duration,
           consent: true,
+          ...(provider === "postonce" ? { provider: "postonce" } : {}),
         }),
       });
       const body = await response.json() as { message?: string; error?: string };
@@ -192,10 +226,28 @@ export function TikTokPostSheet({
     }
   }
 
+  const providerSwitch = postOnceAccount ? (
+    <fieldset className="mb-4">
+      <legend className="mb-1.5 text-[12.5px] font-semibold text-text-2">Post this video through</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {([
+          ["direct", "Your TikTok connection", "Voom's own TikTok connection."],
+          ["postonce", "PostOnce", `As ${postOnceAccount}. Private (Only me) until public posting through PostOnce is confirmed.`],
+        ] as const).map(([value, title, hint]) => (
+          <label key={value} className={`flex cursor-pointer items-start gap-2.5 rounded-[14px] border p-3 text-[13px] ${provider === value ? "border-[var(--brand)] bg-surface" : "border-line bg-surface-2"}`}>
+            <input type="radio" name="tiktok-provider" checked={provider === value} onChange={() => choose(value)} className="mt-[3px] accent-[var(--brand)]" />
+            <span><span className="block font-semibold text-text">{title}</span><span className="block text-xs text-text-3">{hint}</span></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  ) : null;
+
   if (!data) {
     return (
       <>
         <ModalBody>
+          {providerSwitch}
           {loadError
             ? <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{loadError}</div>
             : <p className="text-sm text-text-3">Checking your TikTok account…</p>}
@@ -214,13 +266,14 @@ export function TikTokPostSheet({
   return (
     <>
       <ModalBody>
+        {providerSwitch}
         <div className="mb-4 flex items-center gap-3 rounded-[14px] border border-line bg-surface-2 p-3">
           {creator.avatarUrl
             // eslint-disable-next-line @next/next/no-img-element -- TikTok's own short-lived avatar URL
             ? <img src={creator.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" referrerPolicy="no-referrer" />
             : <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-surface text-sm font-semibold">TT</span>}
           <div className="min-w-0">
-            <div className="text-[12px] text-text-3">Posting to TikTok as</div>
+            <div className="text-[12px] text-text-3">{provider === "postonce" ? "Posting to TikTok through PostOnce as" : "Posting to TikTok as"}</div>
             <div className="truncate text-[14px] font-semibold text-text">
               {accountName}{creator.username && creator.nickname ? <span className="font-normal text-text-3"> · @{creator.username}</span> : null}
             </div>

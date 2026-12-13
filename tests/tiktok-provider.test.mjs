@@ -2262,6 +2262,107 @@ test("approval alone (Autopilot, campaigns, an old privacy choice or owner defau
   assert.equal(row.status, "cancelled");
 });
 
+// Supabase returns timestamps as ISO strings; PGlite returns Date objects. A
+// save that omits scheduledAt writes the stored value back, so this test reads
+// through a Supabase-shaped view (Dates -> ISO strings), changing nothing else.
+function isoDates(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(isoDates);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, isoDates(v)]));
+  return value;
+}
+function supabaseShaped(target) {
+  return new Proxy(target, {
+    get(obj, prop) {
+      const value = Reflect.get(obj, prop, obj);
+      if (prop === "then" && typeof value === "function") {
+        return (resolve, reject) => value.call(obj, (r) => resolve(isoDates(r)), reject);
+      }
+      if (typeof value !== "function") return value;
+      return (...args) => {
+        const out = value.apply(obj, args);
+        return out && typeof out === "object" ? supabaseShaped(out) : out;
+      };
+    },
+  });
+}
+
+test("an approved TikTok item whose confirmed time has passed: a save without the time keeps everything, explicit approvals still re-validate, and only a fresh owner confirmation re-approves", async () => {
+  const { admin: liteAdmin, db } = await liteDb();
+  const admin = supabaseShaped(liteAdmin);
+  await clearAllQueueRows();
+  await saveConnection(OWNER_A);
+  const draftId = await makeDraft(OWNER_A, { status: "draft" });
+  await makeAsset(OWNER_A, draftId, { byteSize: 1024 });
+  const openId = `73645806670${OWNER_A.slice(0, 5)}`;
+  const settings = { ...settingsMod.EMPTY_TIKTOK_POST_SETTINGS, privacy: "SELF_ONLY" };
+  const fields = settingsMod.tiktokPostFields(settings);
+  const consentFor = (caption) => ({
+    version: consentMod.TIKTOK_POST_CONSENT_VERSION, settings, creatorOpenId: openId, creatorNickname: "Voom Studio",
+    declaration: settingsMod.tiktokDeclaration(settings).kind, consentedAt: nowIso(), videoDurationSec: 30,
+    fingerprint: consentMod.tiktokConsentFingerprint({
+      draftId, creatorOpenId: openId, title: socialDrafts.tiktokQueueTitle(caption, "Launch teaser"), ...fields,
+      assetStoragePath: `tiktok/${OWNER_A}/${draftId}-video.mp4`, assetByteSize: 1024, videoDurationSec: 30,
+    }),
+  });
+  const caption = "Caption";
+  const current = () => socialDrafts.getSocialDraft(admin, OWNER_A, draftId);
+  await socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    caption, scheduledAt: nowIso(600_000), decision: "approved", contentVersion: (await current()).contentVersion, tiktokPostConsent: consentFor(caption),
+  });
+  // The confirmed time passes (the owner's own reschedule path keeps the approval).
+  await db.exec(`begin; select set_config('voom.authorized_reschedule', '${draftId}', true);
+    update public.mara_drafts set proposed_publish_at = now() - interval '2 hours' where id = '${draftId}'; commit;`);
+  const expired = await current();
+  assert.equal(expired.status, "approved");
+  assert.ok(new Date(expired.scheduledAt).getTime() < Date.now(), "fixture: the approved time is in the past");
+  const queueBefore = await all("select id, status, privacy_level, failure_code, attempts from public.tiktok_publish_queue where draft_id = $1 order by created_at", [draftId]);
+
+  // 1. The editor's save (no scheduledAt): accepted, nothing about the approval changes.
+  const saved = await socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    title: expired.title, caption: expired.caption, script: expired.script, contentVersion: expired.contentVersion,
+  });
+  assert.equal(saved.status, "approved");
+  assert.equal(saved.contentVersion, expired.contentVersion, "no new version: nothing publishable or scheduled changed");
+  assert.equal(new Date(saved.scheduledAt).getTime(), new Date(expired.scheduledAt).getTime(), "the stored time is untouched, never silently moved");
+  assert.equal(saved.tiktokPost.settings.privacy, "SELF_ONLY", "consent is preserved");
+  assert.deepEqual(await all("select id, status, privacy_level, failure_code, attempts from public.tiktok_publish_queue where draft_id = $1 order by created_at", [draftId]), queueBefore,
+    "historical queue rows are untouched");
+  const synced = await one("select scheduled_at from public.tiktok_publish_queue where draft_id = $1", [draftId]);
+  assert.equal(new Date(synced.scheduled_at).getTime(), new Date(expired.scheduledAt).getTime(), "the queue keeps the draft's own stored time; nothing is moved");
+
+  // 2. Resubmitting the expired time (the old editor behaviour) is still refused.
+  await assert.rejects(socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    caption: expired.caption, scheduledAt: new Date(expired.scheduledAt).toISOString(), contentVersion: expired.contentVersion,
+  }), /approval_schedule_expired/);
+  // 3. An explicit approval without a new time still re-validates the stored one.
+  await assert.rejects(socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    decision: "approved", contentVersion: expired.contentVersion,
+  }), /approval_schedule_expired/);
+  // 4. A consent without Post now (allowImmediateSchedule) cannot reuse the expired time either.
+  await assert.rejects(socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    caption, decision: "approved", contentVersion: expired.contentVersion, tiktokPostConsent: consentFor(caption),
+  }), /approval_schedule_expired/);
+  assert.equal((await current()).contentVersion, expired.contentVersion, "refusals wrote nothing");
+
+  // 5. Only the owner's fresh confirmation in the sheet (Post now) re-approves, as a new version.
+  const reapproved = await socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    caption, scheduledAt: nowIso(), decision: "approved", contentVersion: expired.contentVersion, tiktokPostConsent: consentFor(caption),
+  }, { allowImmediateSchedule: true });
+  assert.equal(reapproved.status, "approved");
+  assert.ok(reapproved.contentVersion > expired.contentVersion, "the fresh confirmation covers a new version");
+  assert.ok(new Date(reapproved.scheduledAt).getTime() > new Date(expired.scheduledAt).getTime());
+
+  // 6. A valid future schedule is also left exactly as it is by a save without the time.
+  const future = await current();
+  const keptFuture = await socialDrafts.updateSocialDraft(admin, OWNER_A, draftId, {
+    title: future.title, caption: future.caption, script: future.script, contentVersion: future.contentVersion,
+  });
+  assert.equal(new Date(keptFuture.scheduledAt).getTime(), new Date(future.scheduledAt).getTime());
+  assert.equal(keptFuture.contentVersion, future.contentVersion);
+  assert.equal(keptFuture.status, "approved");
+});
+
 test("reconciliation: PUBLISH_COMPLETE publishes, a fail-closed row is recovered read-only, and a provider-attested 'does not exist' re-arms guarded", async () => {
   const { admin } = await liteDb();
   await clearAllQueueRows();

@@ -16,6 +16,7 @@ import { classifyReelProduction } from "@/lib/mara/reel-production";
 import { currentScheduleDate, minScheduleTime } from "@/lib/voom/schedule-guard";
 import { formatLocalTimeInput } from "@/lib/voom/timezone";
 import { channelIdentity, workflowTone } from "@/lib/voom/workflow/presentation";
+import { isTikTokProviderOwnedQueueStatus } from "@/lib/social/publish-state";
 import {
   approvePlanItem,
   cancelPlanItemSchedule,
@@ -57,7 +58,8 @@ export function PlanItemCard(props: {
 export function readinessSteps(item: WorkflowView): { label: string; done: boolean }[] {
   const approved = item.approvalGranted === true;
   const scheduled = Boolean(item.publishAt) && ["scheduled", "publishing", "published"].includes(item.status)
-    && ["scheduled", "publishing", "published", "claimed", "submitting", "uploading", "posting", "provider_processing"].includes(item.queueStatus ?? "");
+    && (["scheduled", "publishing", "published", "claimed", "submitting", "uploading"].includes(item.queueStatus ?? "")
+      || isTikTokProviderOwnedQueueStatus(item.queueStatus));
   if (item.channel === "linkedin") return [
     { label: "Text", done: Boolean(item.caption.trim()) },
     { label: "Approved", done: approved },
@@ -337,7 +339,8 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
   const generationInFlight = useRef(false);
   const eligible = item.channel === "tiktok" && item.format === "video" || item.channel === "youtube" && item.format === "short";
   const generating = item.mediaStatus === "queued" || item.mediaStatus === "generating" || item.mediaStatus === "processing";
-  const providerOwned = ["posting", "uploading", "provider_processing", "published"].includes(item.queueStatus ?? "");
+  // TikTok statuses include PostOnce sends whose outcome is unknown (never editable).
+  const providerOwned = item.queueStatus === "uploading" || isTikTokProviderOwnedQueueStatus(item.queueStatus);
 
   useEffect(() => {
     if (!eligible || !generating) return;

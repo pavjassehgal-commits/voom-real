@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import { getSocialDraft, tiktokQueueTitle, updateSocialDraft } from "@/lib/social/server-drafts";
+import { isTikTokProviderOwnedQueueStatus } from "@/lib/social/publish-state";
 import { TikTokApiError, TikTokClient } from "@/lib/tiktok/client";
-import { readTikTokConfig, tikTokKeyRing, type TikTokConfig } from "@/lib/tiktok/config";
+import { readTikTokConfig, tikTokKeyRing } from "@/lib/tiktok/config";
 import { getTikTokServerCredentials } from "@/lib/tiktok/data";
 import { TIKTOK_POST_CONSENT_VERSION, tiktokConsentFingerprint, type TikTokPostConsent } from "@/lib/tiktok/post-consent";
 import {
@@ -16,6 +17,9 @@ import { isTikTokPublishableMime, TIKTOK_TITLE_MAX } from "@/lib/tiktok/publishi
 import { hasPublishPermission } from "@/lib/tiktok/scopes";
 import { validateTikTokVideoDuration } from "@/lib/tiktok/video-duration";
 import { inspectTikTokVideoDurationFromUrl } from "@/lib/tiktok/video-duration-server";
+import { isPostOnceRealSendingEnabled, isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+import { loadPostOnceTikTokCreator, POSTONCE_PUBLIC_POSTING_CONFIRMED, type PostOnceSheetErrorCode } from "@/lib/postonce/post-sheet";
+import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 
@@ -41,14 +45,22 @@ const ASSET_BUCKET = "mara-media";
  *
  * Until TikTok audits Voom's app only private (Only me) posts are accepted.
  * No token, upload URL or TikTok account id ever leaves the server.
+ *
+ * provider=postonce (query on GET, body field on POST) reads creator info from
+ * the owner's PostOnce-connected TikTok account instead, and records a consent
+ * for `postonce:<account id>`. It exists only while PostOnce is configured and
+ * is always private-only. Without it, this route is the unchanged direct path.
  */
+
+type Provider = "direct" | "postonce";
 
 type Loaded =
   | { ok: false; response: Response }
   | {
       ok: true;
       draft: NonNullable<Awaited<ReturnType<typeof getSocialDraft>>>;
-      config: TikTokConfig;
+      provider: Provider;
+      appAudited: boolean;
       openId: string;
       creator: TikTokCreatorOptions;
       asset: { storagePath: string; mimeType: string; byteSize: number; displayName: string } | null;
@@ -56,13 +68,67 @@ type Loaded =
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-async function load(ownerId: string, draftId: string): Promise<Loaded> {
+const POSTONCE_SHEET_ERRORS: Record<PostOnceSheetErrorCode, [string, number]> = {
+  postonce_not_connected: ["Connect TikTok through PostOnce to post this video this way.", 409],
+  postonce_reconnect: ["Your PostOnce TikTok connection needs attention. Reconnect it in TikTok settings to continue.", 409],
+  postonce_busy: ["PostOnce is busy right now. Please try again in a minute.", 503],
+  postonce_unavailable: ["Voom couldn't reach PostOnce for your TikTok account details. Please retry.", 503],
+  postonce_provider_owned: ["PostOnce may already have this video, so it can't be changed here.", 409],
+};
+
+async function loadAssetAndDraft(ownerId: string, draftId: string) {
+  const admin = createAdminClient();
+  const draft = await getSocialDraft(admin, ownerId, draftId);
+  if (!draft || draft.channel !== "tiktok") return { ok: false as const, response: json({ error: "That content was not found." }, 404) };
+  if (isTikTokProviderOwnedQueueStatus(draft.queueStatus)) {
+    return { ok: false as const, response: json({ error: "TikTok already has this video, so it can't be changed here." }, 409) };
+  }
+  const { data: asset, error: assetError } = await admin.from("post_draft_assets")
+    .select("storage_path,mime_type,byte_size,status,display_name").eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+  if (assetError) return { ok: false as const, response: json({ error: "Voom couldn't load the video. Please retry." }, 503) };
+  const byteSize = asset ? Number(asset.byte_size) : NaN;
+  const usable = asset && asset.status === "uploaded" && typeof asset.storage_path === "string" && Number.isFinite(byteSize) && byteSize > 0;
+  return {
+    ok: true as const,
+    draft,
+    asset: usable ? {
+      storagePath: String(asset.storage_path),
+      mimeType: String(asset.mime_type ?? ""),
+      byteSize,
+      displayName: String(asset.display_name ?? "Video"),
+    } : null,
+  };
+}
+
+async function loadPostOnce(ownerId: string, draftId: string): Promise<Loaded> {
+  const adapter = createPostOnceTikTokAdapterFromEnv();
+  if (!isPostOnceTikTokAvailable() || !adapter) {
+    return { ok: false, response: json({ error: "Posting to TikTok through PostOnce isn't available.", code: "postonce_unavailable" }, 503) };
+  }
+  const base = await loadAssetAndDraft(ownerId, draftId);
+  if (!base.ok) return base;
+  const creator = await loadPostOnceTikTokCreator({ db: createAdminClient(), adapter, ownerId, draftId });
+  if (!creator.ok) {
+    const [error, status] = POSTONCE_SHEET_ERRORS[creator.code];
+    return { ok: false, response: json({ error, code: creator.code }, status) };
+  }
+  if (!creator.creator.privacyOptions.length) {
+    return { ok: false, response: json({ error: "TikTok isn't letting this account post right now. Check the account in TikTok and try again." }, 409) };
+  }
+  return {
+    ok: true, draft: base.draft, provider: "postonce", appAudited: POSTONCE_PUBLIC_POSTING_CONFIRMED,
+    openId: creator.creatorOpenId, creator: creator.creator, asset: base.asset,
+  };
+}
+
+async function load(ownerId: string, draftId: string, provider: Provider = "direct"): Promise<Loaded> {
+  if (provider === "postonce") return loadPostOnce(ownerId, draftId);
   const config = readTikTokConfig();
   if (!config) return { ok: false, response: json({ error: "TikTok publishing isn't available right now." }, 503) };
   const admin = createAdminClient();
   const draft = await getSocialDraft(admin, ownerId, draftId);
   if (!draft || draft.channel !== "tiktok") return { ok: false, response: json({ error: "That content was not found." }, 404) };
-  if (draft.queueStatus === "posting" || draft.queueStatus === "provider_processing" || draft.queueStatus === "published") {
+  if (isTikTokProviderOwnedQueueStatus(draft.queueStatus)) {
     return { ok: false, response: json({ error: "TikTok already has this video, so it can't be changed here." }, 409) };
   }
 
@@ -104,7 +170,8 @@ async function load(ownerId: string, draftId: string): Promise<Loaded> {
   return {
     ok: true,
     draft,
-    config,
+    provider: "direct",
+    appAudited: config.appAudited,
     openId,
     creator,
     asset: usable ? {
@@ -126,13 +193,14 @@ async function trustedStoredDuration(storagePath: string, expectedBytes: number)
   }
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return json({ error: "Please log in again." }, 401);
   const { id } = await params;
   if (!UUID_RE.test(id)) return json({ error: "That content was not found." }, 404);
+  const provider: Provider = new URL(request.url).searchParams.get("provider") === "postonce" ? "postonce" : "direct";
   try {
-    const loaded = await load(user.id, id);
+    const loaded = await load(user.id, id, provider);
     if (!loaded.ok) return loaded.response;
     let previewUrl: string | null = null;
     if (loaded.asset) {
@@ -142,7 +210,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return json({
       contentVersion: loaded.draft.contentVersion,
       creator: loaded.creator,
-      appAudited: loaded.config.appAudited,
+      appAudited: loaded.appAudited,
+      ...(loaded.provider === "postonce" ? { provider: "postonce" } : {}),
       caption: loaded.draft.caption,
       scheduledAt: loaded.draft.scheduledAt,
       settings: loaded.draft.tiktokPost?.settings ?? null,
@@ -175,6 +244,8 @@ const postSchema = z.object({
   videoDurationSec: z.number().finite().positive().max(86_400),
   /** The owner's express consent to this upload. Nothing else counts. */
   consent: z.literal(true),
+  /** Absent for direct TikTok (unchanged); "postonce" only when the owner chose PostOnce. */
+  provider: z.literal("postonce").optional(),
 }).strict();
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -199,7 +270,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
-    const loaded = await load(user.id, id);
+    const loaded = await load(user.id, id, input.provider ?? "direct");
     if (!loaded.ok) return loaded.response;
     if (!loaded.asset) return json({ error: "Attach the video before posting to TikTok." }, 409);
     if (!isTikTokPublishableMime(loaded.asset.mimeType)) return json({ error: "TikTok accepts MP4, WebM or MOV videos." }, 409);
@@ -234,7 +305,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       aiGenerated: input.aiGenerated,
     };
     const check = checkTikTokPostSettings(settings, loaded.creator, {
-      appAudited: loaded.config.appAudited,
+      appAudited: loaded.appAudited,
       // The shared settings validator receives only server-inspected media truth.
       videoDurationSec: durationCheck.durationSeconds,
     });
@@ -269,6 +340,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       tiktokPostConsent: consent,
     }, { allowImmediateSchedule: input.scheduledAt === null });
     if (!draft) return json({ error: "That content was not found." }, 404);
+    if (loaded.provider === "postonce") {
+      return json({
+        draft,
+        message: isPostOnceRealSendingEnabled()
+          ? "Confirmed. Voom will send this video to TikTok through PostOnce at the time you chose. It may take a few minutes to appear after TikTok processes it."
+          : "Confirmed and queued for PostOnce. Posting through PostOnce isn't switched on yet, so nothing has been sent to TikTok.",
+      });
+    }
     return json({
       draft,
       message: input.scheduledAt
@@ -281,9 +360,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (code === "social_draft_provider_owned") {
       return json({ error: "TikTok already has this video, so it can't be changed here." }, 409);
     }
+    const providerError = tiktokProviderErrorResponse(code);
+    if (providerError) return providerError;
     if (code.includes("publish_enqueue_failed") || code === "social_calendar_sync_failed") {
       return json({ error: "Your confirmation was saved, but Voom couldn't confirm the TikTok queue. Nothing was posted. Please retry." }, 503);
     }
     return json({ error: "Voom couldn't save this TikTok post. Nothing was posted. Please retry." }, 503);
   }
+}
+
+/** Understandable answers for PostOnce routing refusals (lib/postonce/tiktok-routing.ts). */
+function tiktokProviderErrorResponse(code: string): Response | null {
+  if (code === "postonce_tiktok_sync_refused") {
+    return json({
+      error: "PostOnce didn't accept this confirmation: your PostOnce TikTok connection changed, needs reconnecting, or this version was already sent. Nothing new was posted. Reload and confirm again.",
+      code,
+    }, 409);
+  }
+  if (code === "tiktok_provider_switch_blocked") {
+    return json({ error: "This video was already sent through your other TikTok connection, so it can't be switched.", code }, 409);
+  }
+  if (code === "postonce_tiktok_enqueue_failed" || code === "postonce_tiktok_cancel_failed" || code === "tiktok_provider_release_failed"
+    || code === "tiktok_provider_claim_read_failed" || code === "postonce_business_read_failed") {
+    return json({ error: "Your confirmation was saved, but Voom couldn't confirm the TikTok queue. Nothing was posted. Please retry." }, 503);
+  }
+  return null;
 }

@@ -257,7 +257,7 @@ test("0045 backfills existing Campaigns v2 rows and leaves every one of them rea
   const applied = await applyPending();
   assert.ok(applied.includes(MIGRATION_0045), "0045 is applied to the legacy database");
   assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-  assert.equal(applied[applied.length - 1], "0093_admin_plan_credit_grants.sql", "0093 admin grants are the newest checked-in migration");
+  assert.deepEqual(applied.slice(-11), ["0087_new_account_starter_images.sql", "0091_google_only_admission.sql", "0093_admin_plan_credit_grants.sql", "0094_google_self_service_connect.sql", "0095_postonce_tiktok_provider.sql", "0096_postonce_partner_contract.sql", "0097_postonce_durable_media.sql", "0098_postonce_single_send_authorization.sql", "0099_postonce_service_role_grants.sql", "0100_postonce_service_role_hardening.sql", "0102_instagram_granted_scopes.sql"], "0087 starter funding, Google admission (0091, 0094), 0093 admin grants, PostOnce TikTok (0095-0100) and 0102 Instagram granted scopes are the newest checked-in migrations, in order");
 
   const q = async (sql, params = []) => (await legacy.query(sql, params)).rows;
 

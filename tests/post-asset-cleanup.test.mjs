@@ -20,6 +20,8 @@ function fixture(overrides = {}) {
           return chain;
         },
         eq(column, value) { lookup.filters[column] = value; return chain; },
+        // 0097: the PostOnce media-hold count filters statuses with in().
+        in(column, values) { lookup.filters[column] = values; return chain; },
         then(resolve, reject) {
           const response = overrides[table] ?? {count: 0, error: null};
           return (response instanceof Error ? Promise.reject(response) : Promise.resolve(response)).then(resolve, reject);
@@ -59,8 +61,12 @@ for (const table of REFERENCES) {
 test('genuinely unused Instagram/media objects are removed only after all reference checks succeed', async () => {
   const {admin, calls} = fixture();
   await removePostAssetObject(admin, OWNER, PATH);
-  assert.deepEqual(calls.lookups.map(call => call.table), REFERENCES);
-  assert.ok(calls.lookups.every(call => call.filters.owner_user_id === OWNER && call.filters.storage_path === PATH));
+  // 0097: after the reference tables, the PostOnce media-hold count (by media_storage_path).
+  assert.deepEqual(calls.lookups.map(call => call.table), [...REFERENCES, 'postonce_tiktok_publish_queue']);
+  assert.ok(calls.lookups.slice(0, REFERENCES.length).every(call => call.filters.owner_user_id === OWNER && call.filters.storage_path === PATH));
+  const hold = calls.lookups.at(-1).filters;
+  assert.equal(hold.owner_user_id, OWNER);
+  assert.equal(hold.media_storage_path, PATH);
   assert.deepEqual(calls.removed, [PATH]);
 });
 

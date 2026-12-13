@@ -41,6 +41,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     if (result.ok) return Response.json({ deleted: true, message: "Post deleted." });
     if (result.reason === "not_found") return Response.json({ error: "That post was not found." }, { status: 404 });
     if (result.reason === "publishing") return Response.json({ error: "Instagram is publishing this post right now. Wait for it to finish, then try again." }, { status: 409 });
+    if (result.reason === "tiktok_in_flight") return Response.json({ error: "TikTok may already have this post, and Voom is still confirming it. It can't be deleted until that's settled." }, { status: 409 });
+    if (result.reason === "tiktok_published") return Response.json({ error: "This post was published to TikTok, so Voom keeps its record. Remove it on TikTok if needed." }, { status: 409 });
     return Response.json({ error: "This post was published to Instagram, so Voom keeps its record. Remove it on Instagram if needed." }, { status: 409 });
   } catch {
     return Response.json({ error: "Voom couldn't delete that post. Please retry." }, { status: 503 });

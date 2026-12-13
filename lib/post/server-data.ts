@@ -12,6 +12,7 @@ import {
   POST_STATE_LABELS,
 } from "./core";
 import { persistUploadedPostAsset, PostAssetPersistError } from "./asset-persist";
+import { countPostOnceMediaHolds, postOnceTikTokDraftLocks } from "@/lib/postonce/in-flight";
 import { brandKitPromptContext, loadBrandContext } from "@/lib/brand/context";
 import type { PostBrandContext } from "./prompt";
 import { cancelPublishItem, enqueuePublishItem, getQueueItemForDraft } from "@/lib/instagram/publish-queue";
@@ -457,7 +458,7 @@ export async function setPostAssetOrigin(
 
 export type DeletePostResult =
   | { ok: true }
-  | { ok: false; reason: "not_found" | "publishing" | "published" };
+  | { ok: false; reason: "not_found" | "publishing" | "published" | "tiktok_in_flight" | "tiktok_published" };
 
 /**
  * Permanently deletes a post the user owns. Refuses while Instagram is
@@ -476,6 +477,13 @@ export async function deletePostDraft(admin: AdminClient, ownerId: string, draft
   const queued = await getQueueItemForDraft(admin, ownerId, draftId);
   if (queued?.status === "publishing") return { ok: false, reason: "publishing" };
   if (queued?.status === "published") return { ok: false, reason: "published" };
+  // A PostOnce send that may have reached TikTok (migration 0097) keeps the
+  // whole post: refused BEFORE the calendar row or anything else is touched
+  // (the database would refuse the draft delete anyway, but only after the
+  // calendar entry was gone). An uncertain read throws: nothing is removed.
+  const postOnce = (await postOnceTikTokDraftLocks(admin, ownerId, [draftId])).get(draftId);
+  if (postOnce === "published") return { ok: false, reason: "tiktok_published" };
+  if (postOnce) return { ok: false, reason: "tiktok_in_flight" };
   await cancelPostSchedule(admin, ownerId, draftId);
   const storagePath = await deletePostAsset(admin, ownerId, draftId);
   if (storagePath) await removePostAssetObject(admin, ownerId, storagePath);
@@ -786,6 +794,8 @@ export async function removePostAssetObject(admin: AdminClient, ownerId: string,
     // counts (including timeouts/transport errors) must retain the object.
     if (error !== null || count !== 0) return;
   }
+  // A PostOnce send may still fetch this object through its bound URL (0097).
+  if (await countPostOnceMediaHolds(admin, ownerId, storagePath) !== 0) return;
   await admin.storage.from(POST_ASSET_BUCKET).remove([storagePath]);
 }
 

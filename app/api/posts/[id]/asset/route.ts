@@ -22,6 +22,7 @@ import {
 } from "@/lib/media/ingestion-error";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getSocialDraft } from "@/lib/social/server-drafts";
+import { isTikTokProviderOwnedQueueStatus } from "@/lib/social/publish-state";
 import { inspectVideoBytes } from "@/lib/media/media-inspect";
 
 export const runtime = "nodejs";
@@ -134,7 +135,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     const draft = await getSocialDraft(admin, user.id, id).catch(() => null);
     if (!draft) return ingestionError("db_failure", "Voom couldn't confirm that draft.", 503, requestId);
-    if (["posting", "uploading", "provider_processing", "published"].includes(draft.queueStatus ?? "")) {
+    if (draft.queueStatus === "uploading" || isTikTokProviderOwnedQueueStatus(draft.queueStatus)) {
       return ingestionError("action_required", "The provider is already processing this post. Its video cannot be replaced.", 409, requestId);
     }
   }

@@ -236,6 +236,23 @@ export function publishStateFromYouTubeQueue(
  *   provider_processing → provider_processing (accepted; NOT published)
  *   needs_declaration   → blocked             (owner must declare privacy)
  */
+/**
+ * TikTok queue statuses whose content the provider may already own: editing,
+ * media replacement and deletion are refused. Includes the two PostOnce
+ * statuses whose outcome is not yet known (migrations 0095/0097), which are
+ * never shown as uploading or published.
+ */
+export function isTikTokProviderOwnedQueueStatus(queueStatus: string | null | undefined): boolean {
+  return queueStatus === "posting" || queueStatus === "send_uncertain" || queueStatus === "unresolved"
+    || queueStatus === "provider_processing" || queueStatus === "published";
+}
+
+/** Customer-facing wording for a PostOnce send whose outcome is not yet known. */
+export const TIKTOK_UNCONFIRMED_QUEUE_LABELS = {
+  send_uncertain: "Confirming with TikTok",
+  unresolved: "Not confirmed by TikTok — Voom is checking",
+} as const;
+
 export function publishStateFromTikTokQueue(
   queueStatus:
     | "scheduled"
@@ -243,6 +260,8 @@ export function publishStateFromTikTokQueue(
     | "needs_declaration"
     | "permission_required"
     | "posting"
+    | "send_uncertain"
+    | "unresolved"
     | "provider_processing"
     | "published"
     | "failed"
@@ -256,6 +275,10 @@ export function publishStateFromTikTokQueue(
     case "needs_declaration": return "blocked";
     case "permission_required": return "connection_required";
     case "posting": return "submitting";
+    // Submitted, outcome unknown: still the submitting state of the lifecycle
+    // (never processing, published or failed). Labels say what is unknown.
+    case "send_uncertain": return "submitting";
+    case "unresolved": return "submitting";
     case "provider_processing": return "provider_processing";
     case "published": return "published";
     case "failed": return "failed";

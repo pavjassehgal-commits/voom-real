@@ -640,3 +640,46 @@ test("7c. waiting_for_media is retryable; publishing/missed semantics are unchan
     publishStatus: "published", awaitingApproval: false, publishAt: SCHEDULED, now: NOW,
   }), "published");
 });
+
+// This file's fake has no rpc(); the starter-credit read is irrelevant here.
+function withRpc(db) {
+  db.rpc = async () => ({ data: { eligible: false, remaining: 0, used: 0 }, error: null });
+  return db;
+}
+
+// PostOnce (migration 0097): the shared read model (Marketing Plan / Today /
+// Calendar plan cards) locks a TikTok item PostOnce may already have, and never
+// labels an unknown outcome as uploading or published.
+for (const [postOnceStatus, expectedLabel] of [
+  ["send_uncertain", "Confirming with TikTok"],
+  ["unresolved", "Not confirmed by TikTok — Voom is checking"],
+  ["provider_processing", "TikTok is processing the video"],
+]) {
+  test(`PostOnce ${postOnceStatus}: plan cards show a provider-owned, truthful TikTok status`, async () => {
+    const tables = seedIncident({ asset: true, queue: null, generation: null });
+    const [draft] = tables.get("mara_drafts");
+    Object.assign(draft, { kind: "tiktok_video", social_channel: "tiktok", social_format: "video", channel: "tiktok" });
+    tables.set("tiktok_publish_queue", []);
+    tables.set("postonce_tiktok_publish_queue", [{
+      id: "po-1", owner_user_id: OWNER, draft_id: DRAFT, status: postOnceStatus, first_sent_at: NOW.toISOString(),
+    }]);
+    const snapshot = await readModel.loadWorkflowSnapshot(withRpc(createFakeAdmin(tables)), OWNER, { now: NOW });
+    const item = snapshot.items.find((row) => row.draftId === DRAFT);
+    assert.ok(item, "the TikTok plan item is read");
+    assert.equal(item.queueStatus, postOnceStatus);
+    assert.equal(item.status, "publishing");
+    assert.equal(item.statusLabel, expectedLabel);
+    assert.doesNotMatch(item.statusLabel, /Uploading|Published/);
+  });
+}
+
+test("PostOnce: a never-sent row leaves the TikTok plan card unlocked", async () => {
+  const tables = seedIncident({ asset: true, queue: null, generation: null });
+  Object.assign(tables.get("mara_drafts")[0], { kind: "tiktok_video", social_channel: "tiktok", social_format: "video", channel: "tiktok" });
+  tables.set("tiktok_publish_queue", []);
+  tables.set("postonce_tiktok_publish_queue", [{ id: "po-1", owner_user_id: OWNER, draft_id: DRAFT, status: "sending", first_sent_at: null }]);
+  const snapshot = await readModel.loadWorkflowSnapshot(withRpc(createFakeAdmin(tables)), OWNER, { now: NOW });
+  const item = snapshot.items.find((row) => row.draftId === DRAFT);
+  assert.notEqual(item.queueStatus, "posting");
+  assert.notEqual(item.status, "publishing");
+});

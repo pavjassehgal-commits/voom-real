@@ -155,6 +155,9 @@ function deriveSocialState(facts: SocialActionFacts): ActionExecutionState {
     switch (facts.queueStatus) {
       case "published": return "executed";
       case "posting":
+      // PostOnce sends with an unknown outcome: in flight, never failed or done.
+      case "send_uncertain":
+      case "unresolved":
       case "provider_processing": return "executing";
       case "failed": return "failed";
       case "cancelled": return "skipped";

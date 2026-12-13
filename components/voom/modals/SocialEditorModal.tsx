@@ -114,7 +114,11 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
               }
             : {}),
           script: script.split("\n").map((line) => line.trim()).filter(Boolean),
-          scheduledAt: editorScheduleInstant(schedule, timeZone, draft.scheduledAt),
+          // TikTok drafts have no schedule field here: their time is chosen only
+          // in the Post to TikTok sheet (Post now / Schedule), which validates it.
+          // Never resubmit the stored time, so an expired one cannot block a save
+          // or a fresh review; omitting it leaves the stored schedule unchanged.
+          ...(draft.channel === "tiktok" ? {} : { scheduledAt: editorScheduleInstant(schedule, timeZone, draft.scheduledAt) }),
           contentVersion: draft.contentVersion,
           ...(decision ? { decision } : {}),
         }),
@@ -135,9 +139,53 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
     }
   }
 
-  /** Saves any edits first, so the post sheet reviews exactly what is stored. */
+  /** True only when every editable field shows exactly the given stored draft. */
+  function editorMatches(stored: SocialDraft): boolean {
+    return title === stored.title && caption === stored.caption && description === (stored.description ?? "")
+      && script === (stored.script ?? []).join("\n") && schedule === editorScheduleInput(stored.scheduledAt, timeZone)
+      && (stored.channel !== "youtube" || (
+        madeForKids === (stored.madeForKids === null || stored.madeForKids === undefined ? "" : String(stored.madeForKids))
+        && privacy === (stored.privacy ?? "")
+        && synthetic === (typeof stored.containsSyntheticMedia === "boolean" ? String(stored.containsSyntheticMedia) : "")));
+  }
+
+  /**
+   * The post sheet must review exactly what is stored.
+   * - Unsaved edits: save them first (version-checked), as before.
+   * - No edits: do NOT re-save. Re-saving an approved post re-queues the same
+   *   approved version, which is refused once that version was ever sent to a
+   *   provider (it is never re-armed). Instead re-read the stored draft and open
+   *   only if it still matches what the owner is looking at, at the same
+   *   version; otherwise show the latest saved version and open nothing.
+   *   Nothing is written either way; the sheet's own confirmation is the only
+   *   approval, and the server re-checks version, consent and schedule there.
+   */
   async function openPostSheet() {
-    if (await save()) setPosting(true);
+    if (!draft) return;
+    if (!editorMatches(draft)) {
+      if (await save()) setPosting(true);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/social-drafts/${draftId}`, { cache: "no-store" });
+      const body = await response.json() as { draft?: SocialDraft };
+      const stored = body.draft;
+      if (!response.ok || !stored || stored.id !== draftId) throw new Error("read_failed");
+      if (stored.contentVersion !== draft.contentVersion || stored.status !== draft.status || !editorMatches(stored)) {
+        await load();
+        setError("This post changed since you opened it. Check the latest saved version, then open Post to TikTok again.");
+        return;
+      }
+      setDraft(stored);
+      setPosting(true);
+    } catch {
+      setError("Voom couldn't check the saved post. Nothing was changed — please retry.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function refreshVideoPreview() {
@@ -168,12 +216,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   const isYouTubeVideo = draft.kind === "youtube_video";
   // Wave 2.3: same "Approve saves first" wording as every other channel. Here
   // the typed fields and the decision travel in ONE version-checked request.
-  const dirty = title !== draft.title || caption !== draft.caption || description !== (draft.description ?? "")
-    || script !== (draft.script ?? []).join("\n") || schedule !== editorScheduleInput(draft.scheduledAt, timeZone)
-    || (draft.channel === "youtube" && (
-      madeForKids !== (draft.madeForKids === null || draft.madeForKids === undefined ? "" : String(draft.madeForKids))
-      || privacy !== (draft.privacy ?? "")
-      || synthetic !== (typeof draft.containsSyntheticMedia === "boolean" ? String(draft.containsSyntheticMedia) : "")));
+  const dirty = !editorMatches(draft);
 
   if (posting && draft.channel === "tiktok") {
     return (

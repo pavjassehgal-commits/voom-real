@@ -55,7 +55,10 @@ export function socialQueueTone(queueStatus: string | null | undefined): Workspa
     case "failed":
     case "permission_required": return "red";
     case "waiting_for_media":
-    case "needs_declaration": return "amber";
+    case "needs_declaration":
+    // PostOnce outcome not yet known (never shown as in progress or done).
+    case "send_uncertain":
+    case "unresolved": return "amber";
     case "scheduled":
     case "uploading":
     case "posting":

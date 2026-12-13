@@ -2,6 +2,8 @@ import "server-only";
 import { accountTimezone } from "./timezone";
 
 import { getPostDraft } from "@/lib/post/server-data";
+import { readPostOnceTikTokConnectionForNotice } from "@/lib/postonce/connect";
+import { tikTokConnectionNotice, type TikTokConnectionNotice } from "@/lib/postonce/connection-notice";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import type { createAdminClient } from "@/utils/supabase/admin";
@@ -12,7 +14,7 @@ import type { CreateDraft } from "./create-readiness";
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 /** Loads one owner-scoped draft for the Create flow through the existing readers. */
-export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: string): Promise<{ draft: CreateDraft; connected: boolean | null } | null> {
+export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: string): Promise<{ draft: CreateDraft; connected: boolean | null; tikTokNotice: TikTokConnectionNotice | null } | null> {
   // Social drafts first: the post reader would show a TikTok/YouTube draft as an Instagram post.
   const found = await resolveContentDetail(id, {
     social: (draftId) => getSocialDraft(admin, ownerId, draftId),
@@ -41,5 +43,14 @@ export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: s
     mediaReady: Boolean(social!.asset), status: social!.status, scheduledAt: social!.scheduledAt,
     privacy: social!.privacy, madeForKids: social!.madeForKids, tiktokPrivacy: social!.tiktokPrivacy, tiktokConsent: Boolean(social!.tiktokPost),
   };
-  return { draft, connected: connection ? connection.connected : null };
+  const connected = connection ? connection.connected : null;
+  // PostOnce is read only when it could change the message: a TikTok draft
+  // whose direct connection is known to be missing.
+  const tikTokNotice = channel === "tiktok"
+    ? tikTokConnectionNotice({
+      directConnected: connected,
+      postOnce: connected === false ? await readPostOnceTikTokConnectionForNotice(admin, ownerId) : null,
+    })
+    : null;
+  return { draft, connected, tikTokNotice };
 }

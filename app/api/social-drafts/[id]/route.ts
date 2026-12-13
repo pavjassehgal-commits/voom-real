@@ -117,6 +117,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         error: "The provider already owns this video, so Voom made no changes. Uploading, processing, and published content cannot be cancelled or rewritten.",
       }, { status: 409 });
     }
+    // PostOnce routing refusals (only reachable when PostOnce routing is enabled).
+    if (code === "postonce_tiktok_sync_refused") {
+      return Response.json({
+        error: "PostOnce didn't accept this approval: your PostOnce TikTok connection changed, needs reconnecting, or this version was already sent. Nothing new was published. Open Post to TikTok and confirm again.",
+      }, { status: 409 });
+    }
+    if (code === "tiktok_provider_switch_blocked") {
+      return Response.json({ error: "This video was already sent through your other TikTok connection, so it can't be switched. Nothing was changed." }, { status: 409 });
+    }
+    if (code.startsWith("postonce_tiktok_") || code.startsWith("tiktok_provider_") || code === "postonce_business_read_failed") {
+      return Response.json({ error: "Voom couldn't confirm the TikTok queue through PostOnce. Nothing was published. Please retry." }, { status: 503 });
+    }
     if (code.includes("publish_cancel_failed") || code === "social_draft_queue_cancel_not_confirmed") {
       return Response.json({
         error: "Voom couldn't confirm the durable queue cancellation. No draft or calendar changes were saved. Retry when the queue is available.",
@@ -163,6 +175,10 @@ function socialApprovalMessage(draft: NonNullable<Awaited<ReturnType<typeof getS
     case "uploading":
     case "posting":
       return `${channel} is receiving the video. It is not Published until ${channel} confirms.`;
+    case "send_uncertain":
+      return `${channel} may have received this video, but hasn't confirmed it yet. Voom is confirming and will only ever resend the identical request. It is not Published until ${channel} confirms.`;
+    case "unresolved":
+      return `${channel} hasn't confirmed whether this video was received. Voom will not send it again until this is checked. It is not Published until ${channel} confirms.`;
     case "provider_processing":
       return `${channel} is processing the video. It is not Published until ${channel} confirms completion.`;
     case "published":

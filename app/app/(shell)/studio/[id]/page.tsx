@@ -17,5 +17,5 @@ export default async function CreatePreviewPage({ params }: { params: Promise<{ 
   if (!user) return null;
   const loaded = await loadCreateDraft(createAdminClient(), user.id, id);
   if (!loaded) notFound();
-  return <CreatePreview draft={loaded.draft} connected={loaded.connected} checks={readinessChecks(loaded.draft)} />;
+  return <CreatePreview draft={loaded.draft} connected={loaded.connected} tikTokNotice={loaded.tikTokNotice} checks={readinessChecks(loaded.draft)} />;
 }

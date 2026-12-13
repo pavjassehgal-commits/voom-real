@@ -586,3 +586,36 @@ test("Instagram campaign edits keep their existing RPC path and do not call TikT
   assert.equal(fixture.state.instagram_publish_queue[0].status, "scheduled");
   assert.equal(fixture.state.voom_campaign_actions[0].title, "Updated Instagram concept");
 });
+
+// PostOnce (migration 0097): a send that may already have reached TikTok locks the
+// campaign content exactly like the direct queue's provider-owned states.
+for (const [status, label] of [["send_uncertain", "Confirming with TikTok"], ["unresolved", "Not confirmed by TikTok — Voom is checking"]]) {
+  test(`a PostOnce ${status} send locks campaign editing before any cancellation, and the campaign view says so`, async () => {
+    const fixture = makeAdmin("tiktok");
+    fixture.state.postonce_tiktok_publish_queue = [{
+      id: "postonce-row", owner_user_id: OWNER, draft_id: DRAFT, status, first_sent_at: NOW.toISOString(),
+    }];
+    const before = relevantSnapshot(fixture.state, "tiktok");
+    const result = await editCampaign(fixture, "tiktok");
+    assert.equal(result.ok, false);
+    assert.match(result.blockers[0], /TikTok may already have this post/);
+    assert.deepEqual(fixture.operations, [], "no cancellation and no campaign RPC");
+    assert.equal(relevantSnapshot(fixture.state, "tiktok"), before);
+
+    fixture.state.voom_campaigns[0].kind = "multi"; // the automated-campaign view reads multi-channel containers
+    const view = await campaigns.readAutomatedCampaign(fixture.admin, OWNER, CAMPAIGN);
+    const social = view.actions.find((action) => action.id === ACTION);
+    assert.equal(social.canEditContent, false);
+    assert.equal(social.social.queueStatus, status);
+    assert.equal(social.social.publishStateLabel, label);
+    assert.doesNotMatch(social.social.publishStateLabel, /Upload|Publish/);
+  });
+}
+
+test("a never-sent PostOnce row does not lock campaign editing", async () => {
+  const fixture = makeAdmin("tiktok");
+  fixture.state.postonce_tiktok_publish_queue = [{ id: "postonce-row", owner_user_id: OWNER, draft_id: DRAFT, status: "sending", first_sent_at: null }];
+  fixture.state.voom_campaigns[0].kind = "multi";
+  const view = await campaigns.readAutomatedCampaign(fixture.admin, OWNER, CAMPAIGN);
+  assert.equal(view.actions.find((action) => action.id === ACTION).canEditContent, true);
+});

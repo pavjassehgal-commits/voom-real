@@ -7,6 +7,7 @@ import { Icon } from "@/components/voom/icons";
 import { PageHead } from "@/components/voom/shell/AppShell";
 import { TikTokConnectModal } from "@/components/voom/modals/TikTokConnectModal";
 import { DisconnectTikTokModal } from "@/components/voom/modals/DisconnectTikTokModal";
+import { PostOnceConnectCard } from "@/components/voom/postonce/PostOnceConnectCard";
 import { Btn, Card, Tag } from "@/components/voom/ui/primitives";
 import type { TikTokConnectionView } from "@/lib/tiktok/types";
 
@@ -158,6 +159,9 @@ function TikTokPageContent() {
           </p>
         </Card>
       )}
+
+      {/* Hidden unless PostOnce is configured (off by default). */}
+      <PostOnceConnectCard />
 
       <Card className="mt-3.5 p-4">
         <h2 className="font-display text-lg font-semibold">Publish queue</h2>

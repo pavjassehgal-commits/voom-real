@@ -572,12 +572,15 @@ export function tiktokPublishIdempotencyKey(draftId: string): string {
 
 /** Which queue states mean "Voom will still act on this without the owner". */
 export function tiktokWillAutoPublish(status: string): boolean {
-  return status === "scheduled" || status === "posting" || status === "waiting_for_media" || status === "provider_processing";
+  // send_uncertain: Voom retries the identical request itself; unresolved: never automatically.
+  return status === "scheduled" || status === "posting" || status === "waiting_for_media" || status === "provider_processing"
+    || status === "send_uncertain";
 }
 
 export function tiktokPublishStatusTone(status: string): "green" | "amber" | "red" | "grey" {
   if (status === "published") return "green";
-  if (status === "posting" || status === "scheduled" || status === "provider_processing" || status === "waiting_for_media") return "amber";
+  if (status === "posting" || status === "scheduled" || status === "provider_processing" || status === "waiting_for_media"
+    || status === "send_uncertain" || status === "unresolved") return "amber";
   if (status === "failed" || status === "permission_required" || status === "needs_declaration") return "red";
   return "grey";
 }

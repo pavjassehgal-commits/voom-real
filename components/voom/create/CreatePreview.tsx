@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
+import { postOnceTikTokNoticeText, type TikTokConnectionNotice } from "@/lib/postonce/connection-notice";
 import { isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
@@ -16,7 +17,9 @@ const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTu
  * channel's frame with readiness checks computed from the draft itself.
  * Composing happens in the existing editor for this format.
  */
-export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft; connected: boolean | null; checks: ReadinessCheck[] }) {
+export function CreatePreview({ draft, connected, checks, tikTokNotice = null }: {
+  draft: CreateDraft; connected: boolean | null; checks: ReadinessCheck[]; tikTokNotice?: TikTokConnectionNotice | null;
+}) {
   const router = useRouter();
   const { open } = useModal();
   const openEditor = () => {
@@ -25,7 +28,11 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
   };
   const approvalCancelled = isInstagramApprovalCancelled(draft);
   const failing = checks.filter((check) => !check.ok).length;
-  const ready = !approvalCancelled && failing === 0 && connected !== false;
+  // A TikTok draft with a verified PostOnce connection is not "not connected";
+  // direct readiness itself is unchanged and is never shown as connected.
+  const viaPostOnce = draft.channel === "tiktok" && tikTokNotice?.kind === "postonce" ? tikTokNotice : null;
+  const notConnected = connected === false && !viaPostOnce;
+  const ready = !approvalCancelled && failing === 0 && !notConnected;
 
   return (
     <div className="min-w-0 pb-24">
@@ -68,11 +75,16 @@ export function CreatePreview({ draft, connected, checks }: { draft: CreateDraft
                 <ChannelGlyph channel={draft.channel} size={24} />
                 <span className="min-w-0"><span className="block font-semibold text-text">{CHANNEL_NAME[draft.channel]}</span><span className="block truncate text-[12.5px] text-text-2">{draft.typeLabel}</span></span>
               </span>
-              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : connected === false ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : connected === false ? "Not connected" : `${failing} to fix`} small />
+              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : notConnected ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : notConnected ? "Not connected" : `${failing} to fix`} small />
             </div>
             <p className="mt-4 text-[12.5px] leading-relaxed text-text-3">Each Voom post goes to one channel. To post on another channel, create a separate post for it.</p>
           </section>
-          {connected === false && (
+          {viaPostOnce && (
+            <section role="status" className="rounded-[18px] border border-line bg-surface-2 p-4 text-[13.5px] leading-relaxed text-text">
+              <p className="flex gap-2"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-text-2" /><span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span></p>
+            </section>
+          )}
+          {notConnected && (
             <section className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
               <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{CHANNEL_NAME[draft.channel]} isn’t connected. You can still prepare and approve this post, but Voom can’t publish it until you connect the account.</span></p>
               <Link href={`/app/${draft.channel}`} className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">Connect {CHANNEL_NAME[draft.channel]}</Link>

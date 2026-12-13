@@ -24,9 +24,10 @@ async function publicRows(){
 before(async()=>{
   h=await createSupabaseLite({stopBefore:'0086'});db=h.db;
   const beforeFunctions=(await db.query("select oid::regprocedure::text as name,pg_get_functiondef(oid) as definition from pg_proc where pronamespace='public'::regnamespace order by oid::regprocedure::text")).rows;
-  await h.applyPending();
+  await h.applyPending('0087');
   const afterFunctions=(await db.query("select oid::regprocedure::text as name,pg_get_functiondef(oid) as definition from pg_proc where pronamespace='public'::regnamespace and proname<>'save_plan_weekly_note' order by oid::regprocedure::text")).rows;
   assert.deepEqual(afterFunctions,beforeFunctions,'0086 must not replace any existing function, including 0085');
+  await h.applyPending();
   // Supabase's pre-existing service grants are mirrored by the local scaffold.
   await db.exec('grant usage on schema public to anon,authenticated,service_role; grant select,update on public.businesses to service_role;');
   a=await weeklyFixture(db);b=await weeklyFixture(db);

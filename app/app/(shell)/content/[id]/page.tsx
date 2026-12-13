@@ -6,6 +6,8 @@ import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { getQueueItemForDraft } from "@/lib/instagram/publish-queue";
 import { loadPerformanceReport } from "@/lib/performance/data";
 import { getPostDraft } from "@/lib/post/server-data";
+import { readPostOnceTikTokConnectionForNotice } from "@/lib/postonce/connect";
+import { postOnceTikTokNoticeText, tikTokConnectionNotice } from "@/lib/postonce/connection-notice";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import { fromPost, fromSocial, loadLibraryTimeZone, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
@@ -72,7 +74,14 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   const caption = post ? post.composedCaption : social!.caption;
   const description = social?.description ?? null;
   const connection = readiness.find((entry) => entry.channel === item.channel);
-  const notConnected = connection && !connection.connected;
+  // TikTok only: a verified PostOnce connection replaces the "isn't connected"
+  // warning with provider-specific wording. Read only when direct TikTok is
+  // known to be missing; an unreadable PostOnce status keeps the warning.
+  const tikTokNotice = item.channel === "tiktok" && connection && !connection.connected
+    ? tikTokConnectionNotice({ directConnected: false, postOnce: await readPostOnceTikTokConnectionForNotice(admin, user.id) })
+    : null;
+  const viaPostOnce = tikTokNotice?.kind === "postonce" ? tikTokNotice : null;
+  const notConnected = connection && !connection.connected && !viaPostOnce;
   const goesLive = item.scheduledAt ? formatWhen(item.scheduledAt) : null;
 
   const history: { title: string; detail: string; tone: string }[] = [];
@@ -105,6 +114,12 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
         <ContentDetailActions id={item.id} editor={item.editor} canReschedule={item.bucket !== "published"} />
       </header>
 
+      {viaPostOnce && (
+        <div role="status" className="mb-5 flex min-w-0 items-start gap-3 rounded-[18px] border border-line bg-surface-2 px-5 py-4 text-[14.5px] text-text">
+          <Icon name="check" size={18} className="mt-0.5 shrink-0 text-text-2" />
+          <span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span>
+        </div>
+      )}
       {notConnected && (
         <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">

@@ -43,6 +43,7 @@ import {
 } from "./rolling-plan";
 import { calendarChannelForContentType, draftKindForContentType } from "./state";
 import { createSocialDraft } from "@/lib/social/server-drafts";
+import { postOnceTikTokQueuedDraftIds } from "@/lib/postonce/in-flight";
 import {
   PLAN_CHANNEL_LABELS,
   planActionChannelFor,
@@ -353,13 +354,15 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       const rows = (data ?? []) as Record<string, unknown>[];
       if (!rows.length) return [];
       const ids = rows.map((row) => String(row.id));
-      const [approvalRows, instagramQueues, tiktokQueues, youtubeQueues, linkedinQueues] = await Promise.all([
+      const [approvalRows, instagramQueues, tiktokQueues, youtubeQueues, linkedinQueues, postOnceQueued] = await Promise.all([
         admin.from("mara_pending_actions").select("sanitized_arguments,new_value,status")
           .eq("owner_user_id", context.ownerId).eq("tool_name", "propose_calendar_item").in("status", ["pending", "failed"]),
         admin.from("instagram_publish_queue").select("draft_id,status").eq("owner_user_id", context.ownerId).in("draft_id", ids),
         admin.from("tiktok_publish_queue").select("draft_id,status").eq("owner_user_id", context.ownerId).in("draft_id", ids),
         admin.from("youtube_publish_queue").select("draft_id,status").eq("owner_user_id", context.ownerId).in("draft_id", ids),
         admin.from("linkedin_publish_queue").select("draft_id,status").eq("owner_user_id", context.ownerId).in("draft_id", ids),
+        // A live PostOnce row protects its draft like every other queue (throws on an uncertain read).
+        postOnceTikTokQueuedDraftIds(admin, context.ownerId, ids),
       ]);
       if (approvalRows.error || instagramQueues.error || tiktokQueues.error || youtubeQueues.error || linkedinQueues.error) {
         throw new Error("plan_reconcile_state_read_failed");
@@ -369,7 +372,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         const value = (row.new_value ?? row.sanitized_arguments ?? null) as Record<string, unknown> | null;
         if (typeof value?.sourceDraftId === "string") approvalIds.add(value.sourceDraftId);
       }
-      const queuedIds = new Set<string>();
+      const queuedIds = new Set<string>(postOnceQueued);
       for (const queue of [instagramQueues, tiktokQueues, youtubeQueues, linkedinQueues]) {
         for (const row of queue.data ?? []) {
           if (row.status !== "cancelled") queuedIds.add(String(row.draft_id));

@@ -45,7 +45,10 @@ import {
   type SocialVideoDraftKind,
 } from "@/lib/post/core";
 import { accountTimezone, formatLocalTime, isoToLocalDate, relativeDayLabel } from "@/lib/voom/timezone";
-import { publishStateFromTikTokQueue, publishStateFromYouTubeQueue, type SocialPublishState } from "@/lib/social/publish-state";
+import {
+  TIKTOK_UNCONFIRMED_QUEUE_LABELS, isTikTokProviderOwnedQueueStatus, publishStateFromTikTokQueue, publishStateFromYouTubeQueue,
+  type SocialPublishState,
+} from "@/lib/social/publish-state";
 import {
   cancelTikTokPublishItem,
   getTikTokQueueItemForDraft,
@@ -64,6 +67,9 @@ import {
 } from "@/lib/youtube/publish-queue";
 import { resolveAudienceDeclaration } from "@/lib/youtube/publishing";
 import type { createAdminClient } from "@/utils/supabase/admin";
+import { readPostOnceRoutingConfig } from "@/lib/postonce/config";
+import { cancelPostOnceTikTokForDraft, routeApprovedTikTokDraft } from "@/lib/postonce/tiktok-routing";
+import { postOnceTikTokDraftLocks, type PostOnceDraftLock } from "@/lib/postonce/in-flight";
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -126,10 +132,39 @@ function kindPair(kind: SocialVideoDraftKind): { channel: "tiktok" | "youtube"; 
   return { channel: "youtube", format: "video" };
 }
 
+/**
+ * TikTok queue rows with PostOnce sends in flight overlaid (migration 0097): a
+ * draft PostOnce may own shows a provider-owned state ("posting" /
+ * "send_uncertain" / "unresolved" / "provider_processing" / "published"), so
+ * editors lock and the asset route refuses replacement. Without the PostOnce
+ * table: unchanged.
+ */
+function overlayPostOnceLock(row: TikTokQueueRow | null | undefined, lock: PostOnceDraftLock): TikTokQueueRow {
+  return { ...(row ?? {}), status: lock, failure_message: null } as TikTokQueueRow;
+}
+
+async function getTikTokQueueItemsWithPostOnce(admin: AdminClient, ownerId: string, draftIds: string[]): Promise<Map<string, TikTokQueueRow>> {
+  const [direct, locks] = await Promise.all([
+    getTikTokQueueItemsForDrafts(admin, ownerId, draftIds),
+    postOnceTikTokDraftLocks(admin, ownerId, draftIds),
+  ]);
+  for (const [draftId, lock] of locks) direct.set(draftId, overlayPostOnceLock(direct.get(draftId), lock));
+  return direct;
+}
+
+async function getTikTokQueueItemWithPostOnce(admin: AdminClient, ownerId: string, draftId: string): Promise<TikTokQueueRow | null> {
+  const [direct, locks] = await Promise.all([
+    getTikTokQueueItemForDraft(admin, ownerId, draftId),
+    postOnceTikTokDraftLocks(admin, ownerId, [draftId]),
+  ]);
+  const lock = locks.get(draftId);
+  return lock ? overlayPostOnceLock(direct, lock) : direct;
+}
+
 function isProviderOwnedSocialQueue(channel: "tiktok" | "youtube", status: string | null): boolean {
   return channel === "youtube"
     ? status === "uploading" || status === "provider_processing" || status === "published"
-    : status === "posting" || status === "provider_processing" || status === "published";
+    : isTikTokProviderOwnedQueueStatus(status);
 }
 
 export interface CreateSocialDraftInput {
@@ -271,7 +306,7 @@ export async function getSocialDraft(
   const queue = channel === "youtube"
     ? await getYouTubeQueueItemForDraft(admin, ownerId, draftId)
     : channel === "tiktok"
-      ? await getTikTokQueueItemForDraft(admin, ownerId, draftId)
+      ? await getTikTokQueueItemWithPostOnce(admin, ownerId, draftId)
       : null;
   const view = toSocialDraftView(row, (asset as Record<string, unknown> | null) ?? null, queue);
   // Only an authenticated owner's native-video editor receives a short-lived
@@ -325,7 +360,7 @@ export async function listSocialDrafts(admin: AdminClient, ownerId: string, scop
     .map((row) => String(row.id));
   const [youtubeQueues, tiktokQueues] = await Promise.all([
     getYouTubeQueueItemsForDrafts(admin, ownerId, youtubeIds),
-    getTikTokQueueItemsForDrafts(admin, ownerId, tiktokIds),
+    getTikTokQueueItemsWithPostOnce(admin, ownerId, tiktokIds),
   ]);
   return Promise.all(rows.map(async (row) => {
     const { data: asset, error: assetError } = await admin.from("post_draft_assets")
@@ -436,6 +471,9 @@ export function tikTokQueueLabel(queueStatus: string): string {
     case "needs_declaration": return "Needs your confirmation to post on TikTok";
     case "permission_required": return "TikTok connection needs attention";
     case "posting": return "Uploading to TikTok";
+    // PostOnce sends whose outcome is unknown: never shown as uploading or published.
+    case "send_uncertain": return TIKTOK_UNCONFIRMED_QUEUE_LABELS.send_uncertain;
+    case "unresolved": return TIKTOK_UNCONFIRMED_QUEUE_LABELS.unresolved;
     case "provider_processing": return "TikTok is processing the video";
     case "published": return "Published on TikTok";
     case "failed": return "TikTok publishing failed";
@@ -507,6 +545,13 @@ async function cancelAndVerifyYouTubeQueue(admin: AdminClient, ownerId: string, 
 }
 
 async function cancelAndVerifyTikTokQueue(admin: AdminClient, ownerId: string, draftId: string): Promise<void> {
+  await cancelAndVerifyDirectTikTokQueue(admin, ownerId, draftId);
+  // PostOnce routing (migration 0095) is off unless explicitly enabled; when
+  // on, the draft's PostOnce row is withdrawn under the same rules.
+  if (readPostOnceRoutingConfig()) await cancelPostOnceTikTokForDraft(admin, ownerId, draftId);
+}
+
+async function cancelAndVerifyDirectTikTokQueue(admin: AdminClient, ownerId: string, draftId: string): Promise<void> {
   const before = await getTikTokQueueItemForDraft(admin, ownerId, draftId);
   if (before && isProviderOwnedSocialQueue("tiktok", before.status)) {
     throw new Error("social_draft_provider_owned");
@@ -871,18 +916,32 @@ export async function syncSocialDraftToTikTokQueue(
   }
 
   const fields = draft.tiktokPost ? tiktokPostFields(draft.tiktokPost.settings) : null;
+  const scheduledAt = draft.scheduledAt;
 
-  if (!Number.isSafeInteger(draft.contentVersion)) throw new Error("social_draft_changed");
-  const { data: synced, error } = await admin.rpc("sync_approved_tiktok_draft", {
-    p_owner: ownerId, p_draft: draftId, p_version: draft.contentVersion,
-    p_scheduled_at: draft.scheduledAt,
-    p_title: tiktokQueueTitle(draft.caption, draft.title),
-    // Keep this request's exact confirmation. Reading the latest consent here
-    // would turn an obsolete request into fresh authorization.
-    p_fields: { ...fields, consent: draft.tiktokPost },
-  });
-  if (error) throw new Error("tiktok_publish_enqueue_failed");
-  if (synced !== true) throw new Error("social_draft_changed");
+  const syncDirect = async () => {
+    if (!Number.isSafeInteger(draft.contentVersion)) throw new Error("social_draft_changed");
+    const { data: synced, error } = await admin.rpc("sync_approved_tiktok_draft", {
+      p_owner: ownerId, p_draft: draftId, p_version: draft.contentVersion,
+      p_scheduled_at: scheduledAt,
+      p_title: tiktokQueueTitle(draft.caption, draft.title),
+      // Keep this request's exact confirmation. Reading the latest consent here
+      // would turn an obsolete request into fresh authorization.
+      p_fields: { ...fields, consent: draft.tiktokPost },
+    });
+    if (error) throw new Error("tiktok_publish_enqueue_failed");
+    if (synced !== true) throw new Error("social_draft_changed");
+  };
+
+  // PostOnce routing is DISABLED BY DEFAULT: with it off this is exactly the
+  // direct TikTok path. With it on, a consent given for a PostOnce account
+  // queues the draft for PostOnce instead (migration 0095); nothing is sent.
+  const routing = readPostOnceRoutingConfig();
+  if (!routing) return syncDirect();
+  await routeApprovedTikTokDraft(admin, {
+    ownerId, draftId, contentVersion: draft.contentVersion, scheduledAt,
+    title: tiktokQueueTitle(draft.caption, draft.title),
+    consent: draft.tiktokPost, fields,
+  }, routing, { sync: syncDirect, cancel: () => cancelAndVerifyDirectTikTokQueue(admin, ownerId, draftId) });
 }
 
 /**
@@ -952,7 +1011,7 @@ export async function listSocialCalendarItems(
     .map((row) => String(row.id));
   const [youtubeQueueByDraft, tiktokQueueByDraft] = await Promise.all([
     getYouTubeQueueItemsForDrafts(admin, ownerId, youtubeIds),
-    getTikTokQueueItemsForDrafts(admin, ownerId, tiktokIds),
+    getTikTokQueueItemsWithPostOnce(admin, ownerId, tiktokIds),
   ]);
 
   return rows.map((row) => {

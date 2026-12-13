@@ -22,7 +22,11 @@ import {
   type ReelProductionMethod,
 } from "@/lib/mara/reel-production";
 import { checkScheduleInstant } from "@/lib/voom/schedule-guard";
-import { SOCIAL_PUBLISH_STATE_LABELS, publishStateFromDraftStatus, publishStateFromTikTokQueue, publishStateFromYouTubeQueue } from "@/lib/social/publish-state";
+import {
+  SOCIAL_PUBLISH_STATE_LABELS, TIKTOK_UNCONFIRMED_QUEUE_LABELS, isTikTokProviderOwnedQueueStatus, publishStateFromDraftStatus,
+  publishStateFromTikTokQueue, publishStateFromYouTubeQueue,
+} from "@/lib/social/publish-state";
+import { postOnceTikTokDraftLocks } from "@/lib/postonce/in-flight";
 import {
   cancelSocialDraftQueueBeforeContentMutation,
   getSocialDraft,
@@ -936,6 +940,12 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
   const postViews = new Map<string, Awaited<ReturnType<typeof getPostDraft>>>();
   let assetDb: Admin = db;
   try { assetDb = createAdminClient(); } catch { /* authenticated read remains a safe fallback */ }
+  // PostOnce sends that may have reached TikTok (migration 0097) lock exactly like
+  // the direct queue's provider-owned states. Read on the server client (the send
+  // time is not browser-readable); an uncertain read fails the view, never unlocks.
+  const postOnceLocks = await postOnceTikTokDraftLocks(assetDb, ownerId, draftIds).catch(() => {
+    throw new Error("campaign_queue_state_read_failed");
+  });
   await Promise.all(draftIds.map(async (draftId) => {
     const post = await getPostDraft(assetDb, ownerId, draftId).catch(() => null);
     postViews.set(draftId, post);
@@ -964,6 +974,9 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
       postIds: typeof row.provider_post_id === "string" ? [row.provider_post_id] : [],
       providerStatus: typeof row.provider_status === "string" ? row.provider_status : null,
     });
+  }
+  for (const [draftId, lock] of postOnceLocks) {
+    tiktokQueueByDraft.set(draftId, { ...(tiktokQueueByDraft.get(draftId) ?? { postIds: [], providerStatus: null }), status: lock });
   }
 
   const views: CampaignActionView[] = actions.map((action) => {
@@ -1048,7 +1061,9 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
       // Truthful lock: once the provider owns the content (uploading /
       // posting, processing or published) it can no longer be rewritten.
       const lockedQueueStatus = queue?.status ?? null;
-      base.canEditContent = !(lockedQueueStatus && ["uploading", "posting", "provider_processing", "published"].includes(lockedQueueStatus));
+      // YouTube/TikTok provider-owned states, plus PostOnce sends with an unknown outcome.
+      base.canEditContent = !(lockedQueueStatus && ["uploading", "posting", "provider_processing", "published"].includes(lockedQueueStatus)
+        || isTikTokProviderOwnedQueueStatus(lockedQueueStatus));
       // The canonical publish state: each channel reads its own durable
       // queue. Without a confirmed queue row, approval remains approval —
       // never a scheduled or published claim.
@@ -1071,7 +1086,9 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
         draftStatus,
         publishState,
         queueStatus: queue?.status ?? null,
-        publishStateLabel: queueState && queueState !== "draft"
+        publishStateLabel: tiktokQueue && (tiktokQueue.status === "send_uncertain" || tiktokQueue.status === "unresolved")
+          ? TIKTOK_UNCONFIRMED_QUEUE_LABELS[tiktokQueue.status]
+          : queueState && queueState !== "draft"
           ? SOCIAL_PUBLISH_STATE_LABELS[publishState]
           : draftStatus === "approved" && Boolean(action.scheduled_for)
             ? "Approved — queue sync not confirmed"
@@ -1821,8 +1838,13 @@ async function actionContentLock(admin: Admin, ownerId: string, action: Campaign
       .eq("owner_user_id", ownerId).eq("draft_id", action.draft_id).maybeSingle();
     if (error) throw new Error("campaign_content_lock_read_failed");
     const status = data ? String(data.status) : null;
-    return status === "posting" || status === "provider_processing" || status === "published"
-      ? "TikTok already owns this post, so its content can no longer be changed."
+    if (isTikTokProviderOwnedQueueStatus(status)) return "TikTok already owns this post, so its content can no longer be changed.";
+    // A PostOnce send may have reached TikTok (migration 0097): locked the same way.
+    const postOnce = await postOnceTikTokDraftLocks(admin, ownerId, [action.draft_id]).catch(() => {
+      throw new Error("campaign_content_lock_read_failed");
+    });
+    return postOnce.has(action.draft_id)
+      ? "TikTok may already have this post, so its content can no longer be changed."
       : null;
   }
   if (action.channel === "youtube_short" || action.channel === "youtube_video") {

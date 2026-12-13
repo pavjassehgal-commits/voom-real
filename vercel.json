@@ -27,7 +27,10 @@
       "feature/track-a-make-one-post": false,
       "feature/track-a8b-unified-library": false,
       "feature/track-a3-teach-mara": false,
-      "feature/track-a-calendar-links": false
+      "feature/track-a-calendar-links": false,
+      "feature/postonce-tiktok-adapter": false,
+      "feature/postonce-prod-integration": false,
+      "integration/postonce-publishing-off": false
     }
   },
   "crons": [
