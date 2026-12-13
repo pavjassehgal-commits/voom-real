@@ -5,12 +5,24 @@ export type DeferredFeature = "email" | "campaigns" | "contacts" | "youtube";
 export const DEFERRED_FEATURES_VISIBLE = process.env.NEXT_PUBLIC_VOOM_DEFERRED_FEATURES === "1";
 
 export function featureVisible(feature: DeferredFeature, ownedHistory = false, enabled = DEFERRED_FEATURES_VISIBLE): boolean {
-  // Existing channel owners retain management/selection access, including disconnected history.
-  return enabled || ((feature === "youtube" || feature === "email") && ownedHistory);
+  // Existing users keep what they already use: a selected/connected channel
+  // (including disconnected history) or their own campaign/contact records.
+  // Only features an account has never used are hidden.
+  return enabled || ownedHistory;
 }
 
-export function discoveryHrefVisible(href: string, enabled = DEFERRED_FEATURES_VISIBLE): boolean {
-  if (/^\/app\/(campaigns|contacts)(?:[/?#]|$)/.test(href)) return enabled;
+/** Whether this owner already uses Campaigns/Contacts (booleans only; see discovery-usage.ts). */
+export interface DiscoveryUsage { campaigns: boolean; contacts: boolean }
+export const NO_DISCOVERY_USAGE: DiscoveryUsage = Object.freeze({ campaigns: false, contacts: false });
+
+/** Contacts stay discoverable for owners with contacts, audiences or any campaign history. */
+export function discoveryUsageFrom(records: { campaigns: boolean; contacts: boolean; audiences: boolean }): DiscoveryUsage {
+  return { campaigns: records.campaigns, contacts: records.contacts || records.audiences || records.campaigns };
+}
+
+export function discoveryHrefVisible(href: string, enabled = DEFERRED_FEATURES_VISIBLE, usage: DiscoveryUsage = NO_DISCOVERY_USAGE): boolean {
+  if (/^\/app\/campaigns(?:[/?#]|$)/.test(href)) return featureVisible("campaigns", usage.campaigns, enabled);
+  if (/^\/app\/contacts(?:[/?#]|$)/.test(href)) return featureVisible("contacts", usage.contacts, enabled);
   return true; // Legacy routes still resolve; this only filters discovery links.
 }
 

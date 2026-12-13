@@ -8,7 +8,9 @@ import { Icon } from "../icons";
 import { IconBtn, cx } from "../ui/primitives";
 import { automationModeStatusLine } from "@/lib/voom/automation";
 import { isPlainEscape } from "@/lib/voom/focus-trap";
-import { NAV, UTILITY_NAV, primaryNavId } from "./nav";
+import { UTILITY_NAV, navFor, primaryNavId } from "./nav";
+import { sidebarChannelCount, type ChannelStatuses } from "./channel-count";
+import { NO_DISCOVERY_USAGE, type DiscoveryUsage } from "@/lib/voom/feature-visibility";
 import { useWorkflowCounts } from "./Topbar";
 import { VoomLogo } from "./VoomLogo";
 
@@ -22,14 +24,17 @@ import { VoomLogo } from "./VoomLogo";
  * - Accessible: semantic nav, keyboard focus, aria-current.
  * - Responsive: an overlay drawer below `md`, sticky card from `md` up.
  */
-export function Sidebar() {
+export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: DiscoveryUsage } = {}) {
   const { sideOpen, plan, automationMode, displayName, email } = useVoomState();
   const { brand } = useVoomState();
   const { goTo, toggleSidebar } = useVoomActions();
   const pathname = usePathname();
   const active = primaryNavId(pathname);
   const { attention } = useWorkflowCounts();
-  const channels = useConnectedChannels();
+  const statuses = useConnectedChannels();
+  const youTubeSelected = (brand.channels ?? []).some((channel) => channel.trim().toLowerCase() === "youtube");
+  const channels = statuses ? sidebarChannelCount(statuses, youTubeSelected) : null;
+  const nav = navFor(discovery);
   const asideRef = useRef<HTMLElement>(null);
   const desktop = useDesktopLayout();
 
@@ -93,7 +98,7 @@ export function Sidebar() {
           {/* Navigation */}
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
             <nav className="flex flex-col gap-4" aria-label="Main">
-              {NAV.map((group) => (
+              {nav.map((group) => (
                 <div key={group.g}>
                   {group.g && <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--sidebar-text-3)]">
                     {group.g}
@@ -207,9 +212,10 @@ export function Sidebar() {
 }
 
 /**
- * Real social connection status for the workspace card: the same four
- * channels the Channels screen counts (SOCIAL_CHANNEL_READINESS_ORDER —
- * Instagram, TikTok, YouTube, LinkedIn), read from their own status routes
+ * Real social connection status for the workspace card: the same channels
+ * the Channels screen counts (SOCIAL_CHANNEL_READINESS_ORDER — Instagram,
+ * TikTok, YouTube, LinkedIn; YouTube only where Channels shows it, see
+ * sidebarChannelCount), read from their own status routes
  * once per page session and again when a connection changes. TikTok and
  * YouTube count as connected only with the publishing scope; LinkedIn's
  * status route already reports connected only with w_member_social. Known
@@ -217,34 +223,38 @@ export function Sidebar() {
  * counts only publish-ready accounts (its status route has no readiness).
  * Returns null until known, so nothing is shown rather than a guess.
  */
-type ChannelCount = { connected: number; total: number } | null;
-let channelCount: ChannelCount = null;
+let channelStatuses: ChannelStatuses | null = null;
 let channelInFlight: Promise<void> | null = null;
 const channelListeners = new Set<() => void>();
 
-async function readStatus(path: string, scope?: string): Promise<boolean> {
+type StatusView = { connected?: boolean; scopes?: string[]; status?: string; channelId?: string | null; connectedAt?: string | null };
+
+async function readStatus(path: string, scope?: string): Promise<{ connected: boolean; connection: StatusView | null }> {
   try {
     const response = await fetch(path, { cache: "no-store" });
-    if (!response.ok) return false;
-    const body = (await response.json()) as { connection?: { connected?: boolean; scopes?: string[] } | null };
-    const connection = body.connection;
-    if (!connection?.connected) return false;
-    return scope ? Boolean(connection.scopes?.includes(scope)) : true;
+    if (!response.ok) return { connected: false, connection: null };
+    const body = (await response.json()) as { connection?: StatusView | null };
+    const connection = body.connection ?? null;
+    if (!connection?.connected) return { connected: false, connection };
+    return { connected: scope ? Boolean(connection.scopes?.includes(scope)) : true, connection };
   } catch {
-    return false;
+    return { connected: false, connection: null };
   }
 }
 
 function refreshChannels() {
   if (channelInFlight) return;
   channelInFlight = (async () => {
-    const results = await Promise.all([
+    const [instagram, tiktok, youtube, linkedin] = await Promise.all([
       readStatus("/api/integrations/instagram/status"),
       readStatus("/api/integrations/tiktok/status", "video.publish"),
       readStatus("/api/integrations/youtube/status", "https://www.googleapis.com/auth/youtube.upload"),
       readStatus("/api/integrations/linkedin/status"),
     ]);
-    channelCount = { connected: results.filter(Boolean).length, total: results.length };
+    channelStatuses = {
+      instagram: instagram.connected, tiktok: tiktok.connected, youtube: youtube.connected, linkedin: linkedin.connected,
+      youTubeConnection: youtube.connection,
+    };
     channelListeners.forEach((listener) => listener());
     channelInFlight = null;
   })();
@@ -253,15 +263,15 @@ function refreshChannels() {
 function subscribeChannels(listener: () => void) {
   channelListeners.add(listener);
   if (channelListeners.size === 1) window.addEventListener("voom:instagram-changed", refreshChannels);
-  if (!channelCount) refreshChannels();
+  if (!channelStatuses) refreshChannels();
   return () => {
     channelListeners.delete(listener);
     if (channelListeners.size === 0) window.removeEventListener("voom:instagram-changed", refreshChannels);
   };
 }
 
-function useConnectedChannels(): ChannelCount {
-  return useSyncExternalStore(subscribeChannels, () => channelCount, () => null);
+function useConnectedChannels(): ChannelStatuses | null {
+  return useSyncExternalStore(subscribeChannels, () => channelStatuses, () => null);
 }
 
 /** True from the md breakpoint (768px), where the sidebar is a sticky card rather than a drawer. */

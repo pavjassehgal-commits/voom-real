@@ -65,6 +65,7 @@ export function PlanWorkspace({
   channelReadiness = [],
   attentionDecisions = EMPTY_DECISIONS,
   attentionOutsideHorizon = EMPTY_PLAN_FACTS,
+  campaignsInUse = false,
 }: {
   initial: WorkflowSnapshot;
   ownerId?: string;
@@ -76,6 +77,8 @@ export function PlanWorkspace({
   uncoveredDates?: string[];
   /** Existing connection truth per selected social channel (never assumed). */
   channelReadiness?: ChannelReadiness[];
+  /** This owner already has campaign records (discovery only; see discovery-usage.ts). */
+  campaignsInUse?: boolean;
 }) {
   const [workspace, setWorkspace] = useState<{ ownerId: string; snapshot: WorkflowSnapshot; counts: PlanAttention["counts"] | null }>({ ownerId, snapshot: initial, counts: null });
   const snapshot = workspace.ownerId === ownerId ? workspace.snapshot : initial;
@@ -391,7 +394,7 @@ export function PlanWorkspace({
         <Link href="/app/today" className="font-semibold text-[var(--brand-ink)] hover:underline">Today</Link>,{" "}
         <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link> and the{" "}
         <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
-        {featureVisible("campaigns") && <>Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
+        {featureVisible("campaigns", campaignsInUse) && <>Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
         <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.</>}
       </p>
 

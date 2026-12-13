@@ -113,9 +113,17 @@ function Para({ children, empty }: { children?: string | string[]; empty: string
   return value ? <p className="whitespace-pre-line text-[14px] leading-relaxed text-text">{value}</p> : <p className="text-[13.5px] text-text-3">{empty}</p>;
 }
 
+/**
+ * Brand chips hold the owner's own words (products, audiences, asset tags), so
+ * one long entry must wrap inside the card instead of widening the page on a
+ * phone. Only these Brand chips opt in; the shared Badge keeps its one-line,
+ * non-shrinking behaviour everywhere else.
+ */
+const BRAND_CHIP_WRAP = "max-w-full min-w-0 !shrink !whitespace-normal text-left [overflow-wrap:anywhere]";
+
 function ChipList({ items, empty }: { items: string[]; empty: string }) {
   if (!items.length) return <p className="text-[13.5px] text-text-3">{empty}</p>;
-  return <div className="flex flex-wrap gap-1.5">{items.map((item) => <Badge key={item} tone="t-brand">{item}</Badge>)}</div>;
+  return <div className="flex min-w-0 flex-wrap gap-1.5">{items.map((item) => <Badge key={item} tone="t-brand" className={BRAND_CHIP_WRAP}>{item}</Badge>)}</div>;
 }
 
 function Toggle({ options, selected, onChange, disabled }: { options: readonly string[]; selected: string[]; onChange: (next: string[]) => void; disabled?: boolean }) {
@@ -473,7 +481,7 @@ function SectionView({ id, values, plan, automation, starterEligible, mode, onCo
                       <AssetThumb url={previews?.[asset.path]} label={asset.description || title} />
                       <div className="min-w-0 text-[13.5px]">
                         <p>{asset.description || <span className="text-text-3">No description yet.</span>}{asset.describedBy === "mara" ? <Badge tone="t-brand" className="ml-1.5">MARA&apos;s guess</Badge> : null}</p>
-                        {asset.chips.length ? <div className="mt-1 flex flex-wrap gap-1">{asset.chips.map((chip) => <Badge key={chip} tone="t-grey">{chip}</Badge>)}</div> : null}
+                        {asset.chips.length ? <div className="mt-1 flex min-w-0 flex-wrap gap-1">{asset.chips.map((chip) => <Badge key={chip} tone="t-grey" className={BRAND_CHIP_WRAP}>{chip}</Badge>)}</div> : null}
                         {asset.look ? <p className="mt-1 text-[12.5px] text-text-3">{asset.look}</p> : null}
                       </div>
                     </li>

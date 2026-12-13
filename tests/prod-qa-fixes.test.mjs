@@ -67,7 +67,9 @@ test('F4: the sidebar counts the same four channels as the Channels screen', asy
   const readiness = source('lib/social/readiness.ts');
   const order = JSON.parse(readiness.match(/SOCIAL_CHANNEL_READINESS_ORDER[^=]*=\s*(\[[^\]]+\])/)[1].replace(/'/g, '"'));
   assert.deepEqual(routes, order, 'one status read per Channels-screen channel, in the same order');
-  assert.match(sidebar, /total: results\.length/);
+  // Track A integration: the total follows the Channels screen's YouTube rule (shared helper).
+  assert.match(sidebar, /sidebarChannelCount\(statuses, youTubeSelected\)/);
+  assert.match(source('components/voom/shell/channel-count.ts'), /\[statuses\.instagram, statuses\.tiktok, \.\.\.\(showYouTube \? \[statuses\.youtube\] : \[\]\), statuses\.linkedin\]/);
   assert.match(sidebar, /readStatus\("\/api\/integrations\/tiktok\/status", "video\.publish"\)/, 'TikTok publish-scope rule unchanged');
   assert.match(sidebar, /readStatus\("\/api\/integrations\/youtube\/status", "https:\/\/www\.googleapis\.com\/auth\/youtube\.upload"\)/, 'YouTube upload-scope rule unchanged');
   assert.doesNotMatch(sidebar, /from "@\/lib\/social\/readiness"/, 'the client sidebar never imports the server readiness module');

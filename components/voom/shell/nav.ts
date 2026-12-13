@@ -1,4 +1,4 @@
-import { discoveryHrefVisible } from "../../../lib/voom/feature-visibility.ts";
+import { discoveryHrefVisible, DEFERRED_FEATURES_VISIBLE, NO_DISCOVERY_USAGE, type DiscoveryUsage } from "../../../lib/voom/feature-visibility.ts";
 
 export interface NavItem {
   id: string;
@@ -24,11 +24,17 @@ export const PRIMARY_NAV: NavItem[] = [
   { id: "brand", n: "Brand", i: "heart" },
 ];
 
-// No extra headings or invented groups in the blueprint menu.
-export const NAV: NavGroup[] = [{ g: "", items: [...PRIMARY_NAV,
-  { id: "campaigns", n: "Campaigns", i: "mail" },
-  { id: "contacts", n: "Contacts", i: "users" },
-].filter(item => discoveryHrefVisible(`/app/${item.id}`)) }];
+// No extra headings or invented groups in the blueprint menu. Campaigns and
+// Contacts appear only for owners who already use them (or when the build
+// switch shows deferred features to everyone).
+export function navFor(usage: DiscoveryUsage = NO_DISCOVERY_USAGE, enabled = DEFERRED_FEATURES_VISIBLE): NavGroup[] {
+  return [{ g: "", items: [...PRIMARY_NAV,
+    { id: "campaigns", n: "Campaigns", i: "mail" },
+    { id: "contacts", n: "Contacts", i: "users" },
+  ].filter(item => discoveryHrefVisible(`/app/${item.id}`, enabled, usage)) }];
+}
+/** The menu for an owner with no Campaigns/Contacts history. */
+export const NAV: NavGroup[] = navFor();
 export const UTILITY_NAV: NavItem[] = [
   { id: "connections", n: "Channels", i: "share" },
   { id: "settings", n: "Settings", i: "settings" },

@@ -23,6 +23,7 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
         if(method==='PUT')saved[account]=body.note.trim();
         response={ownerId:account,week:'2026-11-30',until:'2026-12-06',note:saved[account]??''};
       }else if(String(url)==='/api/plan/weekly')response={ownerId:account,today:'2026-12-03',until:'2026-12-09',rows:[]};
+      else if(String(url)==='/api/plan/one-off')response={ownerId:account,items:[],limited:false}; // Track A One-off panel (read-only)
       else if(String(url).startsWith('/api/voom/workflow'))response={ownerId:account,snapshot:snapshot(),attention:{counts}};
       else if(String(url)==='/api/plan' && method==='POST')response={snapshot:snapshot(),outcome:{state:'already_up_to_date',added:0,horizonStart:'2026-12-03',horizonEnd:'2026-12-09',addedChannelFormats:[]}};
       else throw new Error('Unexpected request '+url);

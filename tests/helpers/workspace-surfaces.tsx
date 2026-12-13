@@ -146,6 +146,8 @@ export function planSurface(): ReactNode {
       initial={planSnapshot()}
       uncoveredDates={["2026-09-27"]}
       channelReadiness={channelReadiness()}
+      // An established owner with campaign records: the Campaigns cross-link stays (Track A integration).
+      campaignsInUse
     />
   );
 }

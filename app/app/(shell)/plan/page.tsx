@@ -5,6 +5,7 @@ import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { attentionDecisions, attentionPlanFacts } from "@/lib/voom/attention-server";
+import { getDiscoveryUsage } from "@/lib/voom/discovery-usage";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,10 @@ export default async function PlanPage() {
   // Channel readiness is a separate owner-scoped read: it runs concurrently
   // with the shared operating-data read instead of after it.
   const user = await getCurrentUser();
-  const [data, readiness] = await Promise.all([
+  const [data, readiness, discovery] = await Promise.all([
     getOperatingData(),
     user ? readSocialChannelReadiness(createAdminClient(), user.id) : Promise.resolve(null),
+    getDiscoveryUsage(),
   ]);
   if (!data) return null;
   const snapshot = marketingPlanSnapshot(data.snapshot);
@@ -34,6 +36,7 @@ export default async function PlanPage() {
       initial={snapshot}
       uncoveredDates={(data.coordinator?.gaps ?? []).map((gap) => gap.date)}
       channelReadiness={readiness ?? []}
+      campaignsInUse={discovery.campaigns}
       attentionDecisions={attentionDecisions(data.actions, data.snapshot)}
       attentionOutsideHorizon={data.snapshot.items.filter((item) => !inView.has(item.draftId)).map(attentionPlanFacts)}
     />

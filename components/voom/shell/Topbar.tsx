@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFERRED_FEATURES_VISIBLE } from "@/lib/voom/feature-visibility";
+import { NO_DISCOVERY_USAGE, type DiscoveryUsage } from "@/lib/voom/feature-visibility";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -55,7 +55,7 @@ export function useWorkflowCounts(): WorkflowCounts {
  * campaigns, contacts and audiences (server route `/api/search`). No demo
  * data and no dead control: results link to the real screens.
  */
-function AppSearch() {
+function AppSearch({ discovery }: { discovery: DiscoveryUsage }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [groups, setGroups] = useState<SearchGroup[]>([]);
@@ -134,7 +134,7 @@ function AppSearch() {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        placeholder={DEFERRED_FEATURES_VISIBLE ? "Search content, campaigns, contacts…" : "Search content…"}
+        placeholder={discovery.campaigns && discovery.contacts ? "Search content, campaigns, contacts…" : discovery.contacts ? "Search content, contacts…" : "Search content…"}
         aria-label="Search your workspace"
         aria-keyshortcuts="Meta+K Control+K"
         className="h-[44px] w-full rounded-[14px] border border-line bg-surface pl-[44px] pr-14 text-[14px] text-text outline-none placeholder:text-text-3 transition focus:border-[var(--brand-line)] focus:shadow-[0_0_0_4px_var(--brand-soft)]"
@@ -173,7 +173,7 @@ function AppSearch() {
   );
 }
 
-export function Topbar() {
+export function Topbar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: DiscoveryUsage } = {}) {
   const router = useRouter();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -236,7 +236,7 @@ export function Topbar() {
         <span className="text-[19px] font-bold tracking-[-0.03em] text-text">voom</span>
       </div>
 
-      <AppSearch />
+      <AppSearch discovery={discovery} />
 
       <div className="flex-1" />
 

@@ -402,7 +402,7 @@ test("Marketing Plan shows the real horizon, the real mix and the connection tru
   // Uncovered dates come from the coordinator, and connection limits are stated.
   assert.match(text, /uncovered date/, "the coordinator's uncovered dates are surfaced");
   assert.match(text, /not connected/, "an unconnected channel is never implied to be publishable");
-  // Email keeps its own cadence and never fills a social slot.
+  // Email keeps its own cadence and never fills a social slot (shown to owners who use Campaigns).
   assert.match(text, /Email keeps its own cadence/);
 });
 

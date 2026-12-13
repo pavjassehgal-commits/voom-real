@@ -9,7 +9,9 @@ for (const enabled of [false, true]) test(`shared discovery policy: switch ${ena
   for (const feature of ['email', 'campaigns', 'contacts', 'youtube']) assert.equal(featureVisible(feature, false, enabled), enabled);
   assert.equal(featureVisible('youtube', true, enabled), true);
   assert.equal(featureVisible('email', true, enabled), true);
-  assert.equal(featureVisible('contacts', true, enabled), enabled);
+  // 2026-12-13 owner decision: existing Campaigns/Contacts users keep them too.
+  assert.equal(featureVisible('contacts', true, enabled), true);
+  assert.equal(featureVisible('campaigns', true, enabled), true);
   for (const path of ['/app/campaigns', '/app/campaigns?id=1', '/app/contacts#people']) assert.equal(discoveryHrefVisible(path, enabled), enabled);
   assert.equal(discoveryHrefVisible('/app/brand', enabled), true);
   const saved = ['YouTube', 'Email', 'Legacy channel'];
@@ -24,7 +26,7 @@ for (const flag of ['0', '1']) test(`real search route and navigation share buil
     import { registerHooks } from 'node:module';
     const calls=[];
     const owner='aaaaaaaa-0000-4000-8000-000000000001';
-    globalThis.db={from(table){const entry={table,filters:[]};calls.push(entry);const q={select(){return q},eq(k,v){entry.filters.push([k,v]);return q},or(){return q},order(){return q},limit(){return q},is(){return q},then(resolve){return Promise.resolve(resolve({data:[{id:owner,title:'Terrace',name:'Terrace',content:'Terrace',email:'fictional@example.invalid',status:'draft'}]}))}};return q}};
+    globalThis.db={from(table){const entry={table,filters:[]};calls.push(entry);const q={select(cols){entry.cols=cols;return q},eq(k,v){entry.filters.push([k,v]);return q},or(){return q},order(){return q},limit(){return q},is(){return q},then(resolve){return Promise.resolve(resolve({data:entry.cols==='id'?[]:[{id:owner,title:'Terrace',name:'Terrace',content:'Terrace',email:'fictional@example.invalid',status:'draft'}]}))}};return q}};
     registerHooks({resolve(s,c,next){const source=s==='@/lib/voom/server-data'?'export async function getCurrentUser(){return {id:"'+owner+'"}}':s==='@/utils/supabase/server'?'export async function createClient(){return globalThis.db}':null;return source?{url:'data:text/javascript,'+encodeURIComponent(source),shortCircuit:true}:next(s,c)}});
     const {GET}=await import('./app/api/search/route.ts');
     const response=await GET(new Request('https://qa.invalid/api/search?q=terr'));
@@ -35,7 +37,10 @@ for (const flag of ['0', '1']) test(`real search route and navigation share buil
   `;
   const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('../', import.meta.url), env: { ...process.env, NEXT_PUBLIC_VOOM_DEFERRED_FEATURES: flag }, encoding: 'utf8' }));
   assert.equal(result.status, 200);
-  const tables = result.calls.map(x => x.table);
+  // Usage reads (select id, one row) decide discovery for owners with no Campaigns/Contacts history.
+  const usageReads = result.calls.filter(x => x.cols === 'id');
+  assert.deepEqual(usageReads.map(x => x.table), flag === '0' ? ['voom_campaigns', 'contacts', 'audiences'] : []);
+  const tables = result.calls.filter(x => x.cols !== 'id').map(x => x.table);
   assert.deepEqual(tables, flag === '0' ? ['mara_drafts', 'content_calendar_items'] : ['mara_drafts', 'content_calendar_items', 'voom_campaigns', 'contacts', 'audiences']);
   for (const call of result.calls) assert.deepEqual(call.filters[0], [call.table === 'contacts' || call.table === 'audiences' ? 'owner_id' : 'owner_user_id', 'aaaaaaaa-0000-4000-8000-000000000001']);
   assert.deepEqual(result.body.groups.map(x => x.label), flag === '0' ? ['Content', 'Calendar'] : ['Content', 'Calendar', 'Campaigns', 'Contacts', 'Audiences']);

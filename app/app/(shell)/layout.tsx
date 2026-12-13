@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/voom/shell/AppShell";
 import { getBusinessRecord } from "@/lib/voom/server-data";
+import { getDiscoveryUsage } from "@/lib/voom/discovery-usage";
 
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const business = await getBusinessRecord();
@@ -9,5 +10,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
     redirect("/app/onboarding");
   }
 
-  return <AppShell>{children}</AppShell>;
+  // Booleans only: whether this owner already uses Campaigns/Contacts.
+  const discovery = await getDiscoveryUsage();
+  return <AppShell discovery={discovery}>{children}</AppShell>;
 }

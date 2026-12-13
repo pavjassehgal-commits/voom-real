@@ -36,9 +36,10 @@ test('one-off Plan browser: load, refresh, error/retry, exact editor, owner swit
   const html=withClientBundle(await documentFrom('<main class="voom-shell mx-auto max-w-5xl p-4"><div id="root"></div></main>'),fixtureBundle());
   let results;
   try{results=await measureRenderedPages([440,1280].map(width=>({name:String(width),width,height:956,html,evaluate:`(async()=>{
+    // Read only the rendered app root: body text also contains the inline bundle's source strings.
     const wait=()=>new Promise(r=>setTimeout(r,100));
     const until=async(fn)=>{for(let i=0;i<60;i++){if(fn())return;await wait()}throw Error('Timed out waiting for fixture state')};
-    await until(()=>document.body.textContent.includes('Terrace Coffee — fictional draft')&&!document.body.textContent.includes('Updating one-off posts'));
+    await until(()=>document.getElementById('root').textContent.includes('Terrace Coffee — fictional draft')&&!document.getElementById('root').textContent.includes('Updating one-off posts'));
     const initial=document.querySelector('section').textContent;
     document.querySelector('section button').click();await wait();
     const editor=document.querySelector('[data-editor]').textContent;
@@ -53,7 +54,7 @@ test('one-off Plan browser: load, refresh, error/retry, exact editor, owner swit
     window.__mode='ok';window.__items=[];window.__render('owner-B');
     await until(()=>document.querySelector('section').textContent.includes('No active one-off posts'));
     window.__wait[0]();await wait();
-    return {initial,editor,failureHidden,ownerClean:!document.body.textContent.includes('Saved text update')&&!document.body.textContent.includes('STALE A RESPONSE'),calls:window.__calls,overflow:document.documentElement.scrollWidth>innerWidth};
+    return {initial,editor,failureHidden,ownerClean:!document.getElementById('root').textContent.includes('Saved text update')&&!document.getElementById('root').textContent.includes('STALE A RESPONSE'),calls:window.__calls,overflow:document.documentElement.scrollWidth>innerWidth};
   })()`})));}catch(error){if(error instanceof RenderedSurfaceUnavailable)return t.skip(error.message);throw error}
   for(const result of results){
     assert.equal(result.evaluateError,null);

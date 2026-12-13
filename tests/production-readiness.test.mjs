@@ -266,7 +266,8 @@ test("the top-bar search is a real owner-scoped search over existing data", asyn
   }
   assert.match(topbar, /api\/search/);
   assert.doesNotMatch(topbar, /isn't available in this version/);
-  assert.match(topbar, /placeholder=\{DEFERRED_FEATURES_VISIBLE \? "Search content, campaigns, contacts…" : "Search content…"\}/);
+  // Track A integration: the placeholder names only what this owner can search.
+  assert.match(topbar, /placeholder=\{discovery\.campaigns && discovery\.contacts \? "Search content, campaigns, contacts…" : discovery\.contacts \? "Search content, contacts…" : "Search content…"\}/);
   // No dead "read-only" search input remains.
   assert.equal(/readOnly/.test(topbar), false);
 });
