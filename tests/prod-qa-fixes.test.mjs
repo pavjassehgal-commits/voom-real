@@ -37,3 +37,24 @@ test('F1: the decision summary says "to review", never "waiting", and Waiting on
   assert.match(empty, />0 to review</);
   assert.match(empty, /Nothing needs you right now/);
 });
+
+// ── F3 · Saved-name greeting and phone wrapping ─────────────────────────────
+test('F3: Home greets with the saved name, else a clean email prefix, else "there"', async () => {
+  const { greetingName } = await import('../lib/voom/greeting-name.ts');
+  assert.equal(greetingName('Tester', 'alexmorgan+qa@example.com'), 'Tester');
+  assert.equal(greetingName('  Priya Shah  ', 'x@y.com'), 'Priya', 'first word of the saved name');
+  assert.equal(greetingName('', 'alexmorgan+qa@example.com'), 'Alexmorgan', 'the +alias never reaches the greeting');
+  assert.equal(greetingName(null, 'jane.doe@example.com'), 'Jane');
+  assert.equal(greetingName(null, '_x@example.com'), 'X', 'leading separators are skipped');
+  assert.equal(greetingName('   ', null), 'there');
+  assert.equal(greetingName(null, null), 'there');
+  const page = source('app/app/(shell)/today/page.tsx');
+  assert.match(page, /greetingName\(profile\?\.display_name, data\.user\.email\)/);
+  assert.match(page, /getProfileRecord\(\)\.catch\(\(\) => null\)/, 'a profile read failure never breaks Home');
+  assert.doesNotMatch(page, /readDisplayName/);
+});
+
+test('F3: the greeting heading wraps long names on phones', () => {
+  const dashboard = source('components/voom/today/TodayDashboard.tsx');
+  assert.match(dashboard, /<h1 className="break-words [^"]*\[overflow-wrap:anywhere\]">\s*\{greeting\}, \{firstName\}/);
+});

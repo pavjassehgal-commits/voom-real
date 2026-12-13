@@ -112,7 +112,7 @@ export function TodayDashboard({
     <div className="today-v3 relative flex min-w-0 flex-col gap-5">
       <header className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <h1 className="text-[clamp(1.75rem,3vw,2rem)] font-bold leading-[1.15] tracking-[-0.04em] text-text">
+          <h1 className="break-words text-[clamp(1.75rem,3vw,2rem)] font-bold leading-[1.15] tracking-[-0.04em] text-text [overflow-wrap:anywhere]">
             {greeting}, {firstName}
           </h1>
           <p className="mt-0.5 text-[15px] text-text-2 sm:text-[16px]">{needsYou && needsYou.count > 0

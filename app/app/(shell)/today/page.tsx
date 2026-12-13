@@ -14,6 +14,8 @@ import { createClient } from "@/utils/supabase/server";
 import { loadBrandKitHistory } from "@/lib/brand/read";
 import { brandHubValues } from "@/lib/brand/sections";
 import { teachMaraChecklist, type TeachMaraChecklist } from "@/lib/voom/teach-mara";
+import { greetingName } from "@/lib/voom/greeting-name";
+import { getProfileRecord } from "@/lib/voom/server-data";
 
 export const dynamic = "force-dynamic";
 
@@ -31,13 +33,14 @@ export default async function TodayPage() {
   // The performance report was read once by the shared operating-data read and
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
-  const [performance, channels, scheduledItems, teachMara] = await Promise.all([
+  const [performance, channels, scheduledItems, teachMara, profile] = await Promise.all([
     data.performance, readChannels(data.user.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
+    getProfileRecord().catch(() => null),
   ]);
   const view = buildTodayView(data.snapshot, data.summary, data.coordinator, scheduledItems);
-  const displayName = readDisplayName(data.user.email);
+  const displayName = greetingName(profile?.display_name, data.user.email);
   const now = new Date();
   const timeZone = data.snapshot.timeZone;
   const metrics = buildTodayMetrics(performance.items, now, timeZone);
@@ -121,12 +124,6 @@ function recentContent(
       stats: metrics ? { likes: metrics.likes ?? null, comments: metrics.comments ?? null, shares: metrics.shares ?? null } : null,
     };
   });
-}
-
-function readDisplayName(email?: string | null) {
-  const local = email?.split("@")[0]?.trim();
-  const first = local ? local.split(/[._-]/)[0] : "there";
-  return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
 function greetingFor(now: Date, timeZone: string) {
