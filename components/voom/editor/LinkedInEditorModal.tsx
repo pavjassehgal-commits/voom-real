@@ -96,7 +96,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const head = <ModalHead title={editorRulesFor("linkedin_text")?.label ?? "LinkedIn Post"} sub="Text post · public on your personal LinkedIn profile" onClose={close} />;
   if (!draft) {
     return (
-      <ModalShell wide maxWidth={640}>
+      <ModalShell wide maxWidth={640} escapeToClose={false}>
         {head}
         <ModalBody>
           {error ? <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>
@@ -129,7 +129,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const statusLabel = job ? job.status.replaceAll("_", " ") : draft.status === "approved" ? "approved" : rejected ? "rejected" : "draft";
 
   return (
-    <ModalShell wide maxWidth={640}>
+    <ModalShell wide maxWidth={640} escapeToClose={false}>
       {head}
       <ModalBody>
         {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}

@@ -464,7 +464,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const formatChoices = post?.kind === "story" ? (["9:16"] as PostFormat[]) : (POST_FORMATS as readonly PostFormat[]).filter((value) => value !== "9:16");
 
   return (
-    <ModalShell wide maxWidth={760}>
+    <ModalShell wide maxWidth={760} escapeToClose={false}>
       <ModalHead
         title={
           <>

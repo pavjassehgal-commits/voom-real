@@ -35,7 +35,7 @@ export function UnifiedEditor({ draftId, kind, editor, channel, onChanged }: {
 function UnsupportedEditor() {
   const { close } = useModal();
   return (
-    <ModalShell wide maxWidth={520}>
+    <ModalShell wide maxWidth={520} escapeToClose={false}>
       <ModalHead title="Can't edit this here" sub="Nothing was changed." onClose={close} />
       <ModalBody>
         <p role="alert" className="text-sm text-text-2">Voom doesn&apos;t recognise this kind of post, so it won&apos;t guess which editor to use. Refresh and try again.</p>

@@ -16,6 +16,7 @@ import { logout as logoutAction } from "@/app/app/actions";
 import { signOutAcrossTabs } from "@/lib/voom/account-boundary";
 
 import { workflowCountStore, NO_WORKFLOW_COUNTS, type WorkflowCounts } from "@/lib/voom/workflow-counts";
+import { isPlainEscape } from "@/lib/voom/focus-trap";
 
 interface SearchGroup {
   label: string;
@@ -199,6 +200,18 @@ export function Topbar() {
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, [closeMenu]);
+
+  // Escape closes the account menu and returns focus to the avatar button.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isPlainEscape(event)) return;
+      closeMenu();
+      menuRef.current?.querySelector<HTMLElement>('[aria-label="Account menu"]')?.focus({ preventScroll: true });
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen, closeMenu]);
 
   const planName = getPlanConfig(plan === "max" ? "max" : plan === "pro" ? "pro" : "free").name;
 

@@ -154,7 +154,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
   if (!draft) {
     return (
-      <ModalShell wide maxWidth={640}>
+      <ModalShell wide maxWidth={640} escapeToClose={false}>
         <ModalHead title="Content" sub="Loading…" onClose={close} />
         <ModalBody>
           {error
@@ -177,7 +177,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
   if (posting && draft.channel === "tiktok") {
     return (
-      <ModalShell wide maxWidth={640}>
+      <ModalShell wide maxWidth={640} escapeToClose={false}>
         <ModalHead title="Post to TikTok" sub="Review and confirm before Voom sends anything" onClose={() => setPosting(false)} />
         <TikTokPostSheet
           draftId={draftId}
@@ -199,7 +199,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
     : null;
 
   return (
-    <ModalShell wide maxWidth={640}>
+    <ModalShell wide maxWidth={640} escapeToClose={false}>
       <ModalHead
         title={draft.typeLabel}
         sub="Planned inside Voom · approval is never publication"

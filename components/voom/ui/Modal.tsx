@@ -1,21 +1,99 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
+import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
 import { Icon } from "../icons";
 import { IconBtn, cx } from "./primitives";
 
+/** The id ModalHead gives its title, so the dialog is announced by name. */
+const ModalTitleId = createContext<string | undefined>(undefined);
+
+/**
+ * The single host every Voom dialog renders into. It is announced as a modal
+ * dialog, moves focus inside on open, keeps Tab / Shift+Tab inside, returns
+ * focus to whatever opened it, and closes on Escape — except in dialogs whose
+ * ModalShell opts out (the content editors, where Escape could lose unsaved
+ * work). Escape presses the dialog's own × button when it has one, so it
+ * closes exactly the way that button already does; otherwise it closes like a
+ * backdrop click. Backdrop behaviour itself is unchanged.
+ */
 export function ModalHost() {
   const { content, close } = useModal();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const isOpen = Boolean(content);
+
+  // Remember the opener before focus moves, and give it back on close.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    return () => {
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
+
+  // Move focus inside whenever new dialog content appears (unless it already has focus).
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!content || !dialog) return;
+    if (!document.getElementById(titleId)) {
+      const heading = dialog.querySelector<HTMLElement>("h1, h2, h3");
+      if (heading) dialog.setAttribute("aria-labelledby", heading.id || (heading.id = `${titleId}-h`));
+    } else dialog.setAttribute("aria-labelledby", titleId);
+    if (dialog.contains(document.activeElement)) return;
+    const focusables = focusableWithin(dialog);
+    const field = focusables.find((el) => el.matches("input, textarea, select, [contenteditable='true']"));
+    (field ?? focusables.find((el) => !el.hasAttribute("data-modal-close")) ?? focusables[0] ?? dialog).focus({ preventScroll: true });
+  }, [content, titleId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (event.key === "Tab") {
+        // Only the edges are handled, so native Tab inside a field (date-input
+        // segments, rich text) keeps working; focus never leaves the dialog.
+        const focusables = focusableWithin(dialog);
+        const current = focusables.indexOf(document.activeElement as HTMLElement);
+        const outside = !dialog.contains(document.activeElement) || document.activeElement === dialog;
+        const atEdge = current === (event.shiftKey ? 0 : focusables.length - 1);
+        if (!outside && !atEdge) return;
+        event.preventDefault();
+        const index = outside ? nextFocusIndex(-1, focusables.length, event.shiftKey) : nextFocusIndex(current, focusables.length, event.shiftKey);
+        (index < 0 ? dialog : focusables[index]).focus();
+        return;
+      }
+      if (!isPlainEscape(event)) return;
+      if (dialog.querySelector("[data-escape-close='false']")) return;
+      event.preventDefault();
+      const closeButton = dialog.querySelector<HTMLButtonElement>("[data-modal-close]:not([disabled])");
+      if (closeButton) closeButton.click();
+      else close();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, close]);
+
   if (!content) return null;
   return (
     <div
-      className="voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 backdrop-blur-[6px] sm:p-5"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className="voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 outline-none backdrop-blur-[6px] sm:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
     >
-      {content}
+      <ModalTitleId.Provider value={titleId}>{content}</ModalTitleId.Provider>
     </div>
   );
 }
@@ -23,16 +101,20 @@ export function ModalHost() {
 export function ModalShell({
   wide,
   maxWidth,
+  escapeToClose = true,
   children,
 }: {
   wide?: boolean;
   maxWidth?: number;
+  /** False for content editors: Escape must never discard unsaved work. */
+  escapeToClose?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
       className="max-h-[88dvh] w-full overflow-y-auto rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
       style={{ maxWidth: maxWidth ?? (wide ? 640 : 480) }}
+      data-escape-close={escapeToClose ? undefined : "false"}
     >
       {children}
     </div>
@@ -40,13 +122,14 @@ export function ModalShell({
 }
 
 export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: ReactNode; onClose: () => void }) {
+  const titleId = useContext(ModalTitleId);
   return (
     <div className="flex items-start justify-between gap-4 px-6 pt-6">
       <div className="min-w-0">
-        <h2 className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
+        <h2 id={titleId} className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
         {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-3">{sub}</p>}
       </div>
-      <IconBtn onClick={onClose} className="!h-8 !w-8 rounded-[9px] border border-line bg-surface-2">
+      <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-8 !w-8 rounded-[9px] border border-line bg-surface-2">
         <Icon name="x" size={14} />
       </IconBtn>
     </div>

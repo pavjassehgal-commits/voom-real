@@ -338,7 +338,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   const selectClass = "h-[46px] w-full rounded-xl border border-line bg-surface-2 px-3.5 text-[14.5px] text-text outline-none focus:border-brand focus:bg-surface focus:ring-4 focus:ring-[var(--brand-soft)]";
 
   return (
-    <ModalShell wide>
+    <ModalShell wide escapeToClose={false}>
       <ModalHead
         title="Email campaign"
         sub={id ? "Saved in Voom · refresh-safe" : "New draft — saved in Voom"}

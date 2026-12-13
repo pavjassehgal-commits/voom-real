@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useVoomActions, useVoomState, navPath } from "@/lib/voom/store";
 import { Icon } from "../icons";
 import { IconBtn, cx } from "../ui/primitives";
 import { automationModeStatusLine } from "@/lib/voom/automation";
+import { isPlainEscape } from "@/lib/voom/focus-trap";
 import { NAV, UTILITY_NAV, primaryNavId } from "./nav";
 import { useWorkflowCounts } from "./Topbar";
 import { VoomLogo } from "./VoomLogo";
@@ -29,6 +30,26 @@ export function Sidebar() {
   const active = primaryNavId(pathname);
   const { attention } = useWorkflowCounts();
   const channels = useConnectedChannels();
+  const asideRef = useRef<HTMLElement>(null);
+  const desktop = useDesktopLayout();
+
+  // Phone drawer: Escape closes it, focus moves in on open and back to the
+  // Open navigation button on close, and while hidden off-screen its links
+  // are inert so Tab cannot reach invisible navigation. The md+ sticky
+  // sidebar is never inert.
+  useEffect(() => {
+    if (!sideOpen || desktop) return;
+    asideRef.current?.querySelector<HTMLElement>('[aria-label="Close navigation"]')?.focus({ preventScroll: true });
+    function onKeyDown(event: KeyboardEvent) {
+      if (isPlainEscape(event)) toggleSidebar(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    const aside = asideRef.current;
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (aside?.contains(document.activeElement)) document.querySelector<HTMLElement>('[aria-label="Open navigation"]')?.focus({ preventScroll: true });
+    };
+  }, [sideOpen, desktop, toggleSidebar]);
 
   const planLabel = plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
   const workspaceName = brand.name?.trim() || displayName || "Your";
@@ -51,6 +72,8 @@ export function Sidebar() {
           sideOpen && "translate-x-0",
         )}
         aria-label="Primary navigation"
+        ref={asideRef}
+        inert={!desktop && !sideOpen ? true : undefined}
       >
         <div className="flex h-full min-h-0 flex-col rounded-[24px] border border-[var(--sidebar-line)] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] shadow-[var(--shadow-sm)]">
           {/* Brand */}
@@ -239,4 +262,16 @@ function subscribeChannels(listener: () => void) {
 
 function useConnectedChannels(): ChannelCount {
   return useSyncExternalStore(subscribeChannels, () => channelCount, () => null);
+}
+
+/** True from the md breakpoint (768px), where the sidebar is a sticky card rather than a drawer. */
+const DESKTOP_QUERY = "(min-width: 768px)";
+function subscribeDesktop(listener: () => void) {
+  const query = window.matchMedia(DESKTOP_QUERY);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+function useDesktopLayout(): boolean {
+  // Server render assumes desktop, so nothing is inert before hydration.
+  return useSyncExternalStore(subscribeDesktop, () => window.matchMedia(DESKTOP_QUERY).matches, () => true);
 }
