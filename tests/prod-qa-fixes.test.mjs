@@ -192,3 +192,33 @@ test('F2: a real dialog is announced, traps Tab, closes on Escape and returns fo
   assert.equal(v.editorText, 'unsaved words');
   assert.equal(v.focusAfterEditorClose, 'open-editor');
 });
+
+// ── F5 · Explain the YouTube fallback in Create ─────────────────────────────
+test('F5: a YouTube request without a connection is explained, never silently switched', async () => {
+  const oneOff = await import('../lib/voom/create/one-off.ts');
+  const off = { youtube: false }, on = { youtube: true };
+  for (const kind of ['youtube_short', 'youtube_video']) {
+    assert.equal(oneOff.unavailableOneOffChannel(kind, off), 'youtube');
+    assert.equal(oneOff.unavailableOneOffChannel(kind, on), null, 'offered once YouTube is connected');
+    assert.equal(oneOff.initialOneOffKind(kind, off), 'instagram_post', 'the accepted fallback itself is unchanged');
+    assert.equal(oneOff.initialOneOffKind(kind, on), kind);
+  }
+  for (const kind of ['instagram_post', 'reel', 'story', 'tiktok_video', 'linkedin_text', 'bogus', undefined, ['reel']]) {
+    assert.equal(oneOff.unavailableOneOffChannel(kind, off), null, String(kind));
+  }
+  assert.deepEqual(oneOff.oneOffChannels(off).map((entry) => entry.channel), ['instagram', 'linkedin', 'tiktok'], 'YouTube stays hidden without a connection');
+  const page = source('app/app/(shell)/studio/page.tsx');
+  assert.match(page, /unavailable=\{unavailableOneOffChannel\(kind, \{ youtube \}\)\}/);
+  assert.match(page, /from\("youtube_connections"\)\.select\("owner_user_id"\)/, 'still the only server read');
+});
+
+test('F5: Create renders the notice with a Connect YouTube link only when needed', async () => {
+  const { MakeOnePost } = await importApp('components/voom/create/MakeOnePost.tsx');
+  const notice = await renderInShell(h(MakeOnePost, { youtube: false, initialKind: 'instagram_post', unavailable: 'youtube' }));
+  assert.match(notice, /role="status"[^>]*>[\s\S]*YouTube appears here once a YouTube channel is connected/);
+  assert.match(notice, /href="\/app\/youtube"[^>]*>Connect YouTube</);
+  assert.doesNotMatch(notice, /value="youtube"/, 'YouTube is still not offered');
+  const plain = await renderInShell(h(MakeOnePost, { youtube: false }));
+  assert.doesNotMatch(plain, /YouTube appears here/);
+  assert.doesNotMatch(await renderInShell(h(MakeOnePost, { youtube: true, initialKind: 'youtube_short' })), /YouTube appears here/);
+});

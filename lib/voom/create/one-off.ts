@@ -137,6 +137,17 @@ export function oneOffCreateHref(kind?: OneOffKind): string {
  * this owner may use it (YouTube needs a connection); anything else starts on
  * an Instagram post, so a link can never reveal a hidden channel.
  */
+/**
+ * The hidden channel a requested format belongs to (today only YouTube, which
+ * Create offers once a YouTube channel is connected — the accepted Wave 2.2
+ * rule). Create shows a notice instead of switching formats silently; null
+ * when the request is offered, absent or unknown.
+ */
+export function unavailableOneOffChannel(requested: unknown, options: { youtube: boolean }): OneOffChannel | null {
+  if (oneOffChannels(options).some((entry) => entry.formats.some((format) => format.kind === requested))) return null;
+  return CHANNELS.find((entry) => entry.formats.some((format) => format.kind === requested))?.channel ?? null;
+}
+
 export function initialOneOffKind(requested: unknown, options: { youtube: boolean }): OneOffKind {
   for (const entry of oneOffChannels(options)) {
     if (entry.formats.some((format) => format.kind === requested)) return requested as OneOffKind;

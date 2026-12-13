@@ -19,7 +19,7 @@ import {
  * through the existing create routes and open the existing UnifiedEditor;
  * nothing is approved, scheduled or published from this screen.
  */
-export function MakeOnePost({ youtube, initialKind = "instagram_post" }: { youtube: boolean; initialKind?: OneOffKind }) {
+export function MakeOnePost({ youtube, initialKind = "instagram_post", unavailable = null }: { youtube: boolean; initialKind?: OneOffKind; unavailable?: OneOffChannel | null }) {
   const router = useRouter();
   const { open } = useModal();
   const channels = useMemo(() => oneOffChannels({ youtube }), [youtube]);
@@ -89,6 +89,13 @@ export function MakeOnePost({ youtube, initialKind = "instagram_post" }: { youtu
   return (
     <div className="mx-auto min-w-0 max-w-[720px] pb-24">
       <PageHeader title="Make one post" subtitle="A post outside the plan. It opens in the same editor and waits for your approval like any other post." />
+
+      {unavailable === "youtube" && (
+        <p role="status" className="voom-card mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 p-4 text-[14px] text-text-2">
+          <span className="min-w-0 flex-1">YouTube appears here once a YouTube channel is connected, so this opened as an Instagram post. Nothing was created.</span>
+          <Link href="/app/youtube" className={BTN.outline}>Connect YouTube</Link>
+        </p>
+      )}
 
       <form className="voom-card flex min-w-0 flex-col gap-6 p-5 sm:p-6" onSubmit={(event) => { event.preventDefault(); void make("manual"); }} aria-busy={busy !== null}>
         <fieldset className="min-w-0">

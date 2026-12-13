@@ -1,5 +1,5 @@
 import { MakeOnePost } from "@/components/voom/create/MakeOnePost";
-import { initialOneOffKind } from "@/lib/voom/create/one-off";
+import { initialOneOffKind, unavailableOneOffChannel } from "@/lib/voom/create/one-off";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createClient } from "@/utils/supabase/server";
 
@@ -21,5 +21,5 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   const { data, error } = await db.from("youtube_connections").select("owner_user_id").eq("owner_user_id", user.id).maybeSingle();
   const youtube = !error && Boolean(data);
   const { kind } = await searchParams;
-  return <MakeOnePost youtube={youtube} initialKind={initialOneOffKind(kind, { youtube })} />;
+  return <MakeOnePost youtube={youtube} initialKind={initialOneOffKind(kind, { youtube })} unavailable={unavailableOneOffChannel(kind, { youtube })} />;
 }
