@@ -56,7 +56,7 @@ export function MaraOverview({ mode, starterEligible = false, planId, timeZone, 
         <section className="voom-card p-5 sm:p-6" aria-labelledby="mara-decisions">
           <div className="flex items-center justify-between gap-3">
             <h2 id="mara-decisions" className="text-[18px] font-semibold text-text">Needs your decision</h2>
-            <span className="text-[13px] text-text-2">{decisions} waiting</span>
+            <span className="text-[13px] text-text-2">{decisions} to review</span>
           </div>
           {decisions === 0 ? <p className="mt-3 text-[14px] text-text-2">Nothing needs you right now. MARA will surface approvals, open dates and connection problems here.</p> : (
             <ul className="mt-4 space-y-3">

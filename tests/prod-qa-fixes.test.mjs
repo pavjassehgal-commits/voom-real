@@ -1,0 +1,39 @@
+// Production QA 2026-12-13 fixes (F1–F6): wording, dialog accessibility,
+// greeting name, channel count, YouTube notice and billing/Instagram copy.
+import './helpers/server-only-shim.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { importApp, react, renderToStaticMarkup } from './helpers/rendered-surface.mjs';
+
+const { createElement: h } = react;
+const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+async function renderInShell(node) {
+  const { Providers } = await importApp('app/app/Providers.tsx');
+  const { businessRecord } = await importApp('tests/helpers/shell-surface.tsx');
+  return renderToStaticMarkup(h(Providers, { initialDisplayName: 'Priya', initialEmail: 'priya@example.com', initialBusiness: businessRecord() }, node));
+}
+
+// ── F1 · MARA attention summary ─────────────────────────────────────────────
+async function renderMara(overrides = {}) {
+  const { MaraOverview } = await importApp('components/voom/mara/MaraOverview.tsx');
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${String(13 + i).padStart(2, '0')}`, gap: i === 0, items: [] }));
+  return renderInShell(h(MaraOverview, {
+    mode: 'manual', planId: 'free', timeZone: 'Asia/Dubai', modeConfirmed: true, modeStatus: 'Manual', effectiveMode: 'manual',
+    pending: [], mediaActiveCount: 0, credits: { remaining: 0, total: 0 }, gapDates: ['2026-12-13', '2026-12-15', '2026-12-18'],
+    disconnected: [], insights: [], days, knows: [], allowAutomaticPaidMedia: false, monthlyMediaBudgetUsd: 0, activity: [], ...overrides,
+  }));
+}
+
+test('F1: the decision summary says "to review", never "waiting", and Waiting on you stays approvals-only', async () => {
+  const html = await renderMara();
+  assert.match(html, />1 to review</);
+  assert.doesNotMatch(html, /\d+ waiting</);
+  assert.match(html, />0<\/[^>]+>[\s\S]{0,400}Waiting on you/, 'the stat card still counts approvals only');
+  const withApproval = await renderMara({ pending: [{ id: 'a1', summary: 'Approve the Monday post', reason: null }] });
+  assert.match(withApproval, />2 to review</, 'one approval plus the open-dates card');
+  const empty = await renderMara({ gapDates: [] });
+  assert.match(empty, />0 to review</);
+  assert.match(empty, /Nothing needs you right now/);
+});
