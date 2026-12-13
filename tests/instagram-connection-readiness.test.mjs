@@ -211,11 +211,13 @@ test("the callback logs only the evidence line, after saving, and keeps the stor
   assert.ok(save > 0 && log > save, "evidence is logged only after a successful save");
   assert.equal((callback.match(/console\./g) ?? []).length, 1, "no other logging in the callback");
   assert.match(callback, /ownerId: user\.id/, "the connection is saved for the signed-in user only");
-  assert.doesNotMatch(callback, /grantedScopes[^;\n]*saveInstagramConnection|scopes: token\.grantedScopes/, "granted scopes are not written to storage (no stricter enforcement yet)");
+  assert.match(callback, /saveInstagramConnection\(admin, \{[^;]*grantedScopes: token\.grantedScopes \}\)/, "Meta's grants are saved in the same RPC call as the connection");
+  assert.doesNotMatch(callback, /scopes: token\.grantedScopes/, "granted scopes never replace the requested scopes");
   assert.match(callback, /instagram_missing", missingGrantedScopes\(token\.grantedScopes\)\.map\(missingKey\)/, "the redirect carries fixed keys only");
 
   const data = await read("lib/instagram/data.ts");
-  assert.match(data, /p_scopes: \[\.\.\.INSTAGRAM_SCOPES\]/, "storage behaviour is preserved; no migration or new column");
+  assert.match(data, /p_scopes: \[\.\.\.INSTAGRAM_SCOPES\]/, "requested scopes (which drive readiness) are stored exactly as before");
+  assert.match(data, /\.\.\.\(input\.grantedScopes\?\.length \? \{ p_granted_scopes: \[\.\.\.input\.grantedScopes\] \} : \{\}\)/, "unverified saves send the exact pre-0102 argument set");
   const client = await read("lib/instagram/client.ts");
   assert.doesNotMatch(client, /console\./, "the client never logs provider bodies or tokens");
 });

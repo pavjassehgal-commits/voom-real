@@ -239,6 +239,9 @@ test('only the three approved existing functions change; settlement, 0085 and 00
   const bySignature=new Map(current.map(row=>[row.signature,row.definition]));
   for(const row of baselineFunctions){
     if(['reserve_media_credits','refund_media_credits','protect_business_automation_mode'].includes(row.proname))continue;
+    // 0102 (later, separately reviewed) replaces save_instagram_connection with a 13-argument version;
+    // tests/instagram-granted-scopes-0102.test.mjs proves its original body and privileges are preserved.
+    if(row.proname==='save_instagram_connection')continue;
     assert.equal(bySignature.get(row.signature),row.definition,row.signature);
   }
 });

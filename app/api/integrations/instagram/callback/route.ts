@@ -32,9 +32,9 @@ export async function GET(request: Request) {
     stage = "profile";
     const profile = await client.getProfile(token.accessToken, token.userId);
     stage = "save";
-    await saveInstagramConnection(admin, { ownerId: user.id, instagramUserId: profile.userId, username: profile.username, name: profile.name, accountType: profile.accountType, profilePictureUrl: profile.profilePictureUrl, accessToken: token.accessToken, expiresIn: token.expiresIn, encryptionKey: instagramKeyRing(config) });
-    // Evidence about Meta's real response, without changing what was saved: the stored scopes and
-    // publishing readiness stay as before until stricter enforcement is separately authorized.
+    await saveInstagramConnection(admin, { ownerId: user.id, instagramUserId: profile.userId, username: profile.username, name: profile.name, accountType: profile.accountType, profilePictureUrl: profile.profilePictureUrl, accessToken: token.accessToken, expiresIn: token.expiresIn, encryptionKey: instagramKeyRing(config), grantedScopes: token.grantedScopes });
+    // Meta-confirmed grants are stored as evidence beside (never instead of) the requested scopes, in the
+    // same save. Publishing readiness still reads the requested scopes until enforcement is separately authorized.
     // The line carries counts and yes/no flags only — never the token, ids or the provider body.
     console.info(scopeEvidenceLogLine(token.grantedScopes));
     fallback.searchParams.set("instagram", "connected");

@@ -49,10 +49,13 @@ export async function consumeOAuthState(db: SupabaseClient, ownerId: string, sta
   return Boolean(data);
 }
 
-export async function saveInstagramConnection(db: SupabaseClient, input: { ownerId: string; instagramUserId: string; username: string; name: string | null; accountType: string | null; profilePictureUrl: string | null; accessToken: string; expiresIn: number; encryptionKey: InstagramKeyInput }) {
+export async function saveInstagramConnection(db: SupabaseClient, input: { ownerId: string; instagramUserId: string; username: string; name: string | null; accountType: string | null; profilePictureUrl: string | null; accessToken: string; expiresIn: number; encryptionKey: InstagramKeyInput; grantedScopes?: readonly string[] | null }) {
   const expiresAt = new Date(Date.now() + input.expiresIn * 1000).toISOString();
   const encrypted = encryptInstagramToken(input.accessToken, input.encryptionKey);
-  const { error } = await db.rpc("save_instagram_connection", { p_owner_user_id: input.ownerId, p_instagram_user_id: input.instagramUserId, p_username: input.username, p_display_name: input.name, p_account_type: input.accountType, p_profile_picture_url: input.profilePictureUrl, p_scopes: [...INSTAGRAM_SCOPES], p_token_expires_at: expiresAt, p_encrypted_access_token: encrypted.encryptedToken, p_token_iv: encrypted.iv, p_token_auth_tag: encrypted.authTag, p_key_version: encrypted.keyVersion });
+  const { error } = await db.rpc("save_instagram_connection", { p_owner_user_id: input.ownerId, p_instagram_user_id: input.instagramUserId, p_username: input.username, p_display_name: input.name, p_account_type: input.accountType, p_profile_picture_url: input.profilePictureUrl, p_scopes: [...INSTAGRAM_SCOPES], p_token_expires_at: expiresAt, p_encrypted_access_token: encrypted.encryptedToken, p_token_iv: encrypted.iv, p_token_auth_tag: encrypted.authTag, p_key_version: encrypted.keyVersion,
+    // Meta-confirmed grants (0102), saved in the same transaction as the connection and token.
+    // Omitted when Meta did not confirm, so that call is byte-identical to the pre-0102 one.
+    ...(input.grantedScopes?.length ? { p_granted_scopes: [...input.grantedScopes] } : {}) });
   if (error) throw new Error("instagram_connection_save_failed");
 }
 
