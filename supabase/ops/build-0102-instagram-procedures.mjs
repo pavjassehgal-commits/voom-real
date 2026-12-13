@@ -44,6 +44,37 @@ export const EXPECTED_TRIGGER_FUNCTION_ACL = ["postgres=X/postgres"];
 /** sha256 of pg_get_constraintdef(instagram_connections_scope_evidence_check) on PostgreSQL 17.6. */
 export const EXPECTED_CONSTRAINT_SHA256 = "019231b3afaf6cbdac9ac0ee189d0853624e3d87623d569a2bdbfa7a8ac04a7c";
 const TRIGGER_FUNCTION = "public.instagram_connections_clear_stale_grant()";
+const sha = (expr) => `encode(sha256(convert_to(coalesce((${expr}), ''), 'UTF8')), 'hex')`;
+/**
+ * Exact fingerprints of the approved INSTALLED 0102 state (each is sha256 of the SQL text below).
+ * A missing object hashes the empty string and therefore never matches.
+ */
+export const INSTALLED_FINGERPRINT_SQL = {
+  save_function: sha(`select pg_get_functiondef(to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])'))`),
+  trigger_function: sha(`select pg_get_functiondef(to_regprocedure('${"public.instagram_connections_clear_stale_grant()"}')) || '|owner=' || pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('${"public.instagram_connections_clear_stale_grant()"}')`),
+  trigger: sha(`select string_agg(pg_get_triggerdef(t.oid, false) || '|enabled=' || t.tgenabled::text, ';' order by t.tgname) from pg_trigger t
+      where not t.tgisinternal and (t.tgfoid = to_regprocedure('public.instagram_connections_clear_stale_grant()') or (t.tgrelid = 'public.instagram_connections'::regclass and t.tgname = '${"instagram_connections_clear_stale_grant"}'))`),
+  evidence_columns: sha(`select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':notnull=' || a.attnotnull::text || ':default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-')
+      || ':collation=' || a.attcollation::regcollation::text || ':identity=' || a.attidentity::text || ':generated=' || a.attgenerated::text, ';' order by a.attname)
+      from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+      where a.attrelid = 'public.instagram_connections'::regclass and not a.attisdropped and a.attname in ('granted_scopes', 'scopes_verified_at', 'scope_evidence')`),
+  constraint: sha(`select pg_get_constraintdef(oid) || '|validated=' || convalidated::text from pg_constraint
+      where conname = 'instagram_connections_scope_evidence_check' and conrelid = 'public.instagram_connections'::regclass and contype = 'c'`),
+};
+/** Captured on PostgreSQL 17.6 from the state the forward migration installs (run as postgres). */
+export const EXPECTED_INSTALLED = {
+  save_function: "517e9f44f0340d79ef2b54404020b6451bb7b6ad501ca142714e6812458df2ba",
+  trigger_function: "206a5da7294ebb0d0f3d558662d3e63f3c745bc15f4c77225f3bea0ac0af9f8c",
+  trigger: "a943b61f03fce59944b4fe227aecddd9707d91de9773845db085af3a9d1d40f2",
+  evidence_columns: "ea81ec4c64fa6266d8fe09c6a9354392fa241c6b28fee54295ecaca67d1855ba",
+  constraint: "541f72835e959fbe9b63c328259e4ae071e67e93cd93225dbd9a500d0ba13fe1",
+};
+/** SQL that raises voom_0102_installed_<name>_drifted unless every fingerprint matches exactly. */
+const installedStateChecks = () => Object.keys(INSTALLED_FINGERPRINT_SQL).map((name) =>
+  `  if ${INSTALLED_FINGERPRINT_SQL[name]} <> '${EXPECTED_INSTALLED[name]}' then raise exception 'voom_0102_installed_${name}_drifted'; end if;`).join("\n");
+/** Read-only query returning every fingerprint. Run it with `set local search_path = ''`, as the procedures do. */
+export const installedFingerprintQuery = () =>
+  `select json_build_object(${Object.keys(INSTALLED_FINGERPRINT_SQL).map((name) => `'${name}', ${INSTALLED_FINGERPRINT_SQL[name]}`).join(", ")}) as fp`;
 const sqlArray = (items) => `array[${items.map((item) => `'${item}'`).join(", ")}]::text[]`;
 const aclOf = (expr) => `(select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest(${expr}) a)`;
 
@@ -72,6 +103,8 @@ export function buildProcedures() {
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '120s';
+-- Deterministic catalog text (fingerprints, regclass/regprocedure) regardless of the session's search_path.
+set local search_path = '';
 
 do $voom_0102_preflight$
 declare v_fn regprocedure := to_regprocedure('${OLD_SIGNATURE}');
@@ -139,6 +172,8 @@ begin
   end if;
   if not exists (select 1 from pg_trigger where tgname = 'instagram_connections_clear_stale_grant'
                  and tgrelid = 'public.instagram_connections'::regclass and not tgisinternal) then raise exception 'voom_0102_trigger_missing'; end if;
+  -- The installed state is exactly the approved one (the rollback procedure re-checks these before dropping anything).
+${installedStateChecks()}
   if exists (select 1 from public.instagram_connections where scope_evidence <> 'unverified'
              or granted_scopes is not null or scopes_verified_at is not null) then raise exception 'voom_0102_rows_not_unverified'; end if;
   if has_table_privilege('authenticated', 'public.instagram_connections', 'insert, update, delete')
@@ -154,6 +189,10 @@ commit;
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '120s';
+-- Deterministic catalog text (fingerprints, regclass/regprocedure) regardless of the session's search_path.
+set local search_path = '';
+-- Hold the table lock across the drift checks AND the destructive statements (no check-then-change gap).
+lock table public.instagram_connections in access exclusive mode;
 
 do $voom_0102_preflight$
 begin
@@ -166,6 +205,11 @@ begin
   if current_user <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_executor_not_owner'; end if;
   if (select pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('${NEW_SIGNATURE}')) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_function_owner'; end if;
   if (select pg_get_userbyid(relowner) from pg_class where oid = 'public.instagram_connections'::regclass) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_table_owner'; end if;
+  if ${aclOf(`(select proacl from pg_proc where oid = to_regprocedure('${NEW_SIGNATURE}'))`)} <> ${sqlArray(EXPECTED_SAVE_FUNCTION_ACL)} then raise exception 'voom_0102_function_acl_drifted'; end if;
+  if ${aclOf(`(select proacl from pg_proc where oid = to_regprocedure('${TRIGGER_FUNCTION}'))`)} <> ${sqlArray(EXPECTED_TRIGGER_FUNCTION_ACL)} then raise exception 'voom_0102_trigger_function_acl_drifted'; end if;
+  if ${aclOf("(select relacl from pg_class where oid = 'public.instagram_connections'::regclass)")} <> ${sqlArray(EXPECTED_TABLE_ACL)} then raise exception 'voom_0102_table_acl_drifted'; end if;
+  -- Exact approved installed state, checked BEFORE any destructive statement: refuse on any drift.
+${installedStateChecks()}
 end
 $voom_0102_preflight$;
 

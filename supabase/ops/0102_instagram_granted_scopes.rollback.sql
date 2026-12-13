@@ -7,6 +7,10 @@
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '120s';
+-- Deterministic catalog text (fingerprints, regclass/regprocedure) regardless of the session's search_path.
+set local search_path = '';
+-- Hold the table lock across the drift checks AND the destructive statements (no check-then-change gap).
+lock table public.instagram_connections in access exclusive mode;
 
 do $voom_0102_preflight$
 begin
@@ -19,6 +23,20 @@ begin
   if current_user <> 'postgres' then raise exception 'voom_0102_executor_not_owner'; end if;
   if (select pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])')) <> 'postgres' then raise exception 'voom_0102_function_owner'; end if;
   if (select pg_get_userbyid(relowner) from pg_class where oid = 'public.instagram_connections'::regclass) <> 'postgres' then raise exception 'voom_0102_table_owner'; end if;
+  if (select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest((select proacl from pg_proc where oid = to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])'))) a) <> array['postgres=X/postgres', 'service_role=X/postgres']::text[] then raise exception 'voom_0102_function_acl_drifted'; end if;
+  if (select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest((select proacl from pg_proc where oid = to_regprocedure('public.instagram_connections_clear_stale_grant()'))) a) <> array['postgres=X/postgres']::text[] then raise exception 'voom_0102_trigger_function_acl_drifted'; end if;
+  if (select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest((select relacl from pg_class where oid = 'public.instagram_connections'::regclass)) a) <> array['authenticated=r/postgres', 'postgres=arwdDxtm/postgres', 'service_role=rDxtm/postgres']::text[] then raise exception 'voom_0102_table_acl_drifted'; end if;
+  -- Exact approved installed state, checked BEFORE any destructive statement: refuse on any drift.
+  if encode(sha256(convert_to(coalesce((select pg_get_functiondef(to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])'))), ''), 'UTF8')), 'hex') <> '517e9f44f0340d79ef2b54404020b6451bb7b6ad501ca142714e6812458df2ba' then raise exception 'voom_0102_installed_save_function_drifted'; end if;
+  if encode(sha256(convert_to(coalesce((select pg_get_functiondef(to_regprocedure('public.instagram_connections_clear_stale_grant()')) || '|owner=' || pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('public.instagram_connections_clear_stale_grant()')), ''), 'UTF8')), 'hex') <> '206a5da7294ebb0d0f3d558662d3e63f3c745bc15f4c77225f3bea0ac0af9f8c' then raise exception 'voom_0102_installed_trigger_function_drifted'; end if;
+  if encode(sha256(convert_to(coalesce((select string_agg(pg_get_triggerdef(t.oid, false) || '|enabled=' || t.tgenabled::text, ';' order by t.tgname) from pg_trigger t
+      where not t.tgisinternal and (t.tgfoid = to_regprocedure('public.instagram_connections_clear_stale_grant()') or (t.tgrelid = 'public.instagram_connections'::regclass and t.tgname = 'instagram_connections_clear_stale_grant'))), ''), 'UTF8')), 'hex') <> 'a943b61f03fce59944b4fe227aecddd9707d91de9773845db085af3a9d1d40f2' then raise exception 'voom_0102_installed_trigger_drifted'; end if;
+  if encode(sha256(convert_to(coalesce((select string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':notnull=' || a.attnotnull::text || ':default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-')
+      || ':collation=' || a.attcollation::regcollation::text || ':identity=' || a.attidentity::text || ':generated=' || a.attgenerated::text, ';' order by a.attname)
+      from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+      where a.attrelid = 'public.instagram_connections'::regclass and not a.attisdropped and a.attname in ('granted_scopes', 'scopes_verified_at', 'scope_evidence')), ''), 'UTF8')), 'hex') <> 'ea81ec4c64fa6266d8fe09c6a9354392fa241c6b28fee54295ecaca67d1855ba' then raise exception 'voom_0102_installed_evidence_columns_drifted'; end if;
+  if encode(sha256(convert_to(coalesce((select pg_get_constraintdef(oid) || '|validated=' || convalidated::text from pg_constraint
+      where conname = 'instagram_connections_scope_evidence_check' and conrelid = 'public.instagram_connections'::regclass and contype = 'c'), ''), 'UTF8')), 'hex') <> '541f72835e959fbe9b63c328259e4ae071e67e93cd93225dbd9a500d0ba13fe1' then raise exception 'voom_0102_installed_constraint_drifted'; end if;
 end
 $voom_0102_preflight$;
 

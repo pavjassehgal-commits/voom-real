@@ -285,3 +285,68 @@ test("rollback procedure is atomic under an injected late failure and refuses wh
   assert.deepEqual(await state(), { old_fn: true, fns: 1, evidence_col: 0, receipt: 0, head: "0101" });
   assert.equal((await one(admin, `select pg_get_userbyid(proowner) o from pg_proc where oid = '${SIG12}'::regprocedure`)).o, "postgres");
 });
+
+/** Fingerprints exactly as the procedures compute them (search_path ''). */
+async function installedFingerprints() {
+  const { installedFingerprintQuery } = await import("../supabase/ops/build-0102-instagram-procedures.mjs");
+  await owner.query("begin");
+  try { await owner.query("set local search_path = ''"); return (await owner.query(installedFingerprintQuery())).rows[0].fp; }
+  finally { await owner.query("rollback"); }
+}
+const block = (start, end = "$$;") => { const i = FORWARD.indexOf(start); assert.ok(i >= 0, start); return FORWARD.slice(i, FORWARD.indexOf(end, i) + end.length); };
+const SAVE_FN = block("create function public.save_instagram_connection(");
+const TRIGGER_FN = block("create function public.instagram_connections_clear_stale_grant()");
+const TRIGGER = block("create trigger instagram_connections_clear_stale_grant", ";");
+const CONSTRAINT = block("alter table public.instagram_connections\n  add constraint instagram_connections_scope_evidence_check", ";");
+const orReplace = (sql) => sql.replace("create function", "create or replace function");
+const withComment = (sql) => orReplace(sql).replace("\nbegin\n", "\nbegin\n  -- unapproved drift\n");
+const FN13 = "public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])";
+
+test("rollback refuses ANY drift from the approved installed state before touching anything (no partial rollback)", { skip }, async () => {
+  const { EXPECTED_INSTALLED } = await import("../supabase/ops/build-0102-instagram-procedures.mjs");
+  let r = await notifiedBy(() => owner.query(APPLY)); assert.equal(r.error, null, r.error?.message);
+  assert.deepEqual(await installedFingerprints(), EXPECTED_INSTALLED, "the installed state is exactly the approved, pinned one");
+  const applied = await state();
+  const objects = async () => one(admin, `select
+    to_regprocedure('${FN13}') is not null as fn13,
+    to_regprocedure('public.instagram_connections_clear_stale_grant()') is not null as trigger_fn,
+    (select count(*)::int from pg_trigger where tgname = 'instagram_connections_clear_stale_grant') as triggers,
+    (select count(*)::int from information_schema.columns where table_name = 'instagram_connections' and column_name in ('granted_scopes','scopes_verified_at','scope_evidence')) as columns,
+    (select count(*)::int from pg_constraint where conname = 'instagram_connections_scope_evidence_check') as constraints,
+    (select count(*)::int from supabase_migrations.schema_migrations where version = '0102') as receipt`);
+  const intact = await objects();
+  assert.deepEqual(intact, { fn13: true, trigger_fn: true, triggers: 1, columns: 3, constraints: 1, receipt: 1 });
+
+  const cases = [
+    ["save function body changed", withComment(SAVE_FN), orReplace(SAVE_FN), /voom_0102_installed_save_function_drifted/],
+    ["save function SET clause added", `alter function ${FN13} set work_mem = '4MB'`, `alter function ${FN13} reset work_mem`, /voom_0102_installed_save_function_drifted/],
+    ["trigger function body changed", withComment(TRIGGER_FN), orReplace(TRIGGER_FN), /voom_0102_installed_trigger_function_drifted/],
+    ["trigger disabled", "alter table public.instagram_connections disable trigger instagram_connections_clear_stale_grant",
+      "alter table public.instagram_connections enable trigger instagram_connections_clear_stale_grant", /voom_0102_installed_trigger_drifted/],
+    ["trigger redefined (narrower event)", "drop trigger instagram_connections_clear_stale_grant on public.instagram_connections; " + TRIGGER.replace("before update on", "before update of status on"),
+      "drop trigger instagram_connections_clear_stale_grant on public.instagram_connections; " + TRIGGER, /voom_0102_installed_trigger_drifted/],
+    ["extra trigger using the evidence function", "create trigger zz_extra before update on public.instagram_connections for each row execute function public.instagram_connections_clear_stale_grant()",
+      "drop trigger zz_extra on public.instagram_connections", /voom_0102_installed_trigger_drifted/],
+    ["evidence column default added", "alter table public.instagram_connections alter column scopes_verified_at set default now()",
+      "alter table public.instagram_connections alter column scopes_verified_at drop default", /voom_0102_installed_evidence_columns_drifted/],
+    ["evidence column default changed", "alter table public.instagram_connections alter column scope_evidence set default 'unverified '",
+      "alter table public.instagram_connections alter column scope_evidence set default 'unverified'", /voom_0102_installed_evidence_columns_drifted/],
+    ["constraint re-added NOT VALID", "alter table public.instagram_connections drop constraint instagram_connections_scope_evidence_check; " + CONSTRAINT.replace(/;$/, " not valid;"),
+      "alter table public.instagram_connections drop constraint instagram_connections_scope_evidence_check; " + CONSTRAINT, /voom_0102_installed_constraint_drifted/],
+  ];
+  for (const [label, drift, restore, pattern] of cases) {
+    await owner.query(drift);
+    assert.notDeepEqual(await installedFingerprints(), EXPECTED_INSTALLED, `${label}: drift is visible`);
+    r = await notifiedBy(() => owner.query(UNDO));
+    assert.match(r.error?.message ?? "", pattern, label);
+    assert.deepEqual(r.notes, [], `${label}: no reload`);
+    await owner.query("rollback").catch(() => {});
+    assert.deepEqual(await objects(), intact, `${label}: nothing was dropped (no partial rollback)`);
+    assert.deepEqual(await state(), applied, `${label}: receipt and ledger untouched`);
+    await owner.query(restore);
+    assert.deepEqual(await installedFingerprints(), EXPECTED_INSTALLED, `${label}: restored to the approved state`);
+  }
+  r = await notifiedBy(() => owner.query(UNDO)); assert.equal(r.error, null, r.error?.message);
+  assert.deepEqual(r.notes, ["pgrst:reload schema"]);
+  assert.deepEqual(await state(), { old_fn: true, fns: 1, evidence_col: 0, receipt: 0, head: "0101" });
+});
