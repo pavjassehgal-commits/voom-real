@@ -184,10 +184,14 @@ export function Sidebar() {
 }
 
 /**
- * Real social connection status for the workspace card: Instagram, TikTok
- * and YouTube, read from their own status routes once per page session and
- * again when a connection changes. TikTok and YouTube count as connected
- * only with the publishing scope — the same rule the Channels screen uses.
+ * Real social connection status for the workspace card: the same four
+ * channels the Channels screen counts (SOCIAL_CHANNEL_READINESS_ORDER —
+ * Instagram, TikTok, YouTube, LinkedIn), read from their own status routes
+ * once per page session and again when a connection changes. TikTok and
+ * YouTube count as connected only with the publishing scope; LinkedIn's
+ * status route already reports connected only with w_member_social. Known
+ * difference: Instagram counts any live connection here, while Channels
+ * counts only publish-ready accounts (its status route has no readiness).
  * Returns null until known, so nothing is shown rather than a guess.
  */
 type ChannelCount = { connected: number; total: number } | null;
@@ -215,6 +219,7 @@ function refreshChannels() {
       readStatus("/api/integrations/instagram/status"),
       readStatus("/api/integrations/tiktok/status", "video.publish"),
       readStatus("/api/integrations/youtube/status", "https://www.googleapis.com/auth/youtube.upload"),
+      readStatus("/api/integrations/linkedin/status"),
     ]);
     channelCount = { connected: results.filter(Boolean).length, total: results.length };
     channelListeners.forEach((listener) => listener());

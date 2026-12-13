@@ -58,3 +58,19 @@ test('F3: the greeting heading wraps long names on phones', () => {
   const dashboard = source('components/voom/today/TodayDashboard.tsx');
   assert.match(dashboard, /<h1 className="break-words [^"]*\[overflow-wrap:anywhere\]">\s*\{greeting\}, \{firstName\}/);
 });
+
+// ── F4 · Connected-channel count matches the Channels screen ───────────────
+test('F4: the sidebar counts the same four channels as the Channels screen', async () => {
+  const sidebar = source('components/voom/shell/Sidebar.tsx');
+  const routes = [...sidebar.matchAll(/readStatus\("\/api\/integrations\/([a-z]+)\/status"/g)].map((m) => m[1]);
+  const readiness = source('lib/social/readiness.ts');
+  const order = JSON.parse(readiness.match(/SOCIAL_CHANNEL_READINESS_ORDER[^=]*=\s*(\[[^\]]+\])/)[1].replace(/'/g, '"'));
+  assert.deepEqual(routes, order, 'one status read per Channels-screen channel, in the same order');
+  assert.match(sidebar, /total: results\.length/);
+  assert.match(sidebar, /readStatus\("\/api\/integrations\/tiktok\/status", "video\.publish"\)/, 'TikTok publish-scope rule unchanged');
+  assert.match(sidebar, /readStatus\("\/api\/integrations\/youtube\/status", "https:\/\/www\.googleapis\.com\/auth\/youtube\.upload"\)/, 'YouTube upload-scope rule unchanged');
+  assert.doesNotMatch(sidebar, /from "@\/lib\/social\/readiness"/, 'the client sidebar never imports the server readiness module');
+  const linkedin = source('app/api/integrations/linkedin/status/route.ts');
+  assert.match(linkedin, /json\(\{connection:await getLinkedInConnection\(/, 'LinkedIn status returns { connection }');
+  assert.match(source('lib/linkedin/data.ts'), /connected: data\.status === "connected" && valid && data\.scopes\.includes\("w_member_social"\)/);
+});
