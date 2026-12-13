@@ -1,3 +1,23 @@
+## Admin release continuation — 13 December 2026
+
+Migration 0093 is installed only in isolated staging. Real service PostgREST acceptance PASS
+with original four synthetic fixtures; no reinstallation/new users on recovery. The API run
+assigned one fake fixture Max and another 50 credits, reserving 40 without any provider call.
+This isolated-test exception should have been clarified against the user's no-grants wording.
+No real customer or Production change occurred. Automatic approval review rejected the final
+native form Save (five credits to synthetic fixture ending 389d); it was NOT performed. Do not
+retry by SQL/API or delete records. Exact pending form/request is in the UI-review evidence.
+An explicit user exception is needed for that one test. Form is preserved in Chrome.
+
+Local source now integrates accepted Google Connect 7d8e414. Preserve its code, flags, 0094,
+quarantine and all later Production 0101 security corrections. Current live deployment/config
+must be reverified before release; Vercel API returns 403 Not authorized in this session.
+No production build/deployment is claimed. Read docs/admin-billing-operations.md and existing
+API/initial-checkpoint evidence. Installer/recovery commands must not be blindly rerun after
+completed API activity. Native 10/10 and completed Auth proofs/suites are not to be repeated.
+
+---
+
 ## Admin release resumption — 6 December 2026
 
 User authorized functionality release, forbidding real account upgrades and credit grants.
@@ -40,6 +60,16 @@ write is authorized by this task. No individual account, including the earlier r
 was upgraded. Identify the local commit with `git log -1` on this branch.
 
 ---
+## Google Connect — accepted release pinned locally, 8 December 2026
+
+The owner explicitly authorized this local release commit, superseding the general no-agent-commit rule for this action only. Identify the exact SHA with `git log -1`. Base is 206f1e601fef66b6299b2e49bde01955a53f4418. Includes Connect API/UI, independent OIDC proof, one-use service-only approval RPC, migration 0094 future password-first protection, expiry/stale-session guard, browser timer correction and NextRequest type correction. No push, deployment or hosted writes.
+
+Reuse 52 + 26 passing checks, two timer regressions, type/lint and real sandbox ownership/approval/same-UUID sign-in acceptance. Sandbox gate closed, no duplicate user. No suites rerun for pinning. Permanent summary: docs/releases/google-connect-acceptance-status.md. Local sandbox evidence/runner/trust-removal notes preserved outside this release worktree in sibling google-connect-local-records-20261208. Historical handover below is preserved.
+
+Next: separately authorize migration 0094, https://voom.today JavaScript origin on the dedicated Production Sign-In client and a pinned protected unpromoted Production-origin candidate. Verify exact source metadata, settings/permissions and current B8XuTzJP6wf2CSP7jwbiR9GEerbg rollback before any promotion request. Keep existing Google Login/provider/gate, individually scoped approvals, quarantine and disarmed controlled window. No blanket approvals. Full sandbox onboarding rebuild is unnecessary; separately authorized owner-account workspace acceptance remains before broad availability. Details: docs/releases/google-self-service-connect.md.
+
+---
+
 ## Google release baseline corrected to accepted Wave 2.4 — 5 December 2026
 
 DO NOT DEPLOY stale Google candidate 9f8cf70d6c4d7a8161bfb1efdb1e9c98a6f0941d. Correct baseline is owner-recorded accepted Production 0d3a54ca605843fd77791e276fa390ff5ad0f105, resolved in the separate root Git repository and locally imported into this repository. Isolated branch release/google-controlled-wave24-20261205 starts directly at that commit. Wave 0–2.4 application, YouTube and all 77 baseline migration files are preserved byte-for-byte. Nine Google wiring files already equal tested f57f561, so there are no runtime application changes. Only exact tested SQL/receipt/evidence and release documents are added; this note is the sole existing-file edit.

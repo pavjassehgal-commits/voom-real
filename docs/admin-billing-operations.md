@@ -21,8 +21,7 @@ Local recovery checks: 25 offline regressions PASS, seven installed SQL source/s
 fingerprints checked, live service API acceptance PASS. No key creation/rotation, security
 loosening or Vercel environment edit occurred. The recovery uses the verified isolated project's
 existing default API keys, not Vercel's unavailable environment reader. Vercel API currently
-returns HTTP 403 `forbidden: Not authorized`; CLI identity lookup also fails. No Production build
-or deployment is claimed. Accepted Google Connect source 7d8e414 must be preserved in the
+returns HTTP 403 `forbidden: Not authorized`; CLI identity lookup also fails. A local production-mode webpack build and typecheck PASS; a hosted build/deployment is not claimed. Accepted Google Connect source 7d8e414 is now preserved in the
 application candidate; current serving provenance/environment and migration numbering must
 be rechecked immediately before any release. Production 0101 permissions remain untouched.
 
