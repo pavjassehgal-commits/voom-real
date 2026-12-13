@@ -365,3 +365,31 @@ python3 scripts/admin-billing/hosted-acceptance.py
 
 It applies/tests only isolated staging with new synthetic fixtures. Do not repeat this mutating
 mode blindly after a saved progress record exists. Inspect that record first.
+
+## Resume after staged installation and API 401 — 13 December 2026
+
+The first mutating staging run installed exact 0093 and verified preservation of pre-existing
+accounts/balances. Its progress record contains the four exact synthetic UUIDs and the installation
+PASS. The script then received HTTP 401 while probing the staging Data API, before any plan,
+gift or reservation RPC. The installer must not be rerun or its progress record deleted.
+
+The test runner incorrectly sent a modern secret key as a Bearer JWT. Headers now send modern
+secret/publishable keys only via `apikey`, preserving the legacy JWT header path when applicable.
+No key rotation, new credentials, provider settings or application environment edits were made.
+Guidance: https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys . A live API
+PASS is still required; the observed 401 alone did not establish the complete server error cause.
+
+Prepared `scripts/admin-billing/resume-hosted-acceptance.py`. It accepts only the original pre-API
+checkpoint, verifies all seven installed function bodies/security settings against the reviewed
+SQL, verifies unchanged prerequisite functions and protected admin boundary, checks the original
+four test accounts have no plan/gift/reservation activity, and compares preservation/Google state.
+It never reinstalls SQL or creates replacement accounts. Every API request key is saved before
+the first mutating RPC; a later uncertain response blocks automatic resume pending reconciliation.
+It verifies anonymous API authentication before treating permission denials as a security PASS.
+
+24 offline preflight/header/resume regressions PASS. All seven recovery source fingerprints and
+search paths match an actual embedded PostgreSQL installation. Existing native 10/10 acceptance
+was not rerun. The original checkpoint is preserved byte-for-byte in the pre-API evidence file.
+The execution session can now reach Supabase; attempt the guarded resume before asking the
+operator for further manual Terminal work. Production release/source reconciliation remains
+outstanding and no real customer upgrade or credit gift is authorized.

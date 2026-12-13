@@ -181,6 +181,19 @@ def snapshots(excluded):
       (select md5(coalesce(string_agg((to_jsonb(l)-'admin_credits_used')::text,'|' order by id),'')) from voom_credit_ledger l where owner_user_id not in ({ids})) ledger,
       (select count(*) from cron.job where active) active_cron_jobs""")[0]
 
+def api_headers(key,secret=False):
+    key=key.strip()
+    assert key and not any(c.isspace() for c in key), 'Invalid staging API key format (value hidden)'
+    headers={'apikey':key,'Content-Type':'application/json'}
+    if key.startswith('eyJ') and key.count('.')==2:
+        headers['Authorization']='Bearer '+key
+    else:
+        expected='sb_secret_' if secret else 'sb_publishable_'
+        assert key.startswith(expected), 'Unexpected staging API key type (value hidden)'
+    if secret:headers['Prefer']='return=representation'
+    return headers
+
+
 def rpc(name, body, expected=(200,)):
     status, data = request('https://'+STAGE+'.supabase.co/rest/v1/rpc/'+name, service, body, 'POST', expected)
     if isinstance(data, list):
@@ -192,6 +205,27 @@ def change(owner, key, plan=None, expected=None, credits=0):
     return rpc('admin_change_user_billing', {'p_request_key':key,'p_target_email':owner+'@example.invalid',
         'p_reason':'Isolated admin billing acceptance','p_operator_label':'Release acceptance',
         'p_new_plan':plan,'p_expected_plan':expected,'p_bonus_credits':credits})[1]
+
+def read_staging_headers():
+    phase('reading existing staging Vercel settings')
+    with tempfile.TemporaryDirectory(prefix='voom-admin-env-') as directory:
+        folder=Path(directory);(folder/'.vercel').mkdir()
+        (folder/'.vercel/project.json').write_text(json.dumps({'projectId':STAGE_PROJECT,'orgId':TEAM}))
+        envfile=folder/'stage.env'
+        result=subprocess.run(['node',CLI,'env','pull',str(envfile),'--environment','preview','--yes','--scope',TEAM],cwd=folder,capture_output=True,text=True,timeout=90)
+        assert result.returncode==0, 'Could not read existing staging environment; no hosted write made'
+        envfile.chmod(0o600)
+        env={}
+        for line in envfile.read_text().splitlines():
+            if '=' in line and not line.startswith('#'):
+                name,value=line.split('=',1)
+                env[name]=json.loads(value) if value.startswith('"') else value.strip("'")
+        assert env['NEXT_PUBLIC_SUPABASE_URL'].rstrip('/')=='https://'+STAGE+'.supabase.co'
+        assert (env['NEXT_PUBLIC_SITE_URL'].rstrip('/')=='https://voom-postonce-staging.vercel.app' or
+            (env['NEXT_PUBLIC_SITE_URL'].startswith('https://voom-approval-staging') and env['NEXT_PUBLIC_SITE_URL'].endswith('.vercel.app'))), 'Staging site URL mismatch'
+        service=api_headers(env['SUPABASE_SECRET_KEY'],secret=True)
+        anonymous=api_headers(env['NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'])
+    return service,anonymous
 
 def main():
     global management, service
@@ -237,25 +271,7 @@ def main():
     fixtures=[str(uuid.uuid4()) for _ in range(4)]
     phase('reading staging preservation fingerprints')
     existing=snapshots(fixtures)
-    # Read existing safe staging keys without showing or persisting them in the repository.
-    phase('reading existing staging Vercel settings')
-    with tempfile.TemporaryDirectory(prefix='voom-admin-env-') as directory:
-        folder=Path(directory);(folder/'.vercel').mkdir()
-        (folder/'.vercel/project.json').write_text(json.dumps({'projectId':STAGE_PROJECT,'orgId':TEAM}))
-        envfile=folder/'stage.env'
-        result=subprocess.run(['node',CLI,'env','pull',str(envfile),'--environment','preview','--yes','--scope',TEAM],cwd=folder,capture_output=True,text=True,timeout=90)
-        assert result.returncode==0, 'Could not read existing staging environment; no hosted write made'
-        envfile.chmod(0o600)
-        env={}
-        for line in envfile.read_text().splitlines():
-            if '=' in line and not line.startswith('#'):
-                name,value=line.split('=',1)
-                env[name]=json.loads(value) if value.startswith('"') else value.strip("'")
-        assert env['NEXT_PUBLIC_SUPABASE_URL'].rstrip('/')=='https://'+STAGE+'.supabase.co'
-        assert (env['NEXT_PUBLIC_SITE_URL'].rstrip('/')=='https://voom-postonce-staging.vercel.app' or
-            (env['NEXT_PUBLIC_SITE_URL'].startswith('https://voom-approval-staging') and env['NEXT_PUBLIC_SITE_URL'].endswith('.vercel.app'))), 'Staging site URL mismatch'
-        service={'Authorization':'Bearer '+env['SUPABASE_SECRET_KEY'],'apikey':env['SUPABASE_SECRET_KEY'],'Content-Type':'application/json','Prefer':'return=representation'}
-        anonymous={'apikey':env['NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'],'Content-Type':'application/json'}
+    service,anonymous=read_staging_headers()
     if options.check_only:
         print('READ_ONLY_PREFLIGHT_PASS — no migration, fixture, plan or credit writes made.',flush=True)
         return
@@ -272,6 +288,13 @@ def main():
     passed('0093 staging installation preserves existing accounts and balances')
     fixture_values=','.join("('"+owner+"'::uuid,'"+owner+"@example.invalid','2000-01-01'::timestamptz)" for owner in fixtures)
     sql(STAGE,"begin; insert into auth.users(id,email,created_at) values "+fixture_values+"; insert into businesses(owner_user_id,plan,automation_level,brand_name) select id,'free','manual','[ADMIN-QA] Synthetic acceptance only' from auth.users where id in ("+','.join("'"+o+"'::uuid" for o in fixtures)+"); commit;",False)
+    complete_api_acceptance(report,anonymous)
+
+def complete_api_acceptance(report,anonymous):
+    fixtures=report['fixtures'];existing=report['existing_before'];before_google=report['google_before']
+    def save():RECORD.write_text(json.dumps(report,indent=2)+'\n')
+    def passed(label):report['checks'].append(label);save();print('PASS '+label,flush=True)
+    phase('checking staging API authentication and schema')
     # Wait only for PostgREST schema reload; never retry a mutating request.
     url='https://'+STAGE+'.supabase.co/rest/v1/voom_admin_billing_changes?select=request_key&limit=0'
     for attempt in range(12):
@@ -279,15 +302,20 @@ def main():
         if status==200:break
         time.sleep(1)
     assert status==200, 'PostgREST did not reload; inspect record before retrying'
+    # Prove the low-privilege key is valid before relying on its permission denials.
+    anonymous_status,_=request('https://'+STAGE+'.supabase.co/rest/v1/',anonymous)
+    assert anonymous_status==200, 'Anonymous API authentication failed'
     a,b,c,ui=fixtures
-    key='admin-qa-'+str(uuid.uuid4())
+    keys=report.setdefault('api_request_keys',{'plan':'admin-qa-'+str(uuid.uuid4()),'gift':'admin-qa-'+str(uuid.uuid4()),'reservation':'admin-qa-'+str(uuid.uuid4())})
+    report['status']='API_ACCEPTANCE_STARTED';save()
+    key=keys['plan']
     first=change(a,key,'max','free',0);assert first['plan_after']=='max' and first['credit_balance_after']['allowance']==500
     assert first['credit_balance_after']['bonusRemaining']==0
     passed('real service-role PostgREST plan-only request')
     retry=change(a,key,'max','free',0);assert retry==first
     passed('identical service-role retry returns original immutable receipt')
-    gift=change(b,'admin-qa-'+str(uuid.uuid4()),credits=50);assert gift['plan_after']=='free' and gift['credit_balance_after']['bonusRemaining']==50
-    reservation=rpc('reserve_media_credits',{'p_owner_user_id':b,'p_generation_id':'admin-qa-'+str(uuid.uuid4()),'p_media_type':'video','p_credits':40,'p_source':'user_request'})[1]
+    gift=change(b,keys['gift'],credits=50);assert gift['plan_after']=='free' and gift['credit_balance_after']['bonusRemaining']==50
+    reservation=rpc('reserve_media_credits',{'p_owner_user_id':b,'p_generation_id':keys['reservation'],'p_media_type':'video','p_credits':40,'p_source':'user_request'})[1]
     assert reservation['ok'] and reservation['bonusFunded'] and reservation['bonusRemaining']==10
     passed('Free gift funds explicit reservation without calling a generation provider')
     state=sql(STAGE,"select plan,automation_level,allow_automatic_paid_media,public.media_credit_balance(owner_user_id) credits from businesses where owner_user_id='"+c+"'")[0]

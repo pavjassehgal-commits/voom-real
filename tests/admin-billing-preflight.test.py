@@ -2,6 +2,8 @@
 import importlib.util
 import sys
 import unittest
+import json
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -101,9 +103,78 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'permissions differ'):
             runner.reviewed_definition_differences([staging],[live])
 
+    def test_modern_secret_is_sent_only_as_api_key(self):
+        headers=runner.api_headers('sb_secret_synthetic_only',secret=True)
+        self.assertEqual(headers['apikey'],'sb_secret_synthetic_only')
+        self.assertNotIn('Authorization',headers)
+
+    def test_publishable_key_is_not_sent_as_bearer(self):
+        self.assertNotIn('Authorization',runner.api_headers('sb_publishable_synthetic_only'))
+
+    def test_legacy_jwt_header_path_is_preserved(self):
+        key='eyJsynthetic.payload.signature'
+        self.assertEqual(runner.api_headers(key,secret=True)['Authorization'],'Bearer '+key)
+
+    def test_invalid_key_format_is_refused_without_exposing_it(self):
+        for key in ['sb_secret_fake\nInjected: header','wrong-key']:
+            with self.assertRaisesRegex(AssertionError,'value hidden') as error:
+                runner.api_headers(key,secret=True)
+            self.assertNotIn(key,str(error.exception))
+
     def test_production_mutation_is_refused_before_network_request(self):
         with patch.object(runner,'request') as request, self.assertRaisesRegex(AssertionError,'Production writes'):
             runner.sql(runner.PROD,'select 1',False)
         request.assert_not_called()
+
+class ResumeSafetyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec=importlib.util.spec_from_file_location('admin_resume',ROOT/'scripts/admin-billing/resume-hosted-acceptance.py')
+        cls.resume=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.resume)
+
+    def checkpoint(self):
+        return {'project':runner.STAGE,'migration_sha256':runner.SQL_SHA,
+            'status':'STAGING_ACCEPTANCE_STARTED','checks':[self.resume.INSTALL_CHECK],
+            'production_writes':0,'fixtures':['00000000-0000-0000-0000-00000000000'+str(i) for i in range(1,5)]}
+
+    def test_resume_accepts_only_saved_pre_api_checkpoint(self):
+        report=self.checkpoint()
+        self.assertEqual(self.resume.validate_checkpoint(report),report['fixtures'])
+
+    def test_resume_refuses_prior_api_activity(self):
+        for field,value in [('status','API_ACCEPTANCE_STARTED'),('api_request_keys',{'plan':'already-started'})]:
+            report=self.checkpoint();report[field]=value
+            with self.assertRaises(AssertionError):self.resume.validate_checkpoint(report)
+
+    def test_resume_refuses_wrong_project_and_duplicate_fixtures(self):
+        report=self.checkpoint();report['project']=runner.PROD
+        with self.assertRaises(AssertionError):self.resume.validate_checkpoint(report)
+        report=self.checkpoint();report['fixtures'][1]=report['fixtures'][0]
+        with self.assertRaises(AssertionError):self.resume.validate_checkpoint(report)
+
+    def test_resume_inventory_is_exactly_the_reviewed_seven_functions(self):
+        self.assertEqual(len(self.resume.expected_sources(MIGRATION)),7)
+        with self.assertRaises(AssertionError):self.resume.expected_sources('begin; commit;')
+
+    def test_api_authentication_failure_cannot_start_a_grant(self):
+        report=self.checkpoint();report.update(existing_before={},google_before={})
+        with patch.object(runner,'service',{},create=True),patch.object(runner,'request',side_effect=RuntimeError('API auth refused')),patch.object(runner,'change') as change:
+            with self.assertRaisesRegex(RuntimeError,'API auth refused'):
+                runner.complete_api_acceptance(report,{})
+        change.assert_not_called();self.assertNotIn('api_request_keys',report)
+
+    def test_request_keys_are_saved_before_a_mutating_api_call(self):
+        report=self.checkpoint();report.update(existing_before={},google_before={})
+        with tempfile.TemporaryDirectory(prefix='voom-admin-resume-test-') as directory:
+            record=Path(directory)/'progress.json'
+            def uncertain_call(owner,key,*args):
+                saved=json.loads(record.read_text())
+                self.assertEqual(saved['status'],'API_ACCEPTANCE_STARTED')
+                self.assertEqual(saved['api_request_keys']['plan'],key)
+                raise RuntimeError('Simulated uncertain response')
+            with patch.object(runner,'RECORD',record),patch.object(runner,'service',{},create=True),patch.object(runner,'request',return_value=(200,{})),patch.object(runner,'change',side_effect=uncertain_call):
+                with self.assertRaisesRegex(RuntimeError,'uncertain response'):
+                    runner.complete_api_acceptance(report,{})
+            with self.assertRaises(AssertionError):self.resume.validate_checkpoint(json.loads(record.read_text()))
 
 if __name__=='__main__':unittest.main()
