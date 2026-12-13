@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../supabase/migrations/", import.meta.url));
 
-const SCAFFOLD = `
+export const SCAFFOLD = `
 create schema if not exists auth;
 create table if not exists auth.users (
   id uuid primary key default gen_random_uuid(),

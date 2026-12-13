@@ -46,12 +46,26 @@ async function legacySave(owner, igId, extra = "") {
 const row = (owner) => one("select * from public.instagram_connections where owner_user_id = $1", [owner]);
 const ADDED_OR_TOUCHED = new Set(["granted_scopes", "scopes_verified_at", "scope_evidence", "updated_at"]);
 const original = (r) => Object.fromEntries(Object.entries(r).filter(([key]) => !ADDED_OR_TOUCHED.has(key)));
+/** Insert then reconnect with different values; returns what the function wrote, minus per-row noise. */
+async function writesOf(owner, extra = "") {
+  const out = [];
+  for (const [ig, user, cipher, key] of [["ig-diff-1", "first_name", "cipher-1", 2], ["ig-diff-2", "second_name", "cipher-2", 3]]) {
+    await one(`select public.save_instagram_connection(p_owner_user_id => $1, p_instagram_user_id => $2, p_username => $3,
+      p_display_name => 'Shop', p_account_type => 'CREATOR', p_profile_picture_url => 'https://example.invalid/p.jpg',
+      p_scopes => $4::text[], p_token_expires_at => '2027-03-01T00:00:00Z', p_encrypted_access_token => $5, p_token_iv => 'iv-${key}',
+      p_token_auth_tag => 'tag', p_key_version => $6::smallint${extra}) as id`, [owner, ig, user, ALL, cipher, key]);
+    const c = await one(`select instagram_user_id, username, display_name, account_type, profile_picture_url, scopes, status,
+      token_expires_at, disconnected_at, (last_synced_at is not null) as synced, (connected_at is not null) as connected
+      from public.instagram_connections where owner_user_id = $1`, [owner]);
+    const s = await one(`select encrypted_access_token, token_iv, token_auth_tag, key_version, (connection_id = (select id from
+      public.instagram_connections where owner_user_id = $1)) as linked from public.instagram_connection_secrets where owner_user_id = $1`, [owner]);
+    out.push({ c, s, rows: (await one("select count(*)::int as n from public.instagram_connections where owner_user_id = $1", [owner])).n });
+  }
+  return out;
+}
 const normalize = (sql) => sql.replace(/\s+/g, " ").trim().toLowerCase();
-/**
- * ACLs compared as sets. PGlite runs an older PostgreSQL without the PG17 MAINTAIN
- * privilege ("m"), which Production (17.6) shows; it is not relevant to these grants.
- */
-const acl = (text) => (text ?? "").replace(/^\{|\}$/g, "").split(",").filter(Boolean).map((e) => e.replace("m/", "/")).sort().join(",");
+/** ACLs compared exactly, ignoring only entry order (PGlite is PostgreSQL 18; Production is 17.6). */
+const acl = (text) => (text ?? "").replace(/^\{|\}$/g, "").split(",").filter(Boolean).sort().join(",");
 
 /** A client that answers db.rpc() the way PostgREST does: named arguments only. */
 const rpcClient = {
@@ -75,10 +89,10 @@ test.before(async () => {
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     revoke all on public.instagram_connections from anon, authenticated, service_role;
     grant select on public.instagram_connections to authenticated;
-    grant select, references, trigger, truncate on public.instagram_connections to service_role;`);
+    grant select, references, trigger, truncate, maintain on public.instagram_connections to service_role;`);
   assert.equal(acl((await one("select relacl::text as acl from pg_class where oid = \'public.instagram_connections\'::regclass")).acl), acl(PROD_TABLE_ACL));
 
-  owners = { a: randomUUID(), b: randomUUID(), c: randomUUID(), erased: randomUUID() };
+  owners = { a: randomUUID(), b: randomUUID(), c: randomUUID(), erased: randomUUID(), pre: randomUUID(), post: randomUUID(), tx: randomUUID() };
   for (const id of Object.values(owners)) await q("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@example.invalid`]);
   // Pre-0102 rows written by the real pre-0102 function, then aged as Production rows are.
   await legacySave(owners.a, "ig-shared");
@@ -86,6 +100,8 @@ test.before(async () => {
   await legacySave(owners.c, "ig-c");
   await q("update public.instagram_connections set status = 'expired', token_expires_at = now() - interval '40 days' where owner_user_id = $1", [owners.c]);
 
+  // Reference behaviour of the ORIGINAL function: insert path, then update (reconnect) path.
+  globalThis.__originalWrites = await writesOf(owners.pre);
   globalThis.__before0102 = {
     rows: await q("select to_jsonb(c) as r from public.instagram_connections c order by owner_user_id"),
     secrets: await q("select to_jsonb(s) as r from public.instagram_connection_secrets s order by owner_user_id"),
@@ -248,6 +264,69 @@ test("the app's save sends the exact pre-0102 arguments when unverified and stor
   assert.deepEqual([r.status, r.scope_evidence, r.granted_scopes, r.scopes], ["connected", "meta_confirmed", ["instagram_business_basic"], ALL]);
   const stored = await one("select encrypted_access_token from public.instagram_connection_secrets where owner_user_id = $1", [owners.c]);
   assert.doesNotMatch(stored.encrypted_access_token, /synthetic-token/, "token stays encrypted");
+});
+
+test("the replacement writes connections and tokens exactly as the original did (insert and reconnect paths)", async () => {
+  assert.deepEqual(await writesOf(owners.post), globalThis.__originalWrites, "unverified save: identical to the original function");
+  assert.deepEqual(await writesOf(owners.post, ", p_granted_scopes => array['instagram_business_basic']::text[]"), globalThis.__originalWrites, "confirmed save: identical connection and token writes");
+});
+
+test("two confirmed identity-changing saves in ONE transaction keep the fresh evidence (now() does not change)", async () => {
+  const save = (ig, grants) => legacySave(owners.tx, ig, `, p_granted_scopes => array[${grants.map((g) => `'${g}'`).join(",")}]::text[]`);
+  await db.exec("begin");
+  try {
+    await save("ig-tx-1", ALL);
+    const first = await row(owners.tx);
+    await save("ig-tx-2", ["instagram_business_basic"]); // different identity, same transaction timestamp
+    const second = await row(owners.tx);
+    assert.equal(second.scopes_verified_at.getTime(), first.scopes_verified_at.getTime(), "the precondition holds: identical now()");
+    assert.deepEqual([second.instagram_user_id, second.scope_evidence, second.granted_scopes], ["ig-tx-2", "meta_confirmed", ["instagram_business_basic"]]);
+    await save("ig-tx-1", ALL); // and back again
+    assert.deepEqual([(await row(owners.tx)).scope_evidence, (await row(owners.tx)).granted_scopes], ["meta_confirmed", ALL]);
+
+    // Inside the same transaction, the marker is gone after each save: foreign writers still clear evidence.
+    await q("update public.instagram_connections set instagram_user_id = 'ig-tx-foreign' where owner_user_id = $1", [owners.tx]);
+    assert.equal((await row(owners.tx)).scope_evidence, "unverified", "foreign identity change after a save, same transaction");
+    await save("ig-tx-1", ALL);
+    await q("select public.disconnect_instagram_connection($1)", [owners.tx]);
+    assert.equal((await row(owners.tx)).scope_evidence, "unverified", "disconnect after a save, same transaction");
+    await save("ig-tx-1", ALL);
+    await q("update public.instagram_connections set status = 'revoked' where owner_user_id = $1", [owners.tx]);
+    assert.equal((await row(owners.tx)).scope_evidence, "unverified", "revocation after a save, same transaction");
+    await save("ig-tx-1", ALL);
+    await q("update public.instagram_connections set token_expires_at = now() - interval '1 second' where owner_user_id = $1", [owners.tx]);
+    await q("select public.expire_lapsed_instagram_tokens()");
+    assert.deepEqual([(await row(owners.tx)).status, (await row(owners.tx)).scope_evidence], ["expired", "meta_confirmed"], "expiry keeps evidence, same transaction");
+    await legacySave(owners.tx, "ig-tx-1");
+    assert.equal((await row(owners.tx)).scope_evidence, "unverified", "unverified reconnect replaces evidence, same transaction");
+    assert.equal((await one("select coalesce(current_setting('voom.instagram_scope_evidence_writer', true), '') as v")).v, "", "marker never leaks out of the function");
+  } finally { await db.exec("rollback"); }
+});
+
+test("a failed save inside a caller's savepoint leaves no writer marker behind", async () => {
+  await db.exec("begin");
+  try {
+    await db.exec("savepoint s");
+    await assert.rejects(legacySave(owners.tx, "ig-x", ", p_granted_scopes => array['bogus']::text[]"), /instagram_granted_scopes_invalid/);
+    await db.exec("rollback to savepoint s");
+    await legacySave(owners.tx, "ig-x", ", p_granted_scopes => array['instagram_business_basic']::text[]");
+    await q("update public.instagram_connections set status = 'disconnected' where owner_user_id = $1", [owners.tx]);
+    assert.equal((await row(owners.tx)).scope_evidence, "unverified");
+  } finally { await db.exec("rollback"); }
+});
+
+test("the forward and rollback scripts carry no transaction boundaries; generated procedures are current", async () => {
+  const { buildProcedures, APPLY_PATH, UNDO_PATH } = await import("../supabase/ops/build-0102-instagram-procedures.mjs");
+  const strip = (sql) => sql.replace(/--[^\n]*/g, "").replace(/\$\$[\s\S]*?\$\$/g, "");
+  for (const sql of [MIGRATION, ROLLBACK]) assert.doesNotMatch(strip(sql), /\b(begin|commit|rollback)\s*;|set local/i);
+  const built = buildProcedures();
+  assert.equal(readFileSync(new URL(`../${APPLY_PATH}`, import.meta.url), "utf8"), built.apply);
+  assert.equal(readFileSync(new URL(`../${UNDO_PATH}`, import.meta.url), "utf8"), built.undo);
+  assert.ok(built.apply.includes(MIGRATION) && built.undo.includes(ROLLBACK), "scripts embedded verbatim");
+  for (const sql of [built.apply, built.undo]) {
+    assert.equal((strip(sql).match(/^begin;$/gm) ?? []).length, 1);
+    assert.match(sql, /notify pgrst, 'reload schema';\ncommit;\n$/, "the reload is the last statement before COMMIT");
+  }
 });
 
 test("the rollback script restores Production's exact function, privileges and schema, keeping every connection", async () => {

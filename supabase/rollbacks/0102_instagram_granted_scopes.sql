@@ -4,10 +4,10 @@
 -- publishing are untouched. The 12-argument function below is the exact Production
 -- body captured with pg_get_functiondef on 2026-12-13 (identical to 0023), with
 -- Production's ACL {postgres=X, service_role=X}.
--- Afterwards delete the 0102 row from supabase_migrations.schema_migrations.
+-- No BEGIN/COMMIT here on purpose: the approved procedure
+-- (supabase/ops/0102_instagram_granted_scopes.rollback.sql) owns the transaction,
+-- timeouts, removal of the exact 0102 ledger receipt and the PostgREST reload.
 
-begin;
-set local lock_timeout = '5s';
 lock table public.instagram_connections in access exclusive mode;
 
 drop trigger instagram_connections_clear_stale_grant on public.instagram_connections;
@@ -77,5 +77,3 @@ alter table public.instagram_connections
   drop column scope_evidence,
   drop column scopes_verified_at,
   drop column granted_scopes;
-
-commit;

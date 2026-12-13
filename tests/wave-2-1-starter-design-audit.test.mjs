@@ -234,14 +234,29 @@ test('grant failure rolls back account creation instead of claiming an incomplet
   assert.equal((await db.query('select credits from voom_credit_ledger where generation_id=$1',[receipt(id)])).rows[0].credits,1);
 });
 
+const INSTAGRAM_SAVE_0102_REPLACED='save_instagram_connection(uuid,text,text,text,text,text,text[],timestamp with time zone,text,text,text,smallint)';
+const INSTAGRAM_SAVE_0102_SUCCESSOR='save_instagram_connection(uuid,text,text,text,text,text,text[],timestamp with time zone,text,text,text,smallint,text[])';
 test('only the three approved existing functions change; settlement, 0085 and 0086 safeguards are identical',async()=>{
   const current=(await db.query("select oid::regprocedure::text as signature,pg_get_functiondef(oid) as definition from pg_proc where pronamespace='public'::regnamespace")).rows;
   const bySignature=new Map(current.map(row=>[row.signature,row.definition]));
   for(const row of baselineFunctions){
     if(['reserve_media_credits','refund_media_credits','protect_business_automation_mode'].includes(row.proname))continue;
-    // 0102 (later, separately reviewed) replaces save_instagram_connection with a 13-argument version;
-    // tests/instagram-granted-scopes-0102.test.mjs proves its original body and privileges are preserved.
-    if(row.proname==='save_instagram_connection')continue;
+    // 0102 (later, separately reviewed) replaces exactly this signature with a 13-argument version.
+    if(row.signature===INSTAGRAM_SAVE_0102_REPLACED){
+      assert.equal(bySignature.has(row.signature),false,'0102 drops the 12-argument signature (no ambiguous overload)');
+      const successor=bySignature.get(INSTAGRAM_SAVE_0102_SUCCESSOR);
+      assert.ok(successor,'0102 provides the 13-argument successor');
+      // The successor keeps the original connection and token writes; it only adds the evidence columns.
+      const flat=s=>s.replace(/\s+/g,' ').toLowerCase();
+      const body=flat(row.definition.slice(row.definition.indexOf('$function$')));
+      const tokenWrite=body.slice(body.indexOf('insert into public.instagram_connection_secrets'),body.indexOf('return connection_uuid;'));
+      assert.ok(tokenWrite.length>200&&flat(successor).includes(tokenWrite),'token (secret) upsert is byte-for-byte unchanged');
+      const connectionSet=body.slice(body.indexOf('on conflict (owner_user_id) do update set')+41,body.indexOf('returning id into connection_uuid')).split(',').map(s=>s.trim()).filter(Boolean);
+      assert.equal(connectionSet.length,11);
+      for(const assignment of connectionSet)assert.ok(flat(successor).includes(assignment),`connection upsert keeps: ${assignment}`);
+      assert.ok(flat(successor).includes("p_profile_picture_url, p_scopes, 'connected', p_token_expires_at, now(), now(), null"),'connection insert values unchanged');
+      continue;
+    }
     assert.equal(bySignature.get(row.signature),row.definition,row.signature);
   }
 });

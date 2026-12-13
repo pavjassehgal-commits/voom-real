@@ -11,18 +11,22 @@
 -- would make the existing 12-argument named call ambiguous and break connecting.
 -- The body is the 0023 body (identical to Production), plus the evidence columns.
 --
--- A BEFORE UPDATE trigger clears the evidence whenever any other writer changes
+-- A BEFORE UPDATE trigger clears the evidence whenever any OTHER writer changes
 -- the Instagram identity, disconnects, marks access revoked, or erases the row
--- (disconnect, failed renewal, Meta data-deletion erasure) without writing new
--- evidence itself. Token renewal and expiry keep it.
+-- (disconnect, failed renewal, Meta data-deletion erasure). Token renewal and
+-- expiry keep it. "Other writer" is decided by an explicit marker that only
+-- save_instagram_connection sets around its own upsert (and clears again), never by
+-- comparing timestamps: now() is constant inside a transaction, so two confirmed
+-- saves in one transaction must not look like a foreign update.
 --
 -- No grants are added. authenticated keeps table-level SELECT (owner-only via RLS),
 -- which now includes the three new non-secret columns. Writes stay service_role-only
 -- through SECURITY DEFINER functions.
 -- Rollback: supabase/rollbacks/0102_instagram_granted_scopes.sql (revert the app first).
-
-begin;
-set local lock_timeout = '5s';
+--
+-- No BEGIN/COMMIT here on purpose: the approved execution procedure
+-- (supabase/ops/0102_instagram_granted_scopes.apply.sql) owns the transaction, the
+-- lock and statement timeouts, the exact ledger receipt and the PostgREST reload.
 
 alter table public.instagram_connections
   add column granted_scopes text[] null,
@@ -98,6 +102,11 @@ begin
     v_evidence := 'meta_confirmed';
   end if;
 
+  -- Marks the next upsert as THE evidence writer, so the stale-grant trigger leaves the
+  -- evidence written here alone. Transaction-local, and cleared right after the upsert so
+  -- any later update in the same transaction is treated as a foreign writer again.
+  perform set_config('voom.instagram_scope_evidence_writer', 'save_instagram_connection', true);
+
   insert into public.instagram_connections (
     owner_user_id, instagram_user_id, username, display_name, account_type,
     profile_picture_url, scopes, status, token_expires_at, last_synced_at,
@@ -124,6 +133,8 @@ begin
     scopes_verified_at = excluded.scopes_verified_at,
     scope_evidence = excluded.scope_evidence
   returning id into connection_uuid;
+
+  perform set_config('voom.instagram_scope_evidence_writer', '', true);
 
   insert into public.instagram_connection_secrets (
     connection_id, owner_user_id, encrypted_access_token, token_iv, token_auth_tag, key_version
@@ -155,11 +166,13 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  -- Only save_instagram_connection writes evidence, and it always sets a fresh
-  -- scopes_verified_at (or null). Any other update that changes the identity,
-  -- disconnects or erases the row loses the evidence.
-  if new.scopes_verified_at is not distinct from old.scopes_verified_at
-     and (
+  -- save_instagram_connection writes the evidence itself (verified or unverified) and
+  -- marks its own upsert. Every other update that changes the identity, disconnects,
+  -- revokes or erases the row loses the evidence, whatever the timestamps say.
+  if coalesce(current_setting('voom.instagram_scope_evidence_writer', true), '') = 'save_instagram_connection' then
+    return new;
+  end if;
+  if (
        new.instagram_user_id is distinct from old.instagram_user_id
        or new.status in ('disconnected', 'revoked')
        or coalesce(cardinality(new.scopes), 0) = 0
@@ -177,5 +190,3 @@ revoke all on function public.instagram_connections_clear_stale_grant() from pub
 create trigger instagram_connections_clear_stale_grant
   before update on public.instagram_connections
   for each row execute function public.instagram_connections_clear_stale_grant();
-
-commit;
