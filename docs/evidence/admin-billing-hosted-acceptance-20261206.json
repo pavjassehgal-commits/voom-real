@@ -1,5 +1,5 @@
 {
-  "status": "STAGING_ACCEPTANCE_STARTED",
+  "status": "STAGING_POSTGREST_ACCEPTANCE_PASS_UI_PENDING",
   "source_sha": "d934f3a12a42d0c9765749c943871f5846ec1574",
   "migration_sha256": "8448f9e62989f6bf4987839ec09bf94c6bdd749f7436e1f1622f20c5050f7df5",
   "project": "qcdpegwjofrqnfudyrqq",
@@ -271,6 +271,58 @@
     ]
   },
   "checks": [
-    "0093 staging installation preserves existing accounts and balances"
-  ]
+    "0093 staging installation preserves existing accounts and balances",
+    "real service-role PostgREST plan-only request",
+    "identical service-role retry returns original immutable receipt",
+    "Free gift funds explicit reservation without calling a generation provider",
+    "untouched synthetic account remains isolated",
+    "anonymous PostgREST cannot read admin lookup or receipts",
+    "service-role cannot rewrite immutable receipt"
+  ],
+  "api_credential_source": "Existing default isolated-project keys; no creation, rotation or Vercel configuration change",
+  "resume_source_sha": "1224877a130bd04d8f101267e9a4291b9ebcd562",
+  "resume_precheck": {
+    "installed_function_sources_verified": 7,
+    "original_fixture_count": 4,
+    "prior_api_requests": 0,
+    "migration_reapplied": false,
+    "users_created": 0
+  },
+  "api_request_keys": {
+    "plan": "admin-qa-ca17bbe4-0866-4cdd-8fb2-27214611b354",
+    "gift": "admin-qa-50026d11-667a-456c-b2e9-21d3e7b465f3",
+    "reservation": "admin-qa-c9ba4995-f4b0-43cf-8728-c1ce744d0198"
+  },
+  "google_after": {
+    "oauth_open": true,
+    "controlled": {
+      "enabled": false,
+      "armed_at": null,
+      "singleton": true,
+      "expires_at": null,
+      "target_email_sha256": null
+    },
+    "hook_md5": "f12b76614041af4901b1101d9ef28af1",
+    "external_google_enabled": true,
+    "hook_custom_access_token_uri": "pg-functions://postgres/public/voom_google_admission_hook",
+    "hook_custom_access_token_enabled": true
+  },
+  "existing_after": {
+    "users": "e03bca349aaabe039edb1821c204b251",
+    "businesses": "1255c0826b2f31d41c182b45bdda579a",
+    "ledger": "6339e9ddbdff81a7140f59a4ef55db01",
+    "active_cron_jobs": 0
+  },
+  "table_editor_fixture": {
+    "email": "13cb17d4-4f80-4b4b-9113-aa323894389d@example.invalid",
+    "request_key": "admin-ui-20261213-form-001",
+    "bonus_credits": 5,
+    "new_plan": null,
+    "expected_plan": null,
+    "reason": "Isolated Table Editor acceptance",
+    "operator_label": "Release acceptance",
+    "original_planned_request_key": "admin-ui-d94deb0b-3cb7-4dd0-acc0-ffff51de2295"
+  },
+  "production_release": false,
+  "table_editor_state": "Form filled but NOT saved: automatic approval review rejected test grant under original no-grants instruction"
 }

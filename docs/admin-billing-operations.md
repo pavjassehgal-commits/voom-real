@@ -1,41 +1,30 @@
 # Admin plan changes and gifted credits
 
-## Current release status — 6 December 2026
+## Current release status — 13 December 2026
 
-Native PostgreSQL 17.6 acceptance **10/10 PASS**, provided by the operator's normal Mac Terminal.
-The migration checksum matches the original candidate exactly. The combined release merges
-exact deployed Google source `206f1e601fef66b6299b2e49bde01955a53f4418` into the admin candidate;
-all three Google runtime files remain byte-identical. Its Git archive checksum exactly matches
-the accepted deployment record for `dpl_B8XuTzJP6wf2CSP7jwbiR9GEerbg`. Focused combined checks
-**51/51 PASS**; typecheck PASS. The test-only Supabase scaffold now includes the Auth role needed
-by existing migration 0091. Production Google code/configuration has not been changed.
+Exact migration 0093 is installed in isolated staging only. Native PostgreSQL 17.6 acceptance
+10/10 is preserved. The recovered real service-role PostgREST tests PASS: plan-only request,
+immutable retry, Free credit gift/reservation, account isolation and denied customer/audit writes.
+Pre-existing staging accounts/balances and Production Google configuration fingerprints match
+before/after. No Production migration or deployment has occurred. Do not rerun the installer.
 
-Release remains pending isolated hosted API/Table Editor acceptance and a successful deployment
-build. Local default build cannot follow the shared dependency symlink; webpack fallback reaches
-Google Font fetching and fails because this execution session cannot resolve the network. No
-production build PASS is claimed. The normal Mac Terminal can reach both API hosts (308/404),
-while this execution session still fails DNS.
+The API tests assigned one synthetic fixture Max and another 50 credits, with 40 reserved for a
+provider-free video test. These were interpreted as authorized isolated acceptance activity; the
+user's absolute no-grants wording should have been clarified first. No real customer account
+was changed. The native Table Editor form for a separate synthetic fixture is filled with a
+five-credit request but NOT saved: automatic approval review rejected it under that wording.
+No workaround or indirect retry is permitted. An explicit user exception is needed for that
+single remaining test. Exact target/request and review reason are recorded in the UI-review
+block evidence. Preserve the two existing staging receipts and original fixtures.
 
-The next executable step, from this worktree with clean committed source, is:
-
-```sh
-python3 scripts/admin-billing/hosted-acceptance.py
-```
-
-This script uses existing authenticated Supabase/Vercel access, never asks for or prints keys,
-and **refuses every Production write**. It checks matching billing prerequisites, disabled staging
-cron jobs, safe staging configuration, and live Google preservation. It applies only 0093 in
-`qcdpegwjofrqnfudyrqq`, creates four brand-new `example.invalid` fixtures, tests service-role HTTP
-plan/gift/retry/reservation/permission behavior, and leaves one fixture for the real Table Editor
-form check. No real account is upgraded or gifted, no provider is called, and no app is deployed.
-The fixtures and append-only test receipts remain in isolated staging for review; they are not
-deleted by the script. It records progress before hosted writes and refuses blind reruns. If it
-stops, inspect its saved record before continuing. Successful output ends with
-`STAGING_POSTGREST_ACCEPTANCE_PASS_UI_PENDING`; real Table Editor and build/deployment remain.
-
-The sections below record the original implementation and verification history. Historical
-"not authorized" statements are superseded by the user's explicit release authorization; the
-prohibition on real account upgrades or credit gifts remains.
+Local recovery checks: 25 offline regressions PASS, seven installed SQL source/search-path
+fingerprints checked, live service API acceptance PASS. No key creation/rotation, security
+loosening or Vercel environment edit occurred. The recovery uses the verified isolated project's
+existing default API keys, not Vercel's unavailable environment reader. Vercel API currently
+returns HTTP 403 `forbidden: Not authorized`; CLI identity lookup also fails. No Production build
+or deployment is claimed. Accepted Google Connect source 7d8e414 must be preserved in the
+application candidate; current serving provenance/environment and migration numbering must
+be rechecked immediately before any release. Production 0101 permissions remain untouched.
 
 ## Original implementation status
 
