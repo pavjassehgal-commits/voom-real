@@ -160,7 +160,7 @@ function InstagramPageContent() {
 
   return (
     <div className="mx-auto max-w-[760px]">
-      <PageHead title="Instagram" description="Connect a Business or Creator account securely for future publishing and insights features." />
+      <PageHead title="Instagram" description="Connect a Business or Creator account securely to publish posts, Reels and Stories and read their insights." />
       {connectionError ? <div role="alert" className="mb-3.5 rounded-xl border border-red/30 bg-red/10 p-3 text-sm text-red">Instagram could not be connected. No account changes were made. Please try again.</div> : null}
       <div
         className="relative overflow-hidden rounded-[var(--r-lg)] p-[30px] text-white"
@@ -194,7 +194,7 @@ function InstagramPageContent() {
           ))}
         </Card>
         <Card className="p-4">
-          <h3 className="mb-2.5 text-[14.5px] font-semibold">What she never does</h3>
+          <h3 className="mb-2.5 text-[14.5px] font-semibold">What MARA never does</h3>
           {NEVERS.map((t) => (
             <div key={t} className="flex items-start gap-2.5 py-1.5">
               <span className="mt-0.5 grid h-[19px] w-[19px] flex-none place-items-center rounded-full bg-text-3">

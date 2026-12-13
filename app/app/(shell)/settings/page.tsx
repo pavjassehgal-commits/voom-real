@@ -312,7 +312,7 @@ export default function SettingsPage() {
                       <div className="mt-2 flex justify-between text-[12.5px] text-text-2"><span>{creditSummary.used} used</span><span>{total} monthly total</span></div>
                       {creditSummary.adminCreditEligible && <p className="mt-2 text-[12px] text-text-3">{creditSummary.bonusRemaining} gifted credits remaining of {creditSummary.bonusGranted} · no expiry · explicitly requested images/videos only. Your automation mode and publishing approvals stay unchanged.</p>}
                       {creditSummary.starterEligible && <p className="mt-2 text-[12px] text-text-3">{creditSummary.starterRemaining} starter image credits · no expiry · five per picture. Final approval is always separate.</p>}
-                      <p className="mt-2 text-[12px] text-text-3">Monthly allowance resets {new Date(creditSummary.resetAt).toLocaleDateString("en-US", { month: "long", day: "numeric" })} · period from {new Date(creditSummary.periodStart).toLocaleDateString()}</p>
+                      <p className="mt-2 text-[12px] text-text-3">Monthly allowance resets {new Date(creditSummary.resetAt).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long" })} · period from {new Date(creditSummary.periodStart).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })}</p>
                     </> : <p className="mt-3 text-[13.5px] text-text-3">Credits are unavailable right now. Refresh to try again.</p>}
                 </div>
               </div>

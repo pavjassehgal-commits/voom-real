@@ -74,3 +74,21 @@ test('F4: the sidebar counts the same four channels as the Channels screen', asy
   assert.match(linkedin, /json\(\{connection:await getLinkedInConnection\(/, 'LinkedIn status returns { connection }');
   assert.match(source('lib/linkedin/data.ts'), /connected: data\.status === "connected" && valid && data\.scopes\.includes\("w_member_social"\)/);
 });
+
+// ── F6 · Billing date format and Instagram wording ──────────────────────────
+test('F6: the billing period uses the app-wide day-first format on UTC month boundaries', () => {
+  const settings = source('app/app/(shell)/settings/page.tsx');
+  assert.doesNotMatch(settings, /toLocaleDateString\(\)/, 'no server-locale dates');
+  assert.doesNotMatch(settings, /toLocaleDateString\("en-US"/);
+  const fmt = (iso, opts) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+  assert.equal(fmt('2026-12-01T00:00:00.000Z', { day: 'numeric', month: 'short', year: 'numeric' }), '1 Dec 2026');
+  assert.equal(fmt('2027-01-01T00:00:00.000Z', { day: 'numeric', month: 'long' }), '1 January');
+  assert.match(settings, /period from \{new Date\(creditSummary\.periodStart\)\.toLocaleDateString\("en-GB", \{ timeZone: "UTC", day: "numeric", month: "short", year: "numeric" \}\)\}/);
+});
+
+test('F6: Instagram page wording only — the connect flow is untouched', () => {
+  const page = source('app/app/(shell)/instagram/page.tsx');
+  assert.doesNotMatch(page, /What she never does|future publishing/);
+  assert.match(page, />What MARA never does</);
+  assert.match(page, /to publish posts, Reels and Stories and read their insights\./);
+});
