@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { InstagramApiError, InstagramClient } from "@/lib/instagram/client";
 import { instagramKeyRing, requireInstagramConfig } from "@/lib/instagram/config";
 import { consumeOAuthState, saveInstagramConnection } from "@/lib/instagram/data";
+import { grantedScopeProvenance, missingGrantedScopes, scopeEvidenceLogLine } from "@/lib/instagram/granted-scopes";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 
@@ -32,7 +33,15 @@ export async function GET(request: Request) {
     const profile = await client.getProfile(token.accessToken, token.userId);
     stage = "save";
     await saveInstagramConnection(admin, { ownerId: user.id, instagramUserId: profile.userId, username: profile.username, name: profile.name, accountType: profile.accountType, profilePictureUrl: profile.profilePictureUrl, accessToken: token.accessToken, expiresIn: token.expiresIn, encryptionKey: instagramKeyRing(config) });
+    // Evidence about Meta's real response, without changing what was saved: the stored scopes and
+    // publishing readiness stay as before until stricter enforcement is separately authorized.
+    // The line carries counts and yes/no flags only — never the token, ids or the provider body.
+    console.info(scopeEvidenceLogLine(token.grantedScopes));
     fallback.searchParams.set("instagram", "connected");
+    if (grantedScopeProvenance(token.grantedScopes) === "partial") {
+      fallback.searchParams.set("instagram_permissions", "partial");
+      fallback.searchParams.set("instagram_missing", missingGrantedScopes(token.grantedScopes).map(missingKey).join(","));
+    }
     return NextResponse.redirect(fallback);
   } catch (error) {
     const reason = error instanceof InstagramApiError
@@ -40,6 +49,11 @@ export async function GET(request: Request) {
       : "failed";
     return redirectWith(fallback, `${stage}_${reason}`);
   }
+}
+
+/** Short, fixed keys for the redirect (never provider text). */
+function missingKey(scope: string) {
+  return scope === "instagram_business_content_publish" ? "publish" : scope === "instagram_business_manage_insights" ? "insights" : "basic";
 }
 
 function redirectWith(url: URL, code: string) { url.searchParams.set("instagram_error", code); return NextResponse.redirect(url); }

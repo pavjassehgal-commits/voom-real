@@ -2,6 +2,7 @@ import "server-only";
 
 import type { InstagramConfig } from "./config";
 import { INSTAGRAM_SCOPES } from "./scopes";
+import { parseGrantedPermissions } from "./granted-scopes";
 
 export { INSTAGRAM_SCOPES } from "./scopes";
 
@@ -44,8 +45,11 @@ export class InstagramClient {
 
   async exchangeCode(code: string) {
     const body = new URLSearchParams({ client_id: this.config.appId, client_secret: this.config.appSecret, grant_type: "authorization_code", redirect_uri: this.config.redirectUri, code });
-    const short = await this.fetchJson("https://api.instagram.com/oauth/access_token", { method: "POST", body }, "code_exchange");
+    const short = codeExchangeRecord(await this.fetchJson("https://api.instagram.com/oauth/access_token", { method: "POST", body }, "code_exchange"));
     const shortToken = stringField(short, "access_token");
+    // What Meta says was granted at consent (null when not supplied). Evidence only: the stored
+    // scopes and publishing readiness are unchanged until Meta's real format is validated.
+    const grantedScopes = parseGrantedPermissions(short.permissions);
     const userId = stringField(short, "user_id");
     // Meta's long-lived token exchange is intentionally unversioned. Graph
     // resource requests are versioned, but /access_token rejects that prefix.
@@ -54,7 +58,7 @@ export class InstagramClient {
     longUrl.searchParams.set("client_secret", this.config.appSecret);
     longUrl.searchParams.set("access_token", shortToken);
     const long = await this.fetchJson(longUrl, undefined, "long_token_exchange");
-    return { accessToken: stringField(long, "access_token"), userId, expiresIn: numberField(long, "expires_in") };
+    return { accessToken: stringField(long, "access_token"), userId, expiresIn: numberField(long, "expires_in"), grantedScopes };
   }
 
   async getProfile(accessToken: string, userId: string) {
@@ -304,6 +308,17 @@ export interface MediaInsightsRead {
 
 function mentionsMetric(entries: unknown[], metric: string): boolean {
   return entries.some((entry) => isRecord(entry) && entry.name === metric);
+}
+
+/**
+ * Meta documents the code-exchange body both flat (`{ access_token, user_id, permissions }`) and
+ * wrapped (`{ data: [{ ... }] }`). The flat form is what Production receives today and is read
+ * first; the wrapped form is unwrapped only when the flat token is absent.
+ */
+function codeExchangeRecord(value: Record<string, unknown>): Record<string, unknown> {
+  if (value.access_token !== undefined || !Array.isArray(value.data)) return value;
+  const first: unknown = value.data[0];
+  return isRecord(first) ? first : value;
 }
 
 function stringField(value: Record<string, unknown>, key: string) { const field = value[key]; if (typeof field !== "string" && typeof field !== "number") throw new InstagramApiError("invalid_response"); return String(field); }

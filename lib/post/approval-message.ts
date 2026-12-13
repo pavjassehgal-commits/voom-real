@@ -2,6 +2,7 @@ import "server-only";
 import type { AdminClient, PostView } from "./server-data";
 import { getInstagramConnection } from "@/lib/instagram/data";
 import { instagramPublishReadiness } from "@/lib/instagram/publish-readiness";
+import { instagramConnectionNotice } from "@/lib/instagram/connection-notice";
 
 /** A saved approval or calendar mirror is not proof of a publishing job. */
 export async function postApprovalMessage(admin: AdminClient, ownerId: string, post: PostView, now: Date = new Date()): Promise<string> {
@@ -17,7 +18,7 @@ export async function postApprovalMessage(admin: AdminClient, ownerId: string, p
   const readiness = instagramPublishReadiness(connection, now);
   if (readiness === "expired") return "Approved inside Voom, but Instagram authorization has expired. Reconnect Instagram before publishing. Your approval and any existing publishing job are unchanged; review the job's status and time after reconnecting.";
   if (!post.visualReady) return "Approved inside Voom. Generate or upload the missing media, review it and approve again before scheduling.";
-  if (readiness !== "ready") return "Approved inside Voom, but publishing is blocked. Check the proposed time. Connect Instagram with publishing permission.";
+  if (readiness !== "ready") return `Approved inside Voom, but publishing is blocked. ${instagramConnectionNotice(connection, now)?.message ?? "Connect Instagram to publish."}`;
   if (queue.data?.status === "scheduled") return "Approved and scheduled in the publishing queue. Nothing was published by this action.";
   return "Approved inside Voom, but not scheduled. Choose a valid future time and schedule this post explicitly.";
 }

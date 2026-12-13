@@ -46,6 +46,11 @@ function InstagramPageContent() {
   const [insightsError, setInsightsError] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const connectionError = searchParams.has("instagram_error");
+  // Set by the OAuth callback only when Meta itself reported a requested permission as not granted.
+  // Fixed keys only (publish, insights, basic) — never provider text. Display only; nothing is enforced.
+  const missingGrants = searchParams.get("instagram_permissions") === "partial"
+    ? (searchParams.get("instagram_missing") ?? "").split(",").filter((key) => key === "publish" || key === "insights" || key === "basic")
+    : [];
 
   const syncInsights = useCallback(async () => {
     setSyncing(true);
@@ -161,6 +166,12 @@ function InstagramPageContent() {
   return (
     <div className="mx-auto max-w-[760px]">
       <PageHead title="Instagram" description="Connect a Business or Creator account securely to publish posts, Reels and Stories and read their insights." />
+      {missingGrants.length ? (
+        <div role="status" className="mb-3.5 rounded-xl border border-amber/35 bg-amber/10 p-3 text-sm text-text">
+          Instagram connected, but Instagram reported that {missingGrants.map((key) => key === "publish" ? "publishing content" : key === "insights" ? "reading insights" : "basic account access").join(" and ")} {missingGrants.length === 1 ? "was" : "were"} not allowed.
+          {missingGrants.includes("publish") ? " Scheduled posts can't publish until you reconnect and allow publishing content." : " Reconnect and allow it to use every Voom feature."}
+        </div>
+      ) : null}
       {connectionError ? <div role="alert" className="mb-3.5 rounded-xl border border-red/30 bg-red/10 p-3 text-sm text-red">Instagram could not be connected. No account changes were made. Please try again.</div> : null}
       <div
         className="relative overflow-hidden rounded-[var(--r-lg)] p-[30px] text-white"

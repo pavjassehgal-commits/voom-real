@@ -5,6 +5,7 @@ import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, PageHeader } from "@/components/voom/redesign/ui";
 import { getResendAvailability } from "@/lib/email/config";
 import { instagramPublishReadiness } from "@/lib/instagram/publish-readiness";
+import { instagramConnectionNotice } from "@/lib/instagram/connection-notice";
 import { SOCIAL_CHANNEL_READINESS_ORDER } from "@/lib/social/readiness";
 import { readInstagramConfig } from "@/lib/instagram/config";
 import { getInstagramConnection } from "@/lib/instagram/data";
@@ -66,6 +67,7 @@ export default async function ConnectionsPage() {
   const tikTokConnected = Boolean(tikTok?.connected) && Boolean(tikTok?.scopes.includes("video.publish"));
   const igReadiness = instagramPublishReadiness(instagram);
   const instagramConnected = igReadiness === "ready";
+  const igNotice = instagramConnectionNotice(instagram);
   // LinkedIn remains manual, explicit text publishing in this foundation;
   // it does not expand the automated-campaign channel allowlist.
   const eligible = data.coordinator?.state.emailState.eligibleContactsCount ?? null;
@@ -127,7 +129,7 @@ export default async function ConnectionsPage() {
               : "Connect your professional account to publish posts, Reels and Stories and read their performance."}
           warning={instagramConnected && igExpiresInDays !== null && igExpiresInDays <= 7
             ? `Access expires in ${Math.max(0, igExpiresInDays)} day${igExpiresInDays === 1 ? "" : "s"}. Reconnect to keep scheduled posts publishing.`
-            : igNeedsReconnect ? "Reconnect Instagram with publishing permission to resume scheduled posts." : null}
+            : igNeedsReconnect ? igNotice?.message ?? "Reconnect Instagram to resume scheduled publishing." : null}
           action={instagramConnected && !(igExpiresInDays !== null && igExpiresInDays <= 7)
             ? { href: "/app/instagram", label: "Manage", primary: false }
             : { href: "/app/instagram", label: instagramConnected || igNeedsReconnect ? "Reconnect Instagram" : "Connect Instagram", primary: true }}

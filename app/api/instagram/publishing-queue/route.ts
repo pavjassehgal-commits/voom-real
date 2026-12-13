@@ -1,4 +1,5 @@
 import { instagramPublishReadiness } from "@/lib/instagram/publish-readiness";
+import { instagramConnectionNotice } from "@/lib/instagram/connection-notice";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { readInstagramConfig } from "@/lib/instagram/config";
 import { listPublishQueue } from "@/lib/instagram/publish-queue";
@@ -34,9 +35,11 @@ export async function GET() {
     ]);
 
     if (connectionError) throw new Error("instagram_connection_read_failed");
-    const readiness = instagramPublishReadiness(connection && {
+    const connectionFacts = connection && {
       status: connection.status, scopes: connection.scopes ?? [], tokenExpiresAt: connection.token_expires_at,
-    });
+    };
+    const readiness = instagramPublishReadiness(connectionFacts);
+    const notice = instagramConnectionNotice(connectionFacts);
     const canPublish = readiness === "ready";
     const draftIds = rows.map((row) => row.draft_id);
     const assets = draftIds.length
@@ -88,6 +91,7 @@ export async function GET() {
       configured: Boolean(readInstagramConfig()),
       canPublish,
       missingPermission: readiness === "permission_required" ? INSTAGRAM_PUBLISH_PERMISSION : null,
+      notice: notice?.message ?? null,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "The publishing queue couldn't load. Please retry." }, { status: 503 });

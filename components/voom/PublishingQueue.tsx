@@ -29,6 +29,8 @@ interface QueueResponse {
   expired?: boolean;
   canPublish?: boolean;
   missingPermission?: string | null;
+  /** Cause-specific connection sentence from the server (expired, revoked, missing permission…). */
+  notice?: string | null;
   error?: string;
 }
 
@@ -102,13 +104,13 @@ export function PublishingQueue() {
 
       {state && state.missingPermission ? (
         <div role="alert" className="mb-2.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
-          Instagram publishing permission required. The connected account is missing <b>{state.missingPermission}</b>. Reconnect Instagram after the permission is approved on the Meta app — Voom will not publish until then.
+          Instagram publishing permission required. The connected account is missing <b>{state.missingPermission}</b>. {state.notice ?? "Reconnect Instagram and allow publishing content."} Voom will not publish until then.
         </div>
       ) : null}
 
       {state && !state.connected ? (
         <div className="mb-2.5 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-text-2">
-          {state.expired ? "Instagram access has expired. Reconnect to resume scheduled publishing." : "Connect Instagram to enable scheduled publishing."}
+          {state.notice ?? (state.expired ? "Instagram access has expired. Reconnect to resume scheduled publishing." : "Connect Instagram to enable scheduled publishing.")}
         </div>
       ) : null}
 
