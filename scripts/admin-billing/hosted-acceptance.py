@@ -296,7 +296,7 @@ def complete_api_acceptance(report,anonymous):
     fixtures=report['fixtures'];existing=report['existing_before'];before_google=report['google_before']
     def save():RECORD.write_text(json.dumps(report,indent=2)+'\n')
     def passed(label):report['checks'].append(label);save();print('PASS '+label,flush=True)
-    phase('checking staging API authentication and schema')
+    phase('checking service API authentication and schema')
     # Wait only for PostgREST schema reload; never retry a mutating request.
     url='https://'+STAGE+'.supabase.co/rest/v1/voom_admin_billing_changes?select=request_key&limit=0'
     for attempt in range(12):
@@ -305,7 +305,8 @@ def complete_api_acceptance(report,anonymous):
         time.sleep(1)
     assert status==200, 'PostgREST did not reload; inspect record before retrying'
     # Prove the low-privilege key is valid before relying on its permission denials.
-    anonymous_status,_=request('https://'+STAGE+'.supabase.co/rest/v1/',anonymous)
+    phase('checking low-privilege API key authentication')
+    anonymous_status,_=request('https://'+STAGE+'.supabase.co/auth/v1/settings',anonymous)
     assert anonymous_status==200, 'Anonymous API authentication failed'
     a,b,c,ui=fixtures
     keys=report.setdefault('api_request_keys',{'plan':'admin-qa-'+str(uuid.uuid4()),'gift':'admin-qa-'+str(uuid.uuid4()),'reservation':'admin-qa-'+str(uuid.uuid4())})
