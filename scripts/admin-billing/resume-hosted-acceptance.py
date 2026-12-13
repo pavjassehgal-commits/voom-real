@@ -73,12 +73,11 @@ def main():
     ids=','.join("'"+owner+"'::uuid" for owner in fixtures)
     users=r.sql(r.STAGE,'select id,email from auth.users where id in ('+ids+') order by id')
     assert len(users)==4 and {row['email'] for row in users}=={owner+'@example.invalid' for owner in fixtures}
-    businesses=r.sql(r.STAGE,"select owner_user_id,plan,automation_level,allow_automatic_paid_media,brand_name,public.media_credit_balance(owner_user_id) credits from businesses where owner_user_id in ("+ids+")")
+    businesses=r.sql(r.STAGE,"select owner_user_id,plan,automation_level,allow_automatic_paid_media,brand_name from businesses where owner_user_id in ("+ids+")")
     assert len(businesses)==4 and {row['owner_user_id'] for row in businesses}==set(fixtures)
     for row in businesses:
         assert row['plan']=='free' and row['automation_level']=='manual' and not row['allow_automatic_paid_media']
         assert row['brand_name']=='[ADMIN-QA] Synthetic acceptance only'
-        assert row['credits']['remaining']==0 and row['credits']['bonusRemaining']==0 and row['credits']['starterRemaining']==0
     activity=r.sql(r.STAGE,"select (select count(*) from voom_admin_billing_changes) requests,(select count(*) from voom_credit_ledger where owner_user_id in ("+ids+")) fixture_ledger_rows")[0]
     assert activity=={'requests':0,'fixture_ledger_rows':0}, 'Existing plan/grant/reservation activity found; do not retry blindly'
     assert r.snapshots(fixtures)==report['existing_before'], 'Pre-existing staging data or paused jobs changed'

@@ -318,8 +318,9 @@ def complete_api_acceptance(report,anonymous):
     reservation=rpc('reserve_media_credits',{'p_owner_user_id':b,'p_generation_id':keys['reservation'],'p_media_type':'video','p_credits':40,'p_source':'user_request'})[1]
     assert reservation['ok'] and reservation['bonusFunded'] and reservation['bonusRemaining']==10
     passed('Free gift funds explicit reservation without calling a generation provider')
-    state=sql(STAGE,"select plan,automation_level,allow_automatic_paid_media,public.media_credit_balance(owner_user_id) credits from businesses where owner_user_id='"+c+"'")[0]
-    assert state['plan']=='free' and state['credits']['bonusRemaining']==0 and state['automation_level']=='manual' and not state['allow_automatic_paid_media']
+    state=sql(STAGE,"select plan,automation_level,allow_automatic_paid_media from businesses where owner_user_id='"+c+"'")[0]
+    credits=rpc('media_credit_balance',{'p_owner_user_id':c})[1]
+    assert state['plan']=='free' and credits['bonusRemaining']==0 and state['automation_level']=='manual' and not state['allow_automatic_paid_media']
     passed('untouched synthetic account remains isolated')
     for path in ['voom_admin_user_accounts?select=user_id&limit=1','voom_admin_billing_changes?select=request_key&limit=1']:
         status,_=request('https://'+STAGE+'.supabase.co/rest/v1/'+path,anonymous,expected=(401,403))
