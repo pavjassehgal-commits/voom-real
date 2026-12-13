@@ -53,6 +53,18 @@ def verify_installed(report,migration):
     return rows
 
 
+def read_existing_project_headers():
+    # These are already-existing default keys of the verified isolated project.
+    # No key creation, rotation, environment write, logging or persistence occurs.
+    r.phase('reading existing isolated Supabase API credentials')
+    items=r.request('https://api.supabase.com/v1/projects/'+r.STAGE+'/api-keys?reveal=true',r.management)[1]
+    assert isinstance(items,list), 'Unexpected API key inventory shape'
+    secret=[item for item in items if item.get('name')=='default' and item.get('type')=='secret']
+    public=[item for item in items if item.get('name')=='default' and item.get('type')=='publishable']
+    assert len(secret)==1 and len(public)==1, 'Existing default staging credentials are missing or ambiguous; no keys will be created'
+    return r.api_headers(secret[0]['api_key'],secret=True),r.api_headers(public[0]['api_key'])
+
+
 def main():
     assert r.RECORD.exists(), 'No saved staging checkpoint'
     report=json.loads(r.RECORD.read_text())
@@ -82,7 +94,8 @@ def main():
     assert activity=={'requests':0,'fixture_ledger_rows':0}, 'Existing plan/grant/reservation activity found; do not retry blindly'
     assert r.snapshots(fixtures)==report['existing_before'], 'Pre-existing staging data or paused jobs changed'
     assert r.google_state()==report['google_before'], 'Production Google state changed; inspect before proceeding'
-    r.service,anonymous=r.read_staging_headers()
+    r.service,anonymous=read_existing_project_headers()
+    report['api_credential_source']='Existing default isolated-project keys; no creation, rotation or Vercel configuration change'
     # No writes are made until API authentication succeeds inside the shared checks.
     report['resume_source_sha']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=r.ROOT,text=True).strip()
     report['resume_precheck']={'installed_function_sources_verified':len(definitions),'original_fixture_count':4,'prior_api_requests':0,'migration_reapplied':False,'users_created':0}
