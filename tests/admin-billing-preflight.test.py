@@ -121,6 +121,15 @@ class PreflightTests(unittest.TestCase):
                 runner.api_headers(key,secret=True)
             self.assertNotIn(key,str(error.exception))
 
+    def test_native_http_client_identifies_itself_as_server_side(self):
+        from unittest.mock import MagicMock
+        response=MagicMock();response.__enter__.return_value=response
+        response.status=200;response.read.return_value=b'{}'
+        with patch.object(runner.urllib.request,'urlopen',return_value=response) as opened:
+            runner.request('https://example.invalid',{})
+        request=opened.call_args.args[0]
+        self.assertEqual(request.get_header('User-agent'),'voom-admin-acceptance-server/1.0')
+
     def test_production_mutation_is_refused_before_network_request(self):
         with patch.object(runner,'request') as request, self.assertRaisesRegex(AssertionError,'Production writes'):
             runner.sql(runner.PROD,'select 1',False)

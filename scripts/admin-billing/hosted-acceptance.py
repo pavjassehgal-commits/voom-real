@@ -29,7 +29,9 @@ def phase(label):
     print('CHECK '+label, flush=True)
 
 def request(url, headers, body=None, method='GET', expected=(200, 201, 204)):
-    req = urllib.request.Request(url, headers=headers, method=method,
+    # Explicitly identify this native server-side acceptance client.
+    request_headers={'User-Agent':'voom-admin-acceptance-server/1.0',**headers}
+    req = urllib.request.Request(url, headers=request_headers, method=method,
         data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(req, timeout=45) as response:
