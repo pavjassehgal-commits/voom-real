@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useVoomActions, useVoomState, getInitials } from "@/lib/voom/store";
 import { getPlanConfig } from "@/lib/billing/plans";
@@ -9,7 +10,7 @@ import { IconBtn } from "../ui/primitives";
 import { VoomLogoMark } from "./VoomLogo";
 import { useModal } from "@/lib/voom/modal";
 import { NotificationsModal } from "../modals/NotificationsModal";
-import { CreateContentModal } from "../modals/CreateContentModal";
+import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { themeToggleIcon, themeToggleLabel } from "@/lib/voom/theme";
 import { logout as logoutAction } from "@/app/app/actions";
 import { signOutAcrossTabs } from "@/lib/voom/account-boundary";
@@ -224,13 +225,13 @@ export function Topbar() {
 
       <div className="flex-1" />
 
-      <button
-        onClick={() => open(<CreateContentModal />)}
+      <Link
+        href={oneOffCreateHref()}
         className="voom-create-btn hidden h-[44px] items-center gap-2 rounded-full px-[18px] text-[14.5px] font-semibold text-white shadow-[0_4px_12px_-6px_rgba(134,69,250,.6)] transition hover:brightness-[1.04] hover:shadow-[0_6px_16px_-8px_rgba(134,69,250,.75)] active:scale-[0.98] md:inline-flex"
       >
         <Icon name="plus" size={16} />
         Create
-      </button>
+      </Link>
 
       <IconBtn
         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}

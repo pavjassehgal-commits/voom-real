@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/voom/server-data";
+import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { createClient } from "@/utils/supabase/server";
 
 export const runtime = "nodejs";
@@ -91,9 +92,9 @@ export async function GET(request: Request) {
       id: String(row.id),
       title: trim(row.title) || "Calendar item",
       subtitle: `${row.status === "scheduled" ? "Scheduled" : "Planned"}${row.publish_at ? ` · ${new Date(String(row.publish_at)).toLocaleDateString("en-AE", { timeZone: "Asia/Dubai", day: "numeric", month: "short" })}` : ""}`,
-      href: "/app/calendar",
+      href: LIBRARY_CALENDAR_HREF,
     }));
-    if (calendarItems.length) groups.push({ label: "Calendar", href: "/app/calendar", items: calendarItems });
+    if (calendarItems.length) groups.push({ label: "Calendar", href: LIBRARY_CALENDAR_HREF, items: calendarItems });
 
     const campaignItems = (campaigns.data ?? []).filter((row) => UUID_RE.test(String(row.id))).map((row) => ({
       id: String(row.id),

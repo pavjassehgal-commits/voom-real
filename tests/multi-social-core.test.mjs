@@ -1102,13 +1102,14 @@ test("the coordinator understands every channel and ui_read stays strictly read-
 });
 
 test("the ONE Studio and calendar surfaces present every channel truthfully", async () => {
-  const studio = await read("app/app/(shell)/studio/page.tsx");
+  // Track A8a: Create is "Make one post"; the page wraps this client screen.
+  const studio = await read("components/voom/create/MakeOnePost.tsx");
   const calendar = await read("app/app/(shell)/calendar/page.tsx");
   const connections = await read("app/app/(shell)/connections/page.tsx");
   const performance = (await read("app/app/(shell)/performance/page.tsx")) + (await read("components/voom/performance/PerformanceView.tsx"));
 
-  assert.match(studio, /<UnifiedEditor draftId=\{body\.id\} kind=\{kind\}/, "the Studio opens the kind-resolved editor (social for social drafts)");
-  assert.match(studio, /isSocialVideoDraftKind/, "the Studio routes by kind");
+  assert.match(studio, /<UnifiedEditor draftId=\{id\} kind=\{draftKind\}/, "Create opens the kind-resolved editor (social for social drafts)");
+  assert.match(studio, /oneOffCreateRequest\(/, "Create routes each kind to its existing create route");
   assert.match(calendar, /YouTube Short|YouTube Video/, "the calendar filters include the social formats");
   assert.match(calendar, /statusLabel/, "social cells use the authoritative queue-derived state");
   assert.match(calendar, /sourceLabel|source: "/, "social cells expose their plan or studio source");

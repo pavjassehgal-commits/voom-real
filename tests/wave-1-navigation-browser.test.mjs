@@ -64,7 +64,7 @@ test('six-entry shell works on desktop and phone, including tools, badges and dr
       assert.equal(row.planBadge, '3');
       assert.equal(row.overflow, false);
       if (row.path === '/app/approvals') assert.deepEqual(row.tools, ['/app/plan', '/app/approvals', '/app/mara', '/app/automations']);
-      if (row.path === '/app/calendar' || row.path === '/app/content/id') assert.deepEqual(row.tools, ['/app/library', '/app/calendar']);
+      if (row.path === '/app/calendar' || row.path === '/app/content/id') assert.deepEqual(row.tools, ['/app/library', '/app/library?view=calendar']);
     }
     assert.equal(result.evaluate.open, true);
     assert.equal(result.evaluate.closed, true);

@@ -14,7 +14,7 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
  */
 export function ContentDetailActions({ id, editor, canReschedule = true, variant = "header" }: {
   id: string;
-  editor: "post" | "social";
+  editor: "post" | "social" | "linkedin";
   canReschedule?: boolean;
   variant?: "header" | "replace";
 }) {

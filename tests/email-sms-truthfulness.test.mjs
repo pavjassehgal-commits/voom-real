@@ -78,14 +78,15 @@ test("email/SMS campaign drafts stay a separate, send-free surface", async () =>
 test("content creation goes through the real persisted workflow, not a demo composer", async () => {
   const [route, create, page] = await Promise.all([
     read("app/api/voom/calendar/route.ts"),
-    read("components/voom/modals/CreateContentModal.tsx"),
+    // Track A8a: Create is "Make one post"; the routes it calls live in its rules module.
+    Promise.all([read("components/voom/create/MakeOnePost.tsx"), read("lib/voom/create/one-off.ts")]).then((parts) => parts.join("\n")),
     read("app/app/(shell)/calendar/page.tsx"),
   ]);
   assert.match(route, /export async function POST/);
   // Writes to content_calendar_items run on the service-role client (0050
   // revoked browser writes); ownership is still pinned to the signed-in user.
   assert.match(route, /createCalendarItem\(createAdminClient\(\), user\.id/);
-  assert.match(create, /fetch\("\/api\/posts"/);
+  assert.match(create, /url: "\/api\/posts"/);
   assert.match(create, /method: "POST"/);
   // Multi-Social Core: the modal now names every platform, so the truth line
   // widened from "Nothing is published to Instagram" to all platforms.
@@ -95,7 +96,7 @@ test("content creation goes through the real persisted workflow, not a demo comp
   let composeMissing = false;
   try { await read("components/voom/modals/ComposeModal.tsx"); } catch { composeMissing = true; }
   assert.equal(composeMissing, true, "ComposeModal.tsx must not exist in production");
-  assert.match(page, /CreateContentModal/);
+  assert.match(page, /oneOffCreateHref/);
   assert.doesNotMatch(page, /ComposeModal|Sample|illustration-only|isAug/);
   // The calendar POST endpoint rejects scheduling in the past.
   assert.match(route, /checkScheduleInstant/);

@@ -10,6 +10,10 @@ import { buildTodayView } from "@/lib/voom/today-view";
 import { homeNeedsYou } from "@/lib/voom/home-attention";
 import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { createClient } from "@/utils/supabase/server";
+import { loadBrandKitHistory } from "@/lib/brand/read";
+import { brandHubValues } from "@/lib/brand/sections";
+import { teachMaraChecklist, type TeachMaraChecklist } from "@/lib/voom/teach-mara";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +31,10 @@ export default async function TodayPage() {
   // The performance report was read once by the shared operating-data read and
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
-  const [performance, channels, scheduledItems] = await Promise.all([
+  const [performance, channels, scheduledItems, teachMara] = await Promise.all([
     data.performance, readChannels(data.user.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
+    readTeachMara(data.user.id),
   ]);
   const view = buildTodayView(data.snapshot, data.summary, data.coordinator, scheduledItems);
   const displayName = readDisplayName(data.user.email);
@@ -54,7 +59,22 @@ export default async function TodayPage() {
     automationModeConfirmed={automationModeConfirmed(data.business.automation_level)}
     starterEligible={data.business.starter_trial_eligible}
     automationPlan={normalizePlan((data.business as { plan?: string | null }).plan)}
+    teachMara={teachMara}
   />;
+}
+
+/**
+ * Track A3: the "Teach MARA more" checklist from the owner's newest Brand Kit,
+ * read through the user-scoped client (RLS) exactly as the Brand page reads it.
+ * Fails closed: an unreadable kit hides the card rather than showing a wrong count.
+ */
+async function readTeachMara(userId: string): Promise<TeachMaraChecklist | null> {
+  try {
+    const [kit] = await loadBrandKitHistory(await createClient(), userId, 1);
+    return teachMaraChecklist(brandHubValues(null, kit ?? null));
+  } catch {
+    return null;
+  }
 }
 
 /** Real connection state, read exactly as the Channels screen reads it. */

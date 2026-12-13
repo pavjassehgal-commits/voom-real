@@ -73,8 +73,9 @@ test("the editor shows the Source switch for Instagram Posts and sends the choic
   assert.match(editor, /post\.origin === "existing_content" && !isStory \? \(/);
 });
 
-test("the create dialog now describes a switch that exists, in the editor's own words", async () => {
-  const dialog = await read("components/voom/modals/CreateContentModal.tsx");
-  assert.match(dialog, /pick <b>Existing content<\/b> under\s+Source in the editor/);
-  assert.doesNotMatch(dialog, /switch the source to/, "the old wording promised a control that did not exist");
+test("Create never promises a source switch; the editor owns the Source control", async () => {
+  // Track A8a removed the old create dialog; "Make one post" only asks where and what.
+  const create = await read("components/voom/create/MakeOnePost.tsx");
+  assert.doesNotMatch(create, /switch the source to|Existing content/, "Create makes no claim about the editor's Source control");
+  await assert.rejects(read("components/voom/modals/CreateContentModal.tsx"));
 });

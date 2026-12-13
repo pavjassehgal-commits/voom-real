@@ -169,7 +169,7 @@ test('Wave 0 retains Release A navigation and refresh boundaries without Release
   const unchanged = [
     'app/app/(shell)/layout.tsx',
     'components/voom/shell/Sidebar.tsx', 'components/voom/shell/BottomBar.tsx', 'components/voom/shell/nav.ts',
-    'components/voom/modals/CreateContentModal.tsx',
+    // Track A8a deliberately replaced the old create dialog with "Make one post".
   ];
   const cwd = new URL('..', import.meta.url);
   for (const file of unchanged) assert.equal(source(file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd, encoding: 'utf8' }), file);

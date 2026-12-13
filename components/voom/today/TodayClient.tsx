@@ -2,8 +2,8 @@
 
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "@/components/voom/icons";
-import { CreateContentModal, type CreateContentKind } from "@/components/voom/modals/CreateContentModal";
-import { useModal } from "@/lib/voom/modal";
+import Link from "next/link";
+import { oneOffCreateHref, type OneOffKind } from "@/lib/voom/create/one-off";
 import { cx } from "@/lib/voom/cx";
 
 const NOTICE_EVENT = "voom:today-notice-dismissed";
@@ -51,23 +51,23 @@ export function DismissibleNotice({ id, children }: { id: string; children: Reac
   );
 }
 
-const QUICK_CREATE: { kind: CreateContentKind; label: string; hint: string; icon: string; tone: string }[] = [
+const QUICK_CREATE: { kind: OneOffKind; label: string; hint: string; icon: string; tone: string }[] = [
   { kind: "instagram_post", label: "Post", hint: "Image or text post", icon: "img", tone: "bg-surface-3 text-text-2" },
   { kind: "reel", label: "Reel", hint: "Short-form video", icon: "reel", tone: "bg-[var(--coral-soft)] text-[var(--coral)]" },
   { kind: "story", label: "Story", hint: "Quick update", icon: "story", tone: "bg-[var(--coral-soft)] text-[var(--coral)]" },
-  { kind: "youtube_video", label: "Video", hint: "Long-form video", icon: "video", tone: "bg-surface-3 text-text-2" },
+  // Track A8a: Create offers YouTube only to owners with a YouTube connection,
+  // so Home's one-tap video goes to TikTok (video only), which every owner has.
+  { kind: "tiktok_video", label: "Video", hint: "TikTok video", icon: "video", tone: "bg-surface-3 text-text-2" },
 ];
 
-/** Quick create opens the real Create flow directly on the chosen format. */
+/** Quick create opens the one Create screen directly on the chosen format. */
 export function QuickCreate() {
-  const { open } = useModal();
   return (
     <div className="mt-3 flex flex-col gap-1">
       {QUICK_CREATE.map((entry) => (
-        <button
+        <Link
           key={entry.kind}
-          type="button"
-          onClick={() => open(<CreateContentModal startStep={entry.kind} />)}
+          href={oneOffCreateHref(entry.kind)}
           className="flex items-center gap-3 rounded-[12px] px-1.5 py-2 text-left transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]"
         >
           <span className={cx("grid h-9 w-9 shrink-0 place-items-center rounded-[10px]", entry.tone)}>
@@ -77,18 +77,17 @@ export function QuickCreate() {
             <span className="block text-[14px] font-semibold leading-tight text-text">{entry.label}</span>
             <span className="block text-[12px] text-text-3">{entry.hint}</span>
           </span>
-        </button>
+        </Link>
       ))}
-      <button
-        type="button"
-        onClick={() => open(<CreateContentModal />)}
+      <Link
+        href={oneOffCreateHref()}
         className="mt-2 flex h-10 items-center gap-2.5 rounded-[12px] border border-[var(--brand-line)] bg-[var(--brand-soft-2)] px-3 text-[13.5px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]"
       >
         <span className="voom-create-btn grid h-6 w-6 place-items-center rounded-full text-white">
           <Icon name="sparkle" size={12} />
         </span>
         Use MARA to create
-      </button>
+      </Link>
     </div>
   );
 }

@@ -23,7 +23,7 @@ import { PlanWorkspace, type ChannelReadiness } from "@/components/voom/operatin
 import { ApprovalsWorkspace } from "@/components/voom/operating/ApprovalsWorkspace";
 import type { ApprovalItem } from "@/components/voom/operating/ApprovalsBoard";
 import CalendarPage from "@/app/app/(shell)/calendar/page";
-import StudioPage from "@/app/app/(shell)/studio/page";
+import { MakeOnePost } from "@/components/voom/create/MakeOnePost";
 import { PerformanceView } from "@/components/voom/performance/PerformanceView";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import type { SocialCalendarItemView } from "@/lib/social/server-drafts";
@@ -339,7 +339,9 @@ export function calendarSurface(): ReactNode {
 }
 
 export function studioSurface(): ReactNode {
-  return <StudioPage />;
+  // Track A8a: the page is a thin server wrapper (session + YouTube visibility);
+  // the screen it renders is this client component.
+  return <MakeOnePost youtube={false} />;
 }
 
 export type SurfaceName = "plan" | "calendar" | "studio" | "performance" | "approvals";

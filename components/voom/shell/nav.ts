@@ -3,6 +3,8 @@ export interface NavItem {
   n: string;
   i: string;
   badge?: string;
+  /** Explicit link when the destination is not the id's canonical route (Track A8b Library views). */
+  href?: string;
 }
 
 export interface NavGroup {
@@ -35,9 +37,10 @@ export const PLAN_NAV: NavItem[] = [
   { id: "mara", n: "MARA", i: "sparkles" },
   { id: "automations", n: "Automations", i: "bolt" },
 ];
+// Track A8b: both views live in the one Library; the legacy routes link into it.
 export const LIBRARY_NAV: NavItem[] = [
-  { id: "library", n: "Content", i: "file" },
-  { id: "calendar", n: "Calendar", i: "cal" },
+  { id: "library", n: "Content", i: "file", href: "/app/library" },
+  { id: "calendar", n: "Calendar", i: "cal", href: "/app/library?view=calendar" },
 ];
 
 export const TITLES: Record<string, string> = {
@@ -92,6 +95,8 @@ export function primaryNavId(pathname: string): string {
 
 export function contextualNav(pathname: string): NavItem[] {
   const parent = primaryNavId(pathname);
+  // The unified Library page renders its own view switch from the URL it received.
+  if (pageIdFromPath(pathname) === "library") return [];
   return parent === "plan" ? PLAN_NAV : parent === "library" ? LIBRARY_NAV : [];
 }
 

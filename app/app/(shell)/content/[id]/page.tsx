@@ -8,7 +8,9 @@ import { loadPerformanceReport } from "@/lib/performance/data";
 import { getPostDraft } from "@/lib/post/server-data";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
-import { fromPost, fromSocial } from "@/lib/voom/content-library";
+import { fromPost, fromSocial, loadLibraryTimeZone, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
+import { LIBRARY_PATH, libraryClockTime, libraryDetailWhen } from "@/lib/voom/library-view";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 import { resolveContentDetail } from "@/lib/voom/content-library-core";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { compactNumber } from "@/lib/voom/today-metrics";
@@ -36,9 +38,26 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   const admin = createAdminClient();
   const db = await createClient();
 
+  // Track A8b: times show in the owner's business timezone, the same source
+  // the Library and Calendar use. Presentation only; stored instants are untouched.
+  const timeZoneRead = loadLibraryTimeZone(admin, user.id).catch(() => DEFAULT_TIMEZONE);
+
+  // Track A8a: the stored kind decides the view, so a LinkedIn draft is never
+  // shown as an Instagram post. An unreadable kind fails closed.
+  const kind = await readDraftKind(admin, user.id, id).catch(() => undefined);
+  if (!kind) notFound();
+  const timeZone = await timeZoneRead;
+  const formatWhen = (iso: string) => libraryDetailWhen(iso, timeZone);
+  if (kind === "linkedin_text") {
+    const linkedin = await loadLinkedInDetail(admin, user.id, id).catch(() => null);
+    if (!linkedin) notFound();
+    return <LinkedInDetail item={linkedin} timeZone={timeZone} />;
+  }
+
   const found = await resolveContentDetail(id, {
     social: (draftId) => getSocialDraft(admin, user.id, draftId),
     post: (draftId) => getPostDraft(admin, user.id, draftId),
+    kind: async () => kind,
   }).catch(() => null);
   if (!found) notFound();
   const { post, social } = found;
@@ -67,9 +86,9 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="min-w-0">
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13.5px] text-text-2">
-        <Link href="/app/content" className="hover:text-text">Content</Link>
+        <Link href={LIBRARY_PATH} className="hover:text-text">Content</Link>
         <span aria-hidden="true">/</span>
-        <Link href={item.bucket === "rejected" ? "/app/content" : `/app/content?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
+        <Link href={item.bucket === "rejected" ? LIBRARY_PATH : `${LIBRARY_PATH}?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
         <span aria-hidden="true">/</span>
         <span className="truncate font-semibold text-text">{item.title}</span>
       </nav>
@@ -121,7 +140,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
                 <tr>
                   <td className="py-3"><span className="flex items-center gap-2.5 font-semibold text-text"><ChannelGlyph channel={item.channel} size={22} />{CHANNEL_NAME[item.channel]}</span></td>
                   <td className="py-3 text-text-2">{item.typeLabel}</td>
-                  <td className="py-3 text-text-2">{item.scheduledAt ? new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(item.scheduledAt)) : "—"}</td>
+                  <td className="py-3 text-text-2">{libraryClockTime(item.scheduledAt, timeZone)}</td>
                   <td className="py-3"><StatusChip status={notConnected && item.bucket !== "published" ? "connection_required" : item.state} label={notConnected && item.bucket !== "published" ? "Connect to publish" : item.stateLabel} small /></td>
                 </tr>
               </tbody>
@@ -171,8 +190,41 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
 
 const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
 
-function formatWhen(iso: string) {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+/**
+ * LinkedIn text post detail (Track A8a). Read-only: the post's own words and
+ * the state from the LinkedIn queue; Edit / Reschedule open the existing
+ * LinkedIn editor, which owns every approval and scheduling rule.
+ */
+function LinkedInDetail({ item, timeZone }: { item: ContentItem; timeZone: string }) {
+  return (
+    <div className="min-w-0">
+      <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-[13.5px] text-text-2">
+        <Link href={LIBRARY_PATH} className="hover:text-text">Content</Link>
+        <span aria-hidden="true">/</span>
+        <Link href={item.bucket === "rejected" ? LIBRARY_PATH : `${LIBRARY_PATH}?tab=${item.bucket}`} className="hover:text-text">{BUCKET_LABELS[item.bucket]}</Link>
+        <span aria-hidden="true">/</span>
+        <span className="truncate font-semibold text-text">{item.title}</span>
+      </nav>
+      <header className="mb-5 flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="break-words text-[clamp(1.75rem,3.2vw,2.25rem)] font-bold leading-[1.1] tracking-[-0.04em] text-text">{item.title}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-text-2">
+            <StatusChip status={item.state} label={item.stateLabel} small />
+            <span>{item.scheduledAt ? libraryDetailWhen(item.scheduledAt, timeZone) : "No time set"}</span>
+            <span className="flex items-center gap-1.5">· <ChannelGlyph channel="linkedin" size={16} /> {item.typeLabel}</span>
+          </div>
+        </div>
+        <ContentDetailActions id={item.id} editor="linkedin" canReschedule={item.bucket !== "published"} />
+      </header>
+      {item.failureMessage && <p role="status" className="mb-5 rounded-[14px] border border-line bg-surface px-4 py-3 text-[14px] text-text">{item.failureMessage}</p>}
+      <section className="voom-card p-5 sm:p-6" aria-labelledby="detail-linkedin-text">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="detail-linkedin-text" className="text-[16px] font-semibold text-text">Post text</h2>
+          <span className="text-[13px] text-text-2">{item.excerpt.length} / 3,000</span>
+        </div>
+        <p className="mt-3 whitespace-pre-line break-words text-[14.5px] leading-relaxed text-text">{item.excerpt || <span className="text-text-3">No text yet.</span>}</p>
+        <p className="mt-4 text-[13px] text-text-2">Text only. Published appears only after LinkedIn confirms it.</p>
+      </section>
+    </div>
+  );
 }

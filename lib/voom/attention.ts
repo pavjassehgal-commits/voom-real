@@ -23,6 +23,8 @@
  * Pure and client-safe. It never decides eligibility and changes nothing.
  */
 
+import { LIBRARY_CALENDAR_HREF } from "./library-view.ts";
+
 export type AttentionCategory = "approvals" | "mediaWaits" | "problems";
 
 /** The plan-item facts the model reads (a subset of the shared WorkflowView). */
@@ -159,7 +161,7 @@ function planEntry(item: AttentionPlanItem, category: AttentionCategory, now: Da
   const pastLinkedIn = linkedIn && item.status === "planned" && category === "problems";
   const words = category === "approvals" && !linkedIn && wordsAwaitingReview(item, now);
   const href = words ? "/app/plan" : category === "mediaWaits" ? "/app/plan"
-    : category === "problems" ? (pastLinkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}` : "/app/calendar")
+    : category === "problems" ? (pastLinkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}` : LIBRARY_CALENDAR_HREF)
       : linkedIn ? `/app/linkedin?draft=${encodeURIComponent(item.draftId)}`
         : item.approvalActionId ? "/app/approvals" : `/app/content/${encodeURIComponent(item.draftId)}`;
   const reason = category === "mediaWaits"

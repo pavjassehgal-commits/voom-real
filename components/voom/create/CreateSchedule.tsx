@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { scheduleReviewedPost } from "@/lib/voom/create-scheduling";
 import { checkSchedule } from "@/lib/voom/schedule-guard";
+import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { DEFAULT_TIMEZONE, localDate, localMinutes } from "@/lib/voom/timezone";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -220,7 +221,7 @@ function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string
         {connected === false && <p className="mt-3 rounded-[14px] bg-[var(--coral-soft)] px-4 py-3 text-left text-[13.5px] text-[var(--coral)]">Connect {CHANNEL_NAME[draft.channel]} before {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)} so this post can go out on time.</p>}
         <div className="mt-5 grid grid-cols-2 gap-3">
           <Link href="/app/studio" className={cx(BTN.quiet, "rounded-full")}>Create another</Link>
-          <Link href="/app/calendar" className={BTN.primary}>View in calendar <Icon name="arrow" size={14} /></Link>
+          <Link href={LIBRARY_CALENDAR_HREF} className={BTN.primary}>View in calendar <Icon name="arrow" size={14} /></Link>
         </div>
       </div>
     </div>

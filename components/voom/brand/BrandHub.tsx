@@ -274,7 +274,7 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
       {sections.map((section) => {
         const isEditing = editing === section.id;
         return (
-          <section key={section.id} data-brand-section={section.id} className="voom-card mb-4 p-5 sm:p-6">
+          <section key={section.id} id={`brand-${section.id}`} data-brand-section={section.id} className="voom-card mb-4 scroll-mt-24 p-5 sm:p-6">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-text">{section.title}</h2>

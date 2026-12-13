@@ -6,9 +6,11 @@ import { Icon } from "@/components/voom/icons";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
+import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH, contentDetailHref } from "@/lib/voom/library-view";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
+import type { TeachMaraChecklist } from "@/lib/voom/teach-mara";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { DismissibleNotice, QuickCreate } from "./TodayClient";
 
@@ -74,6 +76,7 @@ export function TodayDashboard({
   automationModeConfirmed = true,
   automationPlan = "free",
   starterEligible = false,
+  teachMara = null,
 }: {
   firstName: string;
   greeting: string;
@@ -98,6 +101,11 @@ export function TodayDashboard({
   /** The account's plan, so the compact control locks only the modes it really excludes. */
   automationPlan?: PlanId;
   starterEligible?: boolean;
+  /**
+   * Track A3: "Teach MARA more", from the owner's newest Brand Kit. Null when
+   * everything is done or the kit could not be read (never a guessed count).
+   */
+  teachMara?: TeachMaraChecklist | null;
 }) {
   const todayCount = view.days[0]?.scheduledItems.length ?? 0;
   return (
@@ -111,7 +119,7 @@ export function TodayDashboard({
             ? `${needsYou.count} ${needsYou.count === 1 ? "thing needs" : "things need"} you. ${todayCount} ${todayCount === 1 ? "post goes" : "posts go"} out today.`
             : "Here’s what’s happening with your content today."}</p>
         </div>
-        <Link href="/app/calendar" className="voom-card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:border-[var(--line-2)] lg:min-w-[300px]">
+        <Link href={LIBRARY_CALENDAR_HREF} className="voom-card flex min-w-0 items-center gap-3 px-4 py-3 transition hover:border-[var(--line-2)] lg:min-w-[300px]">
           <Icon name="cal" size={20} className="shrink-0 text-text-2" />
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-semibold text-text">{dateLabel}</span>
@@ -122,6 +130,7 @@ export function TodayDashboard({
 
       {needsYou && <NeedsYouList needsYou={needsYou} />}
       <Notices view={view} />
+      {teachMara && <TeachMaraCard checklist={teachMara} />}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[18px] md:grid-flow-row-dense md:grid-cols-2 wide:grid-flow-row wide:grid-cols-[minmax(0,0.88fr)_minmax(0,1.47fr)_minmax(0,1fr)] wide:items-start">
         {/* Left column (xl): Engagement, MARA */}
@@ -162,6 +171,47 @@ export function TodayDashboard({
  * opens the existing workflow for that item (Plan, Approvals, the item's
  * editor or the Calendar); nothing is approved or changed from here.
  */
+/**
+ * Track A3 — Teach MARA more: the Brand questions setup no longer asks. Each
+ * open item links to the Brand section that saves it; nothing is generated,
+ * charged or changed from Home.
+ */
+function TeachMaraCard({ checklist }: { checklist: TeachMaraChecklist }) {
+  const percent = Math.round((checklist.doneCount / checklist.total) * 100);
+  return (
+    <section className="voom-card min-w-0 p-5" aria-labelledby="home-teach-mara">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h2 id="home-teach-mara" className="text-[15px] font-semibold tracking-[-0.01em] text-text">Teach MARA more</h2>
+        <span className="rounded-full bg-[var(--brand-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--brand-ink)]">{checklist.doneCount} of {checklist.total}</span>
+      </div>
+      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Teach MARA more progress" aria-valuemin={0} aria-valuemax={checklist.total} aria-valuenow={checklist.doneCount} aria-valuetext={`${checklist.doneCount} of ${checklist.total} done`}>
+        <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${percent}%` }} />
+      </div>
+      <p className="mt-2 text-[13px] leading-snug text-text-2">A few answers help MARA sound like you. Saved on your Brand page; nothing is generated or charged here.</p>
+      <ul className="mt-3 flex flex-col divide-y divide-[var(--line)]">
+        {checklist.items.map((item) => (
+          <li key={item.id} data-teach-item={item.id} data-done={item.done ? "true" : "false"} className="flex min-w-0 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+            <span className="flex min-w-0 items-start gap-2.5">
+              <span aria-hidden="true" className={cx("mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border", item.done ? "border-[var(--green)] bg-[var(--green-soft)] text-[var(--green)]" : "border-[var(--line-2)]")}>
+                {item.done && <Icon name="check" size={12} />}
+              </span>
+              <span className="min-w-0">
+                <span className={cx("block text-[14px] font-semibold", item.done ? "text-text-3" : "text-text")}>{item.label}<span className="sr-only">{item.done ? " (done)" : " (to do)"}</span></span>
+                {!item.done && <span className="block text-[12.5px] leading-snug text-text-2">{item.hint}</span>}
+              </span>
+            </span>
+            {!item.done && (
+              <Link href={item.href} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-[11px] border border-[var(--brand-line)] bg-surface px-3.5 text-[13px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)]">
+                Add<span className="sr-only">: {item.label}</span> <Icon name="arrow" size={15} />
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
   const more = needsYou.count - needsYou.entries.length;
   return (
@@ -330,9 +380,9 @@ function CardHead({ icon, title, id, href, cta }: { icon: string; title: string;
 function NextUpCard({ item }: { item: TodayItem | null }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-next-up">
-      <CardHead icon="cal" title="Next up" id="today-next-up" href="/app/calendar" cta="View calendar" />
+      <CardHead icon="cal" title="Next up" id="today-next-up" href={LIBRARY_CALENDAR_HREF} cta="View calendar" />
       {item ? (
-        <Link href="/app/calendar" className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
+        <Link href={LIBRARY_CALENDAR_HREF} className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
           <div className="flex min-w-0 gap-4">
             <div className="relative h-[92px] w-[112px] shrink-0 overflow-hidden rounded-[12px] bg-surface-3">
               {item.mediaPreviewUrl
@@ -362,7 +412,7 @@ function NextUpCard({ item }: { item: TodayItem | null }) {
 function WeekCard({ days }: { days: TodayCoverageDay[] }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-week">
-      <CardHead icon="cal" title="This week" id="today-week" href="/app/calendar" cta="View calendar" />
+      <CardHead icon="cal" title="This week" id="today-week" href={LIBRARY_CALENDAR_HREF} cta="View calendar" />
       <ol className="mt-4 grid grid-cols-7 gap-1 sm:gap-1.5" aria-label="Posts committed over the next seven days">
         {days.map((day, index) => {
           const count = day.scheduledItems.length;
@@ -513,12 +563,12 @@ function EngagementChart({ daily }: { daily: TodayMetrics["daily"] }) {
 function RecentCard({ items }: { items: TodayContentCard[] }) {
   return (
     <section className="voom-card p-5" aria-labelledby="today-recent">
-      <CardHead icon="file" title="Recent content" id="today-recent" href="/app/calendar" cta="View all content" />
+      <CardHead icon="file" title="Recent content" id="today-recent" href={LIBRARY_PATH} cta="View all content" />
       {items.length ? (
         <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 wide:grid-cols-4">
           {items.map((item) => (
             <li key={item.draftId} className="min-w-0">
-              <Link href="/app/calendar" className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
+              <Link href={contentDetailHref(item.draftId)} className="flex h-full min-w-0 gap-3 rounded-[14px] border border-line p-2.5 transition hover:border-[var(--line-2)]">
                 <div className="relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-[10px] bg-surface-3">
                   {item.mediaPreviewUrl
                     ? <Image src={item.mediaPreviewUrl} alt="" fill unoptimized className="object-cover" />

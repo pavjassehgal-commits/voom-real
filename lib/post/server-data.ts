@@ -95,6 +95,20 @@ export interface CreatePostInput {
   hashtags?: string[];
   format?: PostFormat;
   scheduledAt?: string | null;
+  /** Optional id chosen by the browser once per attempt; a retry returns the same draft. */
+  id?: string;
+}
+
+/**
+ * Idempotent create (Track A8a). When an insert with a browser-chosen id hits
+ * the primary key, the request is a retry only if THIS owner already holds that
+ * id with the same kind; anything else is a conflict and reveals nothing.
+ */
+export async function existingRequestedDraft(admin: AdminClient, ownerId: string, id: string, kind: string): Promise<string> {
+  const { data, error } = await admin.from("mara_drafts").select("id,kind").eq("owner_user_id", ownerId).eq("id", id).maybeSingle();
+  if (error) throw new Error("post_create_failed");
+  if (!data || data.kind !== kind) throw new Error("post_create_conflict");
+  return String(data.id);
 }
 
 export async function createPostDraft(admin: AdminClient, ownerId: string, input: CreatePostInput): Promise<string> {
@@ -104,6 +118,7 @@ export async function createPostDraft(admin: AdminClient, ownerId: string, input
   // Stories are always 9:16; 9:16 never sticks to a feed post.
   const format = formatForKind(input.kind, normalizeFormatInput(input.format));
   const { data, error } = await admin.from("mara_drafts").insert({
+    ...(input.id ? { id: input.id } : {}),
     conversation_id: conversationId,
     owner_user_id: ownerId,
     kind: input.kind,
@@ -117,6 +132,7 @@ export async function createPostDraft(admin: AdminClient, ownerId: string, input
     proposed_publish_at: input.scheduledAt ?? null,
     status: "draft",
   }).select("id").single();
+  if (input.id && error?.code === "23505") return existingRequestedDraft(admin, ownerId, input.id, input.kind);
   if (error || !data?.id) throw new Error("post_create_failed");
   return String(data.id);
 }

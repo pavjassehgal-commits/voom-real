@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "@/components/voom/icons";
-import { CreateContentModal } from "@/components/voom/modals/CreateContentModal";
+import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { SavedCalendarDetailModal } from "@/components/voom/modals/SavedCalendarDetailModal";
 import { Btn, Tag } from "@/components/voom/ui/primitives";
 import { BTN, ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
@@ -289,9 +289,9 @@ export default function CalendarPage() {
           <select id="calendar-format" value={filter} onChange={(e) => setFilter(e.target.value)} className={cx(BTN.field, "h-10 rounded-full")}>
             {FILTERS.map((value) => <option key={value} value={value}>{value === "All" ? "All formats" : value}</option>)}
           </select>
-          <button type="button" className={cx(BTN.primary, "h-10")} onClick={() => open(<CreateContentModal onChanged={() => void load()} />)}>
+          <Link href={oneOffCreateHref()} className={cx(BTN.primary, "h-10")}>
             <Icon name="plus" size={14} /> Create content
-          </button>
+          </Link>
 
         </div>
       </div>
@@ -381,7 +381,7 @@ export default function CalendarPage() {
               ))}
           </ul>
 
-          {snapshot && month.total === 0 && <EmptyCalendar onCreate={() => open(<CreateContentModal onChanged={() => void load()} />)} />}
+          {snapshot && month.total === 0 && <EmptyCalendar onCreate={() => router.push(oneOffCreateHref())} />}
         </section>
       ) : (
         <WeekView
@@ -391,7 +391,7 @@ export default function CalendarPage() {
           byDate={byDate}
           onSelect={setWeekDay}
           onOpen={selectEvent}
-          onCreate={() => open(<CreateContentModal onChanged={() => void load()} />)}
+          onCreate={() => router.push(oneOffCreateHref())}
           onMonth={() => { setMode("month"); setCursor(monthOf(selectedDay)); }}
           empty={Boolean(snapshot) && week.every((date) => !byDate.has(date))}
           travel={travel}
