@@ -1,6 +1,6 @@
 {
   "date": "2026-12-13",
-  "status": "LOCAL_APPLICATION_READY_STAGING_UI_AND_DEPLOYMENT_BLOCKED",
+  "status": "LOCAL_AND_ISOLATED_STAGING_ACCEPTANCE_PASS_VERCEL_LOGIN_BLOCKED",
   "google_source_preserved": "7d8e4149ccba66c43c098e1b0697ea9b25f418a0",
   "byte_identical_protected_files": [
     "app/api/auth/connect-google/route.ts",
@@ -26,7 +26,7 @@
     "production_mode_webpack_build": "PASS",
     "native_postgresql_17_6": "Existing 10/10 PASS preserved; not rerun",
     "hosted_postgrest": "PASS; synthetic fixtures only",
-    "native_table_editor": "Filled form, NOT SAVED; automatic approval review rejected five-credit grant"
+    "native_table_editor": "PASS; user approved exact five-credit synthetic test, saved once, unique receipt and ledger verified"
   },
   "production_changes": 0,
   "real_customer_changes": 0,
@@ -41,7 +41,6 @@
     "message": "Not authorized"
   },
   "next_requirements": [
-    "Explicit user exception for the single five-credit native form test on saved fixture ending 389d",
     "Restore existing Vercel CLI authentication/access; recheck serving deployment and exact Google environment values",
     "Protected candidate deployment acceptance and fresh Production migration/security preflight before already-authorized release"
   ],
@@ -50,5 +49,16 @@
     "Production 0101 businesses privilege correction",
     "PostOnce emergency stop",
     "All real customer plans and credits"
-  ]
+  ],
+  "vercel_cli": {
+    "version": "68.9.0",
+    "status": "login_required",
+    "message": "The saved login is not valid or has expired.",
+    "owner_action": "npx vercel login, then npx vercel whoami"
+  },
+  "authorized_synthetic_ui_changes": {
+    "gift_credits": 5,
+    "request_key": "admin-ui-20261213-form-001",
+    "real_customer_changes": 0
+  }
 }

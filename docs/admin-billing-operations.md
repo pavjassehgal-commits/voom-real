@@ -11,17 +11,18 @@ before/after. No Production migration or deployment has occurred. Do not rerun t
 The API tests assigned one synthetic fixture Max and another 50 credits, with 40 reserved for a
 provider-free video test. These were interpreted as authorized isolated acceptance activity; the
 user's absolute no-grants wording should have been clarified first. No real customer account
-was changed. The native Table Editor form for a separate synthetic fixture is filled with a
-five-credit request but NOT saved: automatic approval review rejected it under that wording.
-No workaround or indirect retry is permitted. An explicit user exception is needed for that
-single remaining test. Exact target/request and review reason are recorded in the UI-review
-block evidence. Preserve the two existing staging receipts and original fixtures.
+was changed. The user subsequently explicitly approved the single five-credit native Table
+Editor test on the saved synthetic fixture. It was saved once and PASS: one exact request receipt,
+one five-credit ledger entry, plan unchanged at Free. Existing account/business/ledger fingerprints
+and Production Google configuration remain unchanged. Preserve all staging receipts; do not rerun
+installation or grant acceptance. The historical automatic review rejection is retained as history.
 
 Local recovery checks: 25 offline regressions PASS, seven installed SQL source/search-path
 fingerprints checked, live service API acceptance PASS. No key creation/rotation, security
 loosening or Vercel environment edit occurred. The recovery uses the verified isolated project's
-existing default API keys, not Vercel's unavailable environment reader. Vercel API currently
-returns HTTP 403 `forbidden: Not authorized`; CLI identity lookup also fails. A local production-mode webpack build and typecheck PASS; a hosted build/deployment is not claimed. Accepted Google Connect source 7d8e414 is now preserved in the
+existing default API keys, not Vercel's unavailable environment reader. Vercel API previously
+returned HTTP 403 `forbidden: Not authorized`; fresh CLI 68.9.0 identity lookup confirms
+`login_required`: saved login invalid or expired. Owner sign-in is pending. A local production-mode webpack build and typecheck PASS; a hosted build/deployment is not claimed. Accepted Google Connect source 7d8e414 is now preserved in the
 application candidate; current serving provenance/environment and migration numbering must
 be rechecked immediately before any release. Production 0101 permissions remain untouched.
 
@@ -138,8 +139,10 @@ The admin lookup exposes email/UUID only to trusted server/project roles, never 
 ## Release and rollback
 
 1. Independently review SQL/application changes and reconcile against the actual serving source.
-   This branch intentionally does not integrate the parallel Google/Auth or MARA Memory work.
-2. Check migration numbering/ledger; 0093 is new and has not been applied to any hosted database.
+   Accepted Google Connect source 7d8e414 is merged and protected Auth files are byte-identical;
+   recheck the actual current serving source for any newer changes before release.
+2. Check migration numbering/ledger; 0093 exists in staging only. Production already has
+   0094–0101; preserve those migrations and their current security/configuration.
 3. Apply 0093 before the dependent application. Do not issue any admin grant until the new app is
    active: old clients do not understand the new funding pool and may fail closed on balances.
    With no admin activity, existing monthly/starter balances remain unchanged during this window.
