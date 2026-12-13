@@ -35,6 +35,17 @@ export const PRODUCTION_FUNCTION_SHA256 = "58db06ef5aebd2ae28898d82850326020087b
 const OLD_SIGNATURE = "public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint)";
 const NEW_SIGNATURE = "public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])";
 const RECEIPT_TAG = "$voom_0102_receipt$";
+/** Production owner of instagram_connections and of every public function (read-only check, 2026-12-13). */
+export const EXPECTED_OWNER = "postgres";
+/** Production ACLs (read-only, 2026-12-13), as sorted aclitem text. */
+export const EXPECTED_TABLE_ACL = ["authenticated=r/postgres", "postgres=arwdDxtm/postgres", "service_role=rDxtm/postgres"];
+export const EXPECTED_SAVE_FUNCTION_ACL = ["postgres=X/postgres", "service_role=X/postgres"];
+export const EXPECTED_TRIGGER_FUNCTION_ACL = ["postgres=X/postgres"];
+/** sha256 of pg_get_constraintdef(instagram_connections_scope_evidence_check) on PostgreSQL 17.6. */
+export const EXPECTED_CONSTRAINT_SHA256 = "019231b3afaf6cbdac9ac0ee189d0853624e3d87623d569a2bdbfa7a8ac04a7c";
+const TRIGGER_FUNCTION = "public.instagram_connections_clear_stale_grant()";
+const sqlArray = (items) => `array[${items.map((item) => `'${item}'`).join(", ")}]::text[]`;
+const aclOf = (expr) => `(select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest(${expr}) a)`;
 
 function guard(script, label) {
   if (script.includes(RECEIPT_TAG)) throw new Error(`${label} contains the receipt quote tag`);
@@ -69,6 +80,13 @@ begin
   if exists (select 1 from supabase_migrations.schema_migrations where version = '${VERSION}') then raise exception 'voom_0102_already_recorded'; end if;
   if (select max(version) from supabase_migrations.schema_migrations) is distinct from '${EXPECTED_LEDGER_HEAD}' then raise exception 'voom_0102_ledger_head_moved'; end if;
   if v_fn is null then raise exception 'voom_0102_function_missing'; end if;
+  if current_user <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_executor_not_owner'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = v_fn) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_function_owner'; end if;
+  if (select pg_get_userbyid(relowner) from pg_class where oid = 'public.instagram_connections'::regclass) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_table_owner'; end if;
+  if ${aclOf("(select proacl from pg_proc where oid = v_fn)")} <> ${sqlArray(EXPECTED_SAVE_FUNCTION_ACL)} then raise exception 'voom_0102_function_acl_drifted'; end if;
+  if ${aclOf("(select relacl from pg_class where oid = 'public.instagram_connections'::regclass)")} <> ${sqlArray(EXPECTED_TABLE_ACL)} then raise exception 'voom_0102_table_acl_drifted'; end if;
+  if to_regprocedure('${TRIGGER_FUNCTION}') is not null
+     or exists (select 1 from pg_constraint where conname = 'instagram_connections_scope_evidence_check') then raise exception 'voom_0102_objects_exist'; end if;
   if (select count(*) from pg_proc where proname = 'save_instagram_connection' and pronamespace = 'public'::regnamespace) <> 1 then raise exception 'voom_0102_unexpected_overload'; end if;
   if encode(sha256(convert_to(pg_get_functiondef(v_fn), 'UTF8')), 'hex') <> '${PRODUCTION_FUNCTION_SHA256}' then raise exception 'voom_0102_function_drifted'; end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'instagram_connections'
@@ -96,6 +114,29 @@ begin
      or has_function_privilege('anon', v_fn, 'execute')
      or has_function_privilege('authenticated', v_fn, 'execute') then raise exception 'voom_0102_function_privileges'; end if;
   if not exists (select 1 from pg_proc where oid = v_fn and prosecdef and proconfig = array['search_path=""']) then raise exception 'voom_0102_function_definer'; end if;
+  -- Ownership of every function this procedure (re)creates.
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = v_fn) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_function_owner'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('${TRIGGER_FUNCTION}')) is distinct from '${EXPECTED_OWNER}' then raise exception 'voom_0102_trigger_function_owner'; end if;
+  if exists (select 1 from pg_proc where oid = to_regprocedure('${TRIGGER_FUNCTION}') and (prosecdef or proconfig is distinct from array['search_path=""'])) then raise exception 'voom_0102_trigger_function_shape'; end if;
+  -- Exact privileges: both functions, the table, and no column-level grants on the new columns.
+  if ${aclOf("(select proacl from pg_proc where oid = v_fn)")} <> ${sqlArray(EXPECTED_SAVE_FUNCTION_ACL)} then raise exception 'voom_0102_function_acl'; end if;
+  if ${aclOf(`(select proacl from pg_proc where oid = to_regprocedure('${TRIGGER_FUNCTION}'))`)} <> ${sqlArray(EXPECTED_TRIGGER_FUNCTION_ACL)} then raise exception 'voom_0102_trigger_function_acl'; end if;
+  if ${aclOf("(select relacl from pg_class where oid = 'public.instagram_connections'::regclass)")} <> ${sqlArray(EXPECTED_TABLE_ACL)} then raise exception 'voom_0102_table_acl'; end if;
+  if exists (select 1 from pg_attribute where attrelid = 'public.instagram_connections'::regclass
+             and attname in ('granted_scopes', 'scopes_verified_at', 'scope_evidence') and attacl is not null) then raise exception 'voom_0102_column_grants'; end if;
+  -- Columns: type, nullability, default.
+  if (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'instagram_connections' and (
+        (column_name = 'granted_scopes' and udt_name = '_text' and is_nullable = 'YES' and column_default is null)
+     or (column_name = 'scopes_verified_at' and data_type = 'timestamp with time zone' and is_nullable = 'YES' and column_default is null)
+     or (column_name = 'scope_evidence' and data_type = 'text' and is_nullable = 'NO' and column_default = $q$'unverified'::text$q$))) <> 3 then
+    raise exception 'voom_0102_column_shape';
+  end if;
+  -- Constraint: present, validated, CHECK, exact definition.
+  if (select encode(sha256(convert_to(pg_get_constraintdef(oid), 'UTF8')), 'hex') from pg_constraint
+      where conname = 'instagram_connections_scope_evidence_check' and conrelid = 'public.instagram_connections'::regclass
+        and contype = 'c' and convalidated) is distinct from '${EXPECTED_CONSTRAINT_SHA256}' then
+    raise exception 'voom_0102_constraint';
+  end if;
   if not exists (select 1 from pg_trigger where tgname = 'instagram_connections_clear_stale_grant'
                  and tgrelid = 'public.instagram_connections'::regclass and not tgisinternal) then raise exception 'voom_0102_trigger_missing'; end if;
   if exists (select 1 from public.instagram_connections where scope_evidence <> 'unverified'
@@ -122,6 +163,9 @@ begin
   end if;
   if (select max(version) from supabase_migrations.schema_migrations) is distinct from '${VERSION}' then raise exception 'voom_0102_not_ledger_head'; end if;
   if to_regprocedure('${NEW_SIGNATURE}') is null then raise exception 'voom_0102_function_missing'; end if;
+  if current_user <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_executor_not_owner'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('${NEW_SIGNATURE}')) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_function_owner'; end if;
+  if (select pg_get_userbyid(relowner) from pg_class where oid = 'public.instagram_connections'::regclass) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_table_owner'; end if;
 end
 $voom_0102_preflight$;
 
@@ -144,6 +188,10 @@ declare v_fn regprocedure := to_regprocedure('${OLD_SIGNATURE}');
 begin
   if v_fn is null or to_regprocedure('${NEW_SIGNATURE}') is not null then raise exception 'voom_0102_function_not_restored'; end if;
   if encode(sha256(convert_to(pg_get_functiondef(v_fn), 'UTF8')), 'hex') <> '${PRODUCTION_FUNCTION_SHA256}' then raise exception 'voom_0102_restored_function_differs'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = v_fn) <> '${EXPECTED_OWNER}' then raise exception 'voom_0102_restored_function_owner'; end if;
+  if ${aclOf("(select proacl from pg_proc where oid = v_fn)")} <> ${sqlArray(EXPECTED_SAVE_FUNCTION_ACL)} then raise exception 'voom_0102_restored_function_acl'; end if;
+  if ${aclOf("(select relacl from pg_class where oid = 'public.instagram_connections'::regclass)")} <> ${sqlArray(EXPECTED_TABLE_ACL)} then raise exception 'voom_0102_table_acl'; end if;
+  if exists (select 1 from pg_constraint where conname = 'instagram_connections_scope_evidence_check') then raise exception 'voom_0102_constraint_remains'; end if;
   if not has_function_privilege('service_role', v_fn, 'execute')
      or has_function_privilege('anon', v_fn, 'execute')
      or has_function_privilege('authenticated', v_fn, 'execute') then raise exception 'voom_0102_function_privileges'; end if;

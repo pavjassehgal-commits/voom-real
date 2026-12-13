@@ -19,6 +19,23 @@
 -- comparing timestamps: now() is constant inside a transaction, so two confirmed
 -- saves in one transaction must not look like a foreign update.
 --
+-- TRUST BOUNDARY of that marker (voom.instagram_scope_evidence_writer):
+-- * It only tells the trigger "this UPDATE is save_instagram_connection's own upsert".
+--   It is NOT authentication, and it does NOT prove or authenticate Meta permissions.
+--   Evidence comes solely from the server-side OAuth code exchange, which the app passes
+--   to save_instagram_connection; the CHECK constraint bounds what can be stored.
+-- * It is an ordinary custom setting. Any privileged DIRECT SQL session (postgres,
+--   supabase_admin, or a session that can SET ROLE service_role) can set it and then
+--   call another writer (e.g. disconnect_instagram_connection) so that stale evidence
+--   is NOT cleared. Such sessions can already write these columns or call the writers
+--   directly, so this adds no new capability that matters for authorization.
+-- * It is not reachable through PostgREST: each RPC runs in its own transaction,
+--   set_config is not an exposed function, and no exposed function sets a caller-chosen
+--   setting.
+-- * Consequence: scope_evidence is advisory evidence. Publish readiness does not read it.
+--   Any future enforcement must re-check status and identity, and must not treat
+--   meta_confirmed on a non-connected row as current.
+--
 -- No grants are added. authenticated keeps table-level SELECT (owner-only via RLS),
 -- which now includes the three new non-secret columns. Writes stay service_role-only
 -- through SECURITY DEFINER functions.

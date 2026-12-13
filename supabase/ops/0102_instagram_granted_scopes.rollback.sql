@@ -11,11 +11,14 @@ set local statement_timeout = '120s';
 do $voom_0102_preflight$
 begin
   if (select encode(sha256(convert_to(statements[1], 'UTF8')), 'hex') from supabase_migrations.schema_migrations
-      where version = '0102' and name = 'instagram_granted_scopes' and cardinality(statements) = 1) is distinct from '9658b1b66a8d51b0c571be2630acb11b1be901b5e449bee989ff5010eb586bf0' then
+      where version = '0102' and name = 'instagram_granted_scopes' and cardinality(statements) = 1) is distinct from 'c56ebeb268e39298b5f00555aef052c69343ce0a1c8af8ce31beaf8ad0d751fb' then
     raise exception 'voom_0102_receipt_not_found';
   end if;
   if (select max(version) from supabase_migrations.schema_migrations) is distinct from '0102' then raise exception 'voom_0102_not_ledger_head'; end if;
   if to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])') is null then raise exception 'voom_0102_function_missing'; end if;
+  if current_user <> 'postgres' then raise exception 'voom_0102_executor_not_owner'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])')) <> 'postgres' then raise exception 'voom_0102_function_owner'; end if;
+  if (select pg_get_userbyid(relowner) from pg_class where oid = 'public.instagram_connections'::regclass) <> 'postgres' then raise exception 'voom_0102_table_owner'; end if;
 end
 $voom_0102_preflight$;
 
@@ -106,7 +109,7 @@ do $voom_0102_unrecord$
 declare v_deleted integer;
 begin
   delete from supabase_migrations.schema_migrations where version = '0102' and name = 'instagram_granted_scopes'
-    and encode(sha256(convert_to(statements[1], 'UTF8')), 'hex') = '9658b1b66a8d51b0c571be2630acb11b1be901b5e449bee989ff5010eb586bf0';
+    and encode(sha256(convert_to(statements[1], 'UTF8')), 'hex') = 'c56ebeb268e39298b5f00555aef052c69343ce0a1c8af8ce31beaf8ad0d751fb';
   get diagnostics v_deleted = row_count;
   if v_deleted <> 1 then raise exception 'voom_0102_receipt_delete_count'; end if;
 end
@@ -117,6 +120,10 @@ declare v_fn regprocedure := to_regprocedure('public.save_instagram_connection(u
 begin
   if v_fn is null or to_regprocedure('public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])') is not null then raise exception 'voom_0102_function_not_restored'; end if;
   if encode(sha256(convert_to(pg_get_functiondef(v_fn), 'UTF8')), 'hex') <> '58db06ef5aebd2ae28898d82850326020087b0ee515aeb11111a403e80ee15e8' then raise exception 'voom_0102_restored_function_differs'; end if;
+  if (select pg_get_userbyid(proowner) from pg_proc where oid = v_fn) <> 'postgres' then raise exception 'voom_0102_restored_function_owner'; end if;
+  if (select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest((select proacl from pg_proc where oid = v_fn)) a) <> array['postgres=X/postgres', 'service_role=X/postgres']::text[] then raise exception 'voom_0102_restored_function_acl'; end if;
+  if (select coalesce(array_agg(a::text order by a::text), array[]::text[]) from unnest((select relacl from pg_class where oid = 'public.instagram_connections'::regclass)) a) <> array['authenticated=r/postgres', 'postgres=arwdDxtm/postgres', 'service_role=rDxtm/postgres']::text[] then raise exception 'voom_0102_table_acl'; end if;
+  if exists (select 1 from pg_constraint where conname = 'instagram_connections_scope_evidence_check') then raise exception 'voom_0102_constraint_remains'; end if;
   if not has_function_privilege('service_role', v_fn, 'execute')
      or has_function_privilege('anon', v_fn, 'execute')
      or has_function_privilege('authenticated', v_fn, 'execute') then raise exception 'voom_0102_function_privileges'; end if;

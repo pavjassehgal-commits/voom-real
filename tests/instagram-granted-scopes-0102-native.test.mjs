@@ -161,6 +161,49 @@ test("preflight refusals and an injected late failure change nothing and send no
   assert.deepEqual(before, { old_fn: true, fns: 1, evidence_col: 0, receipt: 0, head: "0101" });
 });
 
+async function refuses(client, sql, pattern) {
+  const r = await notifiedBy(() => client.query(sql));
+  assert.match(r.error?.message ?? "", pattern);
+  assert.deepEqual(r.notes, [], "no reload for a refused procedure");
+  await client.query("rollback").catch(() => {});
+}
+const beforeVerify = (sql, tamper) => sql.replace("do $voom_0102_verify$", () => `${tamper}\ndo $voom_0102_verify$`);
+
+test("ownership and privilege preflight: wrong executor, wrong function owner and drifted ACLs are refused", { skip }, async () => {
+  const before = await state();
+  await refuses(admin, APPLY, /voom_0102_executor_not_owner/); // run as a superuser instead of postgres
+  await admin.query("create role other_owner nologin");
+  await admin.query(`alter function ${SIG12} owner to other_owner`);
+  await refuses(owner, APPLY, /voom_0102_function_owner/);
+  await admin.query(`alter function ${SIG12} owner to postgres`);
+  await admin.query(`grant execute on function ${SIG12} to authenticated`);
+  await refuses(owner, APPLY, /voom_0102_function_acl_drifted/);
+  await admin.query(`revoke execute on function ${SIG12} from authenticated`);
+  await admin.query("grant update on public.instagram_connections to service_role");
+  await refuses(owner, APPLY, /voom_0102_table_acl_drifted/);
+  await admin.query("revoke update on public.instagram_connections from service_role");
+  await admin.query("drop role other_owner");
+  assert.deepEqual(await state(), before);
+});
+
+test("post-verification catches tampering inside the transaction and nothing commits", { skip }, async () => {
+  const before = await state();
+  const fn13 = "public.save_instagram_connection(uuid,text,text,text,text,text,text[],timestamptz,text,text,text,smallint,text[])";
+  for (const [tamper, pattern] of [
+    [`grant execute on function ${fn13} to authenticated;`, /voom_0102_function_(privileges|acl)/],
+    ["grant execute on function public.instagram_connections_clear_stale_grant() to service_role;", /voom_0102_trigger_function_acl/],
+    ["grant update (scope_evidence) on public.instagram_connections to service_role;", /voom_0102_column_grants/],
+    ["alter table public.instagram_connections alter column scope_evidence set default 'meta_confirmed';", /voom_0102_column_shape/],
+    ["alter table public.instagram_connections drop constraint instagram_connections_scope_evidence_check;", /voom_0102_constraint/],
+    [`alter function ${fn13} security invoker;`, /voom_0102_function_definer/],
+  ]) {
+    const tampered = beforeVerify(APPLY, tamper);
+    assert.notEqual(tampered, APPLY);
+    await refuses(owner, tampered, pattern);
+    assert.deepEqual(await state(), before, tamper);
+  }
+});
+
 test("the apply procedure, run as non-superuser postgres in one request, migrates, records the exact receipt and reloads once", { skip }, async () => {
   const keep = await rows(admin, "select owner_user_id, instagram_user_id, status, scopes, token_expires_at, updated_at from public.instagram_connections order by 1");
   const secrets = await rows(admin, "select to_jsonb(s) r from public.instagram_connection_secrets s order by owner_user_id");
@@ -223,4 +266,22 @@ test("the rollback procedure restores Production's exact function, removes only 
   assert.deepEqual(r.notes, ["pgrst:reload schema"]);
   r = await notifiedBy(() => owner.query(UNDO));
   assert.equal(r.error, null, r.error?.message);
+});
+
+test("rollback procedure is atomic under an injected late failure and refuses when 0102 is not the ledger head", { skip }, async () => {
+  let r = await notifiedBy(() => owner.query(APPLY)); assert.equal(r.error, null, r.error?.message);
+  const applied = await state();
+  const injected = UNDO.replace("notify pgrst, 'reload schema';\ncommit;", () => "do $$ begin raise exception 'injected_undo_failure'; end $$;\nnotify pgrst, 'reload schema';\ncommit;");
+  assert.notEqual(injected, UNDO);
+  await refuses(owner, injected, /injected_undo_failure/);
+  assert.deepEqual(await state(), applied, "a failed rollback leaves 0102 fully applied with its receipt");
+  await refuses(admin, UNDO, /voom_0102_executor_not_owner/);
+  await owner.query("insert into supabase_migrations.schema_migrations (version, name) values ('0103', 'later')");
+  await refuses(owner, UNDO, /voom_0102_not_ledger_head/);
+  await owner.query("delete from supabase_migrations.schema_migrations where version = '0103'");
+  assert.deepEqual(await state(), applied);
+  r = await notifiedBy(() => owner.query(UNDO)); assert.equal(r.error, null, r.error?.message);
+  assert.deepEqual(r.notes, ["pgrst:reload schema"]);
+  assert.deepEqual(await state(), { old_fn: true, fns: 1, evidence_col: 0, receipt: 0, head: "0101" });
+  assert.equal((await one(admin, `select pg_get_userbyid(proowner) o from pg_proc where oid = '${SIG12}'::regprocedure`)).o, "postgres");
 });

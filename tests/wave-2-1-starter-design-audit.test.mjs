@@ -235,6 +235,15 @@ test('grant failure rolls back account creation instead of claiming an incomplet
 });
 
 const INSTAGRAM_SAVE_0102_REPLACED='save_instagram_connection(uuid,text,text,text,text,text,text[],timestamp with time zone,text,text,text,smallint)';
+const INSTAGRAM_SAVE_0102_ALLOWED_ADDITIONS=[
+  " v_granted text[]; v_verified_at timestamptz; v_evidence text := 'unverified';",
+  " if p_granted_scopes is not null then select array_agg(distinct s order by s) into v_granted from unnest(p_granted_scopes) as s where s is not null; if v_granted is null or not v_granted <@ array[ 'instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights' ]::text[] then raise exception 'instagram_granted_scopes_invalid'; end if; v_verified_at := now(); v_evidence := 'meta_confirmed'; end if;",
+  " perform set_config('voom.instagram_scope_evidence_writer', 'save_instagram_connection', true);",
+  ", granted_scopes, scopes_verified_at, scope_evidence",
+  ", v_granted, v_verified_at, v_evidence",
+  ", granted_scopes = excluded.granted_scopes, scopes_verified_at = excluded.scopes_verified_at, scope_evidence = excluded.scope_evidence",
+  " perform set_config('voom.instagram_scope_evidence_writer', '', true);",
+];
 const INSTAGRAM_SAVE_0102_SUCCESSOR='save_instagram_connection(uuid,text,text,text,text,text,text[],timestamp with time zone,text,text,text,smallint,text[])';
 test('only the three approved existing functions change; settlement, 0085 and 0086 safeguards are identical',async()=>{
   const current=(await db.query("select oid::regprocedure::text as signature,pg_get_functiondef(oid) as definition from pg_proc where pronamespace='public'::regnamespace")).rows;
@@ -246,15 +255,18 @@ test('only the three approved existing functions change; settlement, 0085 and 00
       assert.equal(bySignature.has(row.signature),false,'0102 drops the 12-argument signature (no ambiguous overload)');
       const successor=bySignature.get(INSTAGRAM_SAVE_0102_SUCCESSOR);
       assert.ok(successor,'0102 provides the 13-argument successor');
-      // The successor keeps the original connection and token writes; it only adds the evidence columns.
-      const flat=s=>s.replace(/\s+/g,' ').toLowerCase();
-      const body=flat(row.definition.slice(row.definition.indexOf('$function$')));
-      const tokenWrite=body.slice(body.indexOf('insert into public.instagram_connection_secrets'),body.indexOf('return connection_uuid;'));
-      assert.ok(tokenWrite.length>200&&flat(successor).includes(tokenWrite),'token (secret) upsert is byte-for-byte unchanged');
-      const connectionSet=body.slice(body.indexOf('on conflict (owner_user_id) do update set')+41,body.indexOf('returning id into connection_uuid')).split(',').map(s=>s.trim()).filter(Boolean);
-      assert.equal(connectionSet.length,11);
-      for(const assignment of connectionSet)assert.ok(flat(successor).includes(assignment),`connection upsert keeps: ${assignment}`);
-      assert.ok(flat(successor).includes("p_profile_picture_url, p_scopes, 'connected', p_token_expires_at, now(), now(), null"),'connection insert values unchanged');
+      // Strict: the successor must equal the original EXCEPT for an explicit allowlist of additions, each
+      // present exactly once. Any other change (an extra assignment, statement or column) fails here.
+      const flat=s=>s.replace(/--[^\n]*/g,'').replace(/\s+/g,' ').toLowerCase().trim();
+      const split=s=>{const i=s.indexOf('$function$');return [flat(s.slice(0,i)),flat(s.slice(i))]};
+      const [oldHead,oldBody]=split(row.definition);const [newHead,newBody]=split(successor);
+      assert.equal(newHead,oldHead.replace('p_key_version smallint default 1)','p_key_version smallint default 1, p_granted_scopes text[] default null::text[])'),'only p_granted_scopes is added to the signature');
+      let reduced=newBody;
+      for(const addition of INSTAGRAM_SAVE_0102_ALLOWED_ADDITIONS){
+        assert.equal(reduced.split(addition).length-1,1,`allowed addition appears exactly once: ${addition.slice(0,60)}`);
+        reduced=reduced.replace(addition,'');
+      }
+      assert.equal(reduced,oldBody,'apart from the allowlisted evidence additions, connection and token writes are byte-identical');
       continue;
     }
     assert.equal(bySignature.get(row.signature),row.definition,row.signature);
