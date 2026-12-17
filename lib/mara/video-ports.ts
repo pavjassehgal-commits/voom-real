@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createAiProvider } from "@/lib/ai";
+import { createAiProvider, type AiProvider } from "@/lib/ai";
 import { detectReelAsset } from "@/lib/media/reel-asset";
 import type { GeneratedMedia, MediaAspectRatio } from "@/lib/media/types";
 import type { MediaProvider } from "@/lib/media/types";
@@ -9,7 +9,9 @@ import {
   buildMediaPlanContext,
   REEL_VIDEO_SYSTEM_PROMPT,
   STORY_VIDEO_SYSTEM_PROMPT,
+  reelVideoPlanJsonSchema,
   reelVideoPlanSchema,
+  storyVideoPlanJsonSchema,
   storyVideoPlanSchema,
   nativeVideoSystemPrompt,
   type ReelVideoPlan,
@@ -48,6 +50,8 @@ export interface VideoPortDependencies {
     brandPersonality: string;
   };
   plan: { businessGoal: string; weeklyStrategy: string; topics: string[] } | null;
+  /** Test seam. Production omits this and uses `createAiProvider()`. */
+  aiProvider?: AiProvider;
 }
 
 type BusinessBillingRow = { plan?: string | null; allow_automatic_paid_media?: unknown; automation_level?: string | null } | null;
@@ -210,16 +214,21 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         brief: input.brief,
         hasSourceImage: input.hasSourceImage,
       });
-      const parsed = await createAiProvider().structured({
+      const generationSegment = input.generationId ? `${input.generationId.slice(0, 48)}:` : "";
+      const operationKey = `video-plan:${input.draftId.slice(0, 48)}:${generationSegment}${randomUUID()}`;
+      const parsed = await (deps.aiProvider ?? createAiProvider()).structured({
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: JSON.stringify(context) },
         ],
         temperature: 0.6,
-        maxTokens: 900,
+        // Room for a reasoning model's thinking tokens, which count against
+        // max_tokens alongside the JSON payload (see lib/brand/voice.ts).
+        maxTokens: 1500,
+        jsonSchema: shortVideo ? reelVideoPlanJsonSchema : storyVideoPlanJsonSchema,
         usage: {
           ownerId: input.ownerId,
-          operationKey: `video-plan:${input.draftId}`,
+          operationKey,
           operationType: "video_generation_plan",
           category: "planning",
         },
