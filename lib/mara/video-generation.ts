@@ -6,6 +6,7 @@ import { MediaError, type GeneratedMedia } from "@/lib/media/types";
 import type { MediaAspectRatio } from "@/lib/media/types";
 import { GENERATED_VIDEO_MAX_BYTES } from "@/lib/media/video-provider";
 import type { CreatedVideoJob, ReferenceImage, VideoJobPoll } from "@/lib/media/video-provider";
+import { AiError } from "@/lib/ai/types";
 import type { ProviderUsageAttempt } from "@/lib/ai/usage";
 import {
   VIDEO_JOB_POLL_INTERVAL_MS,
@@ -15,6 +16,7 @@ import {
   staleDecision,
   videoJobSafeError,
 } from "./video-job";
+import { logVideoPlanFailure } from "./video-poll-log";
 
 export const VIDEO_JOB_SELECT =
   "id,owner_user_id,draft_id,conversation_id,media_type,generation_mode,prompt,aspect_ratio,status,provider,provider_job_id,provider_polling_url,provider_status,provider_retry_after_at,provider_diagnostic,storage_path,mime_type,byte_size,duration_seconds,estimated_cost_usd,error_code,idempotency_key,source_asset_id,overlay,started_at,attempt_count,created_at,updated_at,completed_at";
@@ -84,7 +86,7 @@ export interface VideoGenerationPorts {
   insertGeneration(row: Record<string, unknown>): Promise<"inserted" | "idempotency_conflict" | "active_conflict" | "error">;
   updateGeneration(ownerId: string, id: string, patch: Record<string, unknown>, whereStatuses?: string[]): Promise<VideoJobRow | null>;
   claimGenerationForPoll?(ownerId: string, id: string, nowIso: string, eligibleBeforeIso: string): Promise<VideoJobRow | null>;
-  planMedia(input: { ownerId: string; draftId: string; concept: string; script: string; brief: string; contentType: "reel" | "instagram_story" | "tiktok_video" | "youtube_short"; hasSourceImage: boolean }): Promise<VideoPlanResult>;
+  planMedia(input: { ownerId: string; draftId: string; generationId?: string; concept: string; script: string; brief: string; contentType: "reel" | "instagram_story" | "tiktok_video" | "youtube_short"; hasSourceImage: boolean }): Promise<VideoPlanResult>;
   generateBaseImage(input: { prompt: string; aspectRatio: MediaAspectRatio }): Promise<GeneratedMedia>;
   createVideoJob(input: { prompt: string; durationSeconds: number; referenceImage: ReferenceImage | null; name: string }): Promise<CreatedVideoJob>;
   pollVideoJob(providerJobId: string, pollingUrl?: string | null): Promise<VideoJobPoll>;
@@ -192,20 +194,33 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     }
   }
 
+  const planContentType = isNativeVideoKind(input.kind) ? input.kind : input.kind === "reel" ? "reel" : "instagram_story";
+  const planStartedAt = ports.now();
   let plan: VideoPlanResult;
   try {
     plan = await ports.planMedia({
       ownerId: input.ownerId,
       draftId: input.draftId,
+      generationId,
       concept: input.concept,
       script: input.script,
       brief: input.brief,
-      contentType: isNativeVideoKind(input.kind) ? input.kind : input.kind === "reel" ? "reel" : "instagram_story",
+      contentType: planContentType,
       hasSourceImage: input.sourceAsset !== null,
     });
   } catch (reason) {
     if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
     const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "plan_failed" : "plan_failed";
+    const failedAt = ports.now();
+    logVideoPlanFailure({
+      generationId,
+      contentType: planContentType,
+      hasSourceImage: input.sourceAsset !== null,
+      errorCode: code,
+      stage: reason instanceof AiError ? (reason.stage ?? null) : null,
+      transient: reason instanceof AiError ? reason.transient : null,
+      durationMs: Math.round(Math.max(0, failedAt - planStartedAt)),
+    }, failedAt);
     if (code === "not_configured") {
       return { ok: false, status: 503, code: "not_configured", errorCode: "not_configured", message: "MARA's AI provider is not configured yet, so no video was planned." };
     }
