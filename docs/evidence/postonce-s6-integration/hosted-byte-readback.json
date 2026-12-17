@@ -1,0 +1,160 @@
+{
+  "target": "https://uxfekxpxejqvxuckjpkl.supabase.co",
+  "read_only": true,
+  "after_cleanup": false,
+  "tables": {
+    "tiktok_upload_sessions": [
+      {
+        "id": "10b70d99-ebe3-422b-9968-887f3371d772",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "business_id": "b9fa706a-43ee-40b6-8841-98d88991e138",
+        "draft_id": "4f6bbde6-f223-4622-b98b-95439a250805",
+        "content_version": 1,
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/4f6bbde6-f223-4622-b98b-95439a250805/10b70d99-ebe3-422b-9968-887f3371d772.mp4",
+        "display_name": "neutral-4194305.mp4",
+        "byte_size": 4194305,
+        "status": "attached",
+        "cleanup_after": "2026-12-18T10:46:08.079797+00:00"
+      },
+      {
+        "id": "8927776c-6877-4630-9cc8-04eeb56aeb85",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "business_id": "b9fa706a-43ee-40b6-8841-98d88991e138",
+        "draft_id": "4f6bbde6-f223-4622-b98b-95439a250805",
+        "content_version": 2,
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/4f6bbde6-f223-4622-b98b-95439a250805/8927776c-6877-4630-9cc8-04eeb56aeb85.mp4",
+        "display_name": "neutral-49999999.mp4",
+        "byte_size": 49999999,
+        "status": "attached",
+        "cleanup_after": "2026-12-18T10:53:02.560541+00:00"
+      },
+      {
+        "id": "7ef1cf2c-af03-4922-810d-599a0a1f26fc",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "business_id": "b9fa706a-43ee-40b6-8841-98d88991e138",
+        "draft_id": "b51b34e1-1f98-48fd-9855-c645b605cb52",
+        "content_version": 1,
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/b51b34e1-1f98-48fd-9855-c645b605cb52/7ef1cf2c-af03-4922-810d-599a0a1f26fc.mp4",
+        "display_name": "neutral-20971527.mp4",
+        "byte_size": 20971527,
+        "status": "attached",
+        "cleanup_after": "2026-12-18T11:54:46.698285+00:00"
+      },
+      {
+        "id": "60394f9a-ae94-42eb-9294-da7c3c961b3e",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "business_id": "b9fa706a-43ee-40b6-8841-98d88991e138",
+        "draft_id": "b51b34e1-1f98-48fd-9855-c645b605cb52",
+        "content_version": 2,
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/b51b34e1-1f98-48fd-9855-c645b605cb52/60394f9a-ae94-42eb-9294-da7c3c961b3e.mp4",
+        "display_name": "neutral-50000000.mp4",
+        "byte_size": 50000000,
+        "status": "attached",
+        "cleanup_after": "2026-12-18T12:03:48.802664+00:00"
+      }
+    ],
+    "post_draft_assets": [
+      {
+        "id": "1dd09700-d468-4bc9-8ead-aada78383de6",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "draft_id": "4f6bbde6-f223-4622-b98b-95439a250805",
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/4f6bbde6-f223-4622-b98b-95439a250805/8927776c-6877-4630-9cc8-04eeb56aeb85.mp4",
+        "display_name": "neutral-49999999.mp4",
+        "byte_size": 49999999,
+        "status": "uploaded"
+      },
+      {
+        "id": "41722852-814e-44fc-a61c-2b7fe15a5f7f",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "draft_id": "b51b34e1-1f98-48fd-9855-c645b605cb52",
+        "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/b51b34e1-1f98-48fd-9855-c645b605cb52/60394f9a-ae94-42eb-9294-da7c3c961b3e.mp4",
+        "display_name": "neutral-50000000.mp4",
+        "byte_size": 50000000,
+        "status": "uploaded"
+      }
+    ],
+    "mara_drafts": [
+      {
+        "id": "4f6bbde6-f223-4622-b98b-95439a250805",
+        "conversation_id": "e2de607a-cb71-4850-a06a-975dffd1fed4",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "status": "draft",
+        "content_version": 3
+      },
+      {
+        "id": "b51b34e1-1f98-48fd-9855-c645b605cb52",
+        "conversation_id": "e2de607a-cb71-4850-a06a-975dffd1fed4",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0",
+        "status": "draft",
+        "content_version": 3
+      }
+    ],
+    "mara_conversations": [
+      {
+        "id": "e2de607a-cb71-4850-a06a-975dffd1fed4",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0"
+      }
+    ],
+    "businesses": [
+      {
+        "id": "b9fa706a-43ee-40b6-8841-98d88991e138",
+        "owner_user_id": "23359275-a803-42a2-8631-7134b8ecc0a0"
+      },
+      {
+        "id": "3e6b3d3e-4c58-4dab-8586-2f9c63847492",
+        "owner_user_id": "2135dbba-7db2-44f6-9064-1f147de0e334"
+      }
+    ],
+    "postonce_tiktok_emergency_stop": [
+      {
+        "id": true,
+        "engaged": true
+      }
+    ],
+    "postonce_tiktok_publish_queue": [],
+    "tiktok_publish_queue": [],
+    "postonce_tiktok_send_authorizations": [],
+    "postonce_tiktok_connections": []
+  },
+  "objects": [
+    {
+      "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/4f6bbde6-f223-4622-b98b-95439a250805/10b70d99-ebe3-422b-9968-887f3371d772.mp4",
+      "name": "neutral-4194305.mp4",
+      "session_status": "attached",
+      "result": "FULL_BYTES_MATCH",
+      "bytes": 4194305,
+      "sha256": "f0ad335cc05dca4ee12b5f9f05ba2245730d324c14056af4197a37ceed1b7bff"
+    },
+    {
+      "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/4f6bbde6-f223-4622-b98b-95439a250805/8927776c-6877-4630-9cc8-04eeb56aeb85.mp4",
+      "name": "neutral-49999999.mp4",
+      "session_status": "attached",
+      "result": "FULL_BYTES_MATCH",
+      "bytes": 49999999,
+      "sha256": "c6d0f961dc00ddd924c6af06e61a6269f2b5a7e1140bc23e615f3ba7e06debda"
+    },
+    {
+      "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/b51b34e1-1f98-48fd-9855-c645b605cb52/7ef1cf2c-af03-4922-810d-599a0a1f26fc.mp4",
+      "name": "neutral-20971527.mp4",
+      "session_status": "attached",
+      "result": "FULL_BYTES_MATCH",
+      "bytes": 20971527,
+      "sha256": "7a5bafbb1a7b2cec646817580d3dde3fce9848de2569f40929674fdaced5f3a3"
+    },
+    {
+      "storage_path": "23359275-a803-42a2-8631-7134b8ecc0a0/tiktok-uploads/b9fa706a-43ee-40b6-8841-98d88991e138/b51b34e1-1f98-48fd-9855-c645b605cb52/60394f9a-ae94-42eb-9294-da7c3c961b3e.mp4",
+      "name": "neutral-50000000.mp4",
+      "session_status": "attached",
+      "result": "FULL_BYTES_MATCH",
+      "bytes": 50000000,
+      "sha256": "9406549e6833e004fd0344d4a0df57f0de241d41d9aaccd2b7438e22ce039e14"
+    }
+  ],
+  "outcome": "QA_BYTE_READBACK_PASS",
+  "browser_security_and_transport": "SEPARATE_EVIDENCE_REQUIRED",
+  "auth_user_ids": [
+    "2135dbba-7db2-44f6-9064-1f147de0e334",
+    "23359275-a803-42a2-8631-7134b8ecc0a0"
+  ],
+  "download_bytes": 125165831
+}

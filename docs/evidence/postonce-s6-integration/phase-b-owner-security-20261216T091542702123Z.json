@@ -1,0 +1,49 @@
+{
+  "target": "https://uxfekxpxejqvxuckjpkl.supabase.co",
+  "checks": [
+    {
+      "name": "a_session_table_denied",
+      "pass": true
+    },
+    {
+      "name": "a_direct_object_read_denied",
+      "pass": true
+    },
+    {
+      "name": "a_authorize_tiktok_upload_denied",
+      "pass": true
+    },
+    {
+      "name": "a_claim_tiktok_upload_validation_denied",
+      "pass": true
+    },
+    {
+      "name": "b_session_table_denied",
+      "pass": true
+    },
+    {
+      "name": "b_direct_object_read_denied",
+      "pass": true
+    },
+    {
+      "name": "b_authorize_tiktok_upload_denied",
+      "pass": true
+    },
+    {
+      "name": "b_claim_tiktok_upload_validation_denied",
+      "pass": true
+    },
+    {
+      "name": "anonymous_public_read_denied",
+      "pass": true
+    },
+    {
+      "name": "anonymous_authenticated_read_denied",
+      "pass": true
+    }
+  ],
+  "media_uploads": 0,
+  "data_mutations": 0,
+  "auth_logins": 2,
+  "outcome": "QA_HOSTED_ROLE_STORAGE_NEGATIVES_PASS"
+}

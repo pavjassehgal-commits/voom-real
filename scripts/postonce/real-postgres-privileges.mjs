@@ -136,7 +136,9 @@ try {
   // each listed one is applied at the end and must leave every PostOnce ACL,
   // app path and the emergency stop exactly as 0100 left them. (0101 exists
   // only in the Production ledger; it has no file in the repository.)
-  const REVIEWED_AFTER_0100 = ['0102_instagram_granted_scopes.sql'];
+  // 0103 (2026-12-14) only replaces two function bodies and re-states their
+  // 0098 privileges; scripts/postonce/0103-real-postgres-migration.mjs proves it.
+  const REVIEWED_AFTER_0100 = ['0102_instagram_granted_scopes.sql', '0103_postonce_public_send_authorization.sql'];
   const LATER = MIGRATIONS.filter((f) => f > M0100);
   const unreviewed = LATER.filter((f) => !REVIEWED_AFTER_0100.includes(f));
   if (unreviewed.length) throw new Error(`a migration newer than 0100 is not reviewed here: ${unreviewed.join(', ')}: extend this script`);

@@ -54,6 +54,9 @@ interface SheetData {
   video: { previewUrl: string | null; mimeType: string; displayName: string; publishable: boolean } | null;
 }
 
+/** Voom sets only what TikTok's posting API exposes per post; say so instead of implying more. */
+export const TIKTOK_REUSE_SETTING_NOTE = "Duet and Stitch apply to this post. TikTok's broader \u201creuse of content\u201d setting (for example stickers and Add to Story) is managed in the TikTok app.";
+
 function Check({
   checked,
   disabled,
@@ -186,6 +189,7 @@ export function TikTokPostSheet({
     && isTikTokVideoPreviewReady(previewState, duration)
     && caption.trim()
     && check?.ok
+    && (provider !== "postonce" || (!settings.allowDuet && !settings.allowStitch))
     && scheduleValid
     && confirmed
     && !busy,
@@ -232,7 +236,7 @@ export function TikTokPostSheet({
       <div className="grid gap-2 sm:grid-cols-2">
         {([
           ["direct", "Your TikTok connection", "Voom's own TikTok connection."],
-          ["postonce", "PostOnce", `As ${postOnceAccount}. Private (Only me) until public posting through PostOnce is confirmed.`],
+          ["postonce", "PostOnce", `As ${postOnceAccount}. You choose who can see it from the options TikTok offers this account.`],
         ] as const).map(([value, title, hint]) => (
           <label key={value} className={`flex cursor-pointer items-start gap-2.5 rounded-[14px] border p-3 text-[13px] ${provider === value ? "border-[var(--brand)] bg-surface" : "border-line bg-surface-2"}`}>
             <input type="radio" name="tiktok-provider" checked={provider === value} onChange={() => choose(value)} className="mt-[3px] accent-[var(--brand)]" />
@@ -363,6 +367,7 @@ export function TikTokPostSheet({
             <Check label="Duet" checked={settings.allowDuet} disabled={creator.duetDisabled} onChange={(v) => set({ allowDuet: v })} hint={creator.duetDisabled ? "Turned off in your TikTok settings" : null} />
             <Check label="Stitch" checked={settings.allowStitch} disabled={creator.stitchDisabled} onChange={(v) => set({ allowStitch: v })} hint={creator.stitchDisabled ? "Turned off in your TikTok settings" : null} />
           </div>
+          <p className="mt-2 text-xs text-text-3">{TIKTOK_REUSE_SETTING_NOTE}</p>
         </div>
 
         <div className="mb-4 rounded-[14px] border border-line bg-surface-2 p-3.5">

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 
 import { isPostOnceTikTokAvailable, readPostOnceRoutingConfig } from "@/lib/postonce/config";
 import { completePostOnceConnect, POSTONCE_STATE_COOKIE } from "@/lib/postonce/connect";
+import { isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
 import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -26,10 +27,13 @@ export async function GET(request: Request) {
   cookieStore.delete(POSTONCE_STATE_COOKIE);
   const routing = readPostOnceRoutingConfig();
   const adapter = createPostOnceTikTokAdapterFromEnv();
-  if (!isPostOnceTikTokAvailable() || !routing || !adapter) return redirectWith(back, "unavailable");
+  const db = createAdminClient();
+  if (!isPostOnceTikTokAvailable() || !routing || !adapter || !await isPostOncePilotOwnerAllowed(db, user.id)) {
+    return redirectWith(back, "unavailable");
+  }
   try {
     const result = await completePostOnceConnect({
-      db: createAdminClient(), adapter, ownerId: user.id, cookieNonce: nonce, externalIdSecret: routing.externalIdSecret,
+      db, adapter, ownerId: user.id, cookieNonce: nonce, externalIdSecret: routing.externalIdSecret,
     });
     if (!result.ok) return redirectWith(back, result.code);
     back.searchParams.set("postonce", "connected");

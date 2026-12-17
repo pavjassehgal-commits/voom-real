@@ -1,0 +1,66 @@
+{
+  "base": "c58c2d8ec04d269613872c653b2f06b53bccac30",
+  "s6_reference": "f7b91b57f5211c30ed95b64280fb41b71f61a0a6",
+  "distinct_focused_passes": 25,
+  "browser_tests_blocked": 5,
+  "typecheck": "PASS",
+  "lint": {
+    "errors": 0,
+    "existing_warnings": 15
+  },
+  "broader_baseline": {
+    "cases": 177,
+    "passed": 145,
+    "failed": 32,
+    "failure_names": [
+      "Mac-exported MP4 with 64-bit mdat size is accepted without rewriting its bytes",
+      "RPC is server-only, owner/path scoped and migration has no backfill or worker activation",
+      "Short: authenticated MP4 attaches to exact draft, stays private and unapproved, no credits or jobs",
+      "TikTok/YouTube approval never reports queued success when durable queue sync fails",
+      "a crashed worker's lease expires and the slot is recovered; a stale worker is fenced out",
+      "a downgrade to Free during a scheduled run stops further generations and draft writes",
+      "cancel beats a validation lease without deleting active/previous media or allowing late attachment",
+      "concurrent text edit makes stale upload fail without modifying the newer draft",
+      "direct Short >4MiB attaches exact private draft, keeps text/time/settings, no publishing/credits",
+      "direct video >4MiB attaches exact private draft, keeps text/time/settings, no publishing/credits",
+      "existing YouTube resumable worker reads exact private attachment and byte range without Google calls",
+      "increased timeout on the real 0070 SQL: the lease runs ~334 s and a slow worker that outlives it is fenced out",
+      "legacy Instagram date-keyed plan items remain readable and reusable",
+      "lost final attachment response remains recoverable and never deletes or charges media",
+      "manual TikTok: attach valid bytes, save copy, reopen and receive owner-scoped private preview; no approval or jobs",
+      "migration upgrade and guarded rollback/reapplication preserve existing credits and original media",
+      "new session table and RPCs remain server-only; unrelated media size limits stay 20MiB",
+      "no selection clears stale active-plan cards but keeps protected work untouched",
+      "reject invalid or non-MP4 file empty.mp4",
+      "reject invalid or non-MP4 file fake.mp4",
+      "reject invalid or non-MP4 file image.mp4",
+      "reject invalid or non-MP4 file truncated.mp4",
+      "reject invalid or non-MP4 file video.mov",
+      "replacement revokes approval and stale synthetic declaration; cancels only this unclaimed queue row",
+      "same-byte retry retains a single durable attachment and does not revoke a later explicit approval",
+      "standard video: authenticated MP4 attaches to exact draft, stays private and unapproved, no credits or jobs",
+      "storage object size and real MP4 structure are independently validated",
+      "the coordinator proposes no email flow and plans nothing for a forged 'assisted' on Free",
+      "two simultaneous Builds on a real database make seven generation calls, not fourteen",
+      "uncertain Storage metadata never starts a second upload or discards a valid object",
+      "uncertain committed link and failed reference lookup retain recoverable media; retry never charges",
+      "upload leaves privacy and audience undeclared, does not infer permission to publish"
+    ]
+  },
+  "branch_broader_initial": {
+    "cases": 200,
+    "passed": 162,
+    "failed": 33,
+    "skipped": 5,
+    "difference_from_baseline": [
+      "Calendar labels TikTok/YouTube from their durable queues and exposes only safe asset metadata"
+    ],
+    "resolution": "Restored existing Direct Post label, then the affected Calendar test passed; see calendar.txt."
+  },
+  "hashes": {
+    "supabase/migrations/0104_tiktok_resumable_uploads.sql": "7ef9e50c90749aa4079760db832bf77692ffa813688f2e2250b3f7cc8705bb60",
+    "supabase/rollbacks/0104_tiktok_resumable_uploads.sql": "f32a30d5c048a94704f041657e2603d8dd6dd14ee30a4cf43ae2864a082afc9e",
+    "S6_reference:supabase/migrations/0103_postonce_public_send_authorization.sql": "13439ba68d945f709a85e56ff821ff4cdf8e956ec7c59d18bbb32ad135313e4a",
+    "S6_reference:supabase/rollbacks/0103_postonce_public_send_authorization.sql": "e3baffde0f4ea5b54a3c1b6353941c98654c18ba56000d47bf1a42b2e312f12b"
+  }
+}

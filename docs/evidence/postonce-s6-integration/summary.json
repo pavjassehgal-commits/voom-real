@@ -1,0 +1,31 @@
+{
+  "status": "PHASE_B_ACCEPTED_LOCAL_CANDIDATE_READY_FOR_RELEASE_REVIEW",
+  "parents": {
+    "customer": "9ac97959a1b1a57256485cfdb8aaccca33409ad5",
+    "s6": "f7b91b57f5211c30ed95b64280fb41b71f61a0a6"
+  },
+  "readback_sha256": "7eb520705bc7b8df54888038be9ec9de54b49fef0f371c8ec03d8ac779781208",
+  "checks": {
+    "merge": "NO_CONFLICTS",
+    "new_0103_0104_forward_and_rollback_compatibility": "1/1 PASS",
+    "merged_typecheck": "PASS",
+    "prior_upload_sizes_and_hashes": "4/4 PASS reused",
+    "hosted_resume": "PASS: owner pause/incomplete/wrong-file evidence plus observed same-resource PATCH metadata and same attached session",
+    "hosted_role_storage_negatives": "10/10 PASS reused",
+    "qa_cleanup": "PASS active resources; vendor retention/capability TTL disclosed",
+    "hosted_app_A": "PASS resumed session/413 oversize/400 forged path",
+    "hosted_app_B": "PASS hidden read and refused authorize/complete/cancel"
+  },
+  "tool_network_blocker": "QA scoped REST GET failed URLError/gaierror; no retry",
+  "new_deployments": 0,
+  "production_changes": 0,
+  "track_b_changes": 0,
+  "application_candidate": "b906f5ac8331ed4206bd26b025a517261a0bc54c",
+  "final_evidence_sha256": {
+    "phase-b-owner-security-20261216T091542702123Z.json": "bb98f4f7930482eeeffaf145595df4c1c38188ae146f02db86a11482fcf5d806",
+    "phase-b-resume-observation-20261216.json": "74507dcc49813e25153c8d1dde8b1455d13d1a34ade76636ead4f8d837a0a433",
+    "phase-b-app-a-transport-20261216.json": "9ebc21ec2c9a8aae7a3efd074bb147b0d96b956bb29a8ae1425cd0baf5dcb2f3",
+    "phase-b-final-acceptance-20261216.json": "267aaa5231e3bfe38b6eb1bcea914947d125b440d693efcd4e0c9337193f89dc"
+  },
+  "release_scope": "Local release-review candidate only; no deployment or provider activation. Final public-provider S6 acceptance not established by Phase B."
+}

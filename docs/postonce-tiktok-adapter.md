@@ -41,8 +41,8 @@ None of these variables is set in any VOOM environment. Nothing in `app/`, `comp
 
 ## Compliance decisions required before any TikTok upload or customer OAuth
 
-1. **Public posting audit** — confirm in writing whether PostOnce's TikTok app is audited for public Direct Post. Until then treat it as private-only.
-2. **Consent scope** — PostOnce requests `video.list` (read public videos) in addition to `user.info.basic`, `video.publish`, `video.upload`. Either PostOnce drops it for partners, or VOOM's privacy policy and connect copy must disclose it.
+1. **Public posting audit** — CONFIRMED in writing by PostOnce (2026-12-14): its TikTok app is audited for public Direct Post. Public sends still need migration 0103 and the separate `POSTONCE_TIKTOK_PILOT_PRIVACY=public_allowed` release.
+2. **Consent scope** — PostOnce requests `video.list` (read-only: public handle, published video links, post statistics) in addition to `user.info.basic`, `video.publish`, `video.upload`. Disclosed in the privacy policy and the connect card (2026-12-14).
 3. **Consent branding** — the TikTok consent screen shows "PostOnce", not VOOM. Decide the customer-facing explanation and whether that is acceptable.
 4. **Posting screen** (TikTok Content Sharing Guidelines), to be built from live creator-info:
    - creator nickname shown; privacy dropdown with **no default**, only returned options;
@@ -192,8 +192,9 @@ Otherwise every route answers "not available" and the UI shows nothing new.
 - **Posting screen**: the TikTok post sheet loads the direct flow exactly as
   before. When PostOnce is available and connected it also shows an explicit
   "Post this video through" choice. Choosing PostOnce reads live creator-info
-  through the adapter (re-verifying ownership), treats PostOnce as private-only
-  (`POSTONCE_PUBLIC_POSTING_CONFIRMED = false`), pre-selects nothing, and
+  through the adapter (re-verifying ownership), uses TikTok's audited mode
+  (`POSTONCE_PUBLIC_POSTING_CONFIRMED = true`: offered privacy levels,
+  interactions only where creator-info allows, commercial disclosures), pre-selects nothing, and
   records a consent for `postonce:<account id>` with the usual fingerprint and
   approved version. Refusals (`postonce_tiktok_sync_refused`,
   `tiktok_provider_switch_blocked`, …) get plain-language messages.

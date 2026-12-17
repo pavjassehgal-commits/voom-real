@@ -520,6 +520,9 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     "app/app/(shell)/content/[id]/page.tsx": ["connect", "connection-notice"],
     "lib/voom/create-draft.ts": ["connect", "connection-notice"],
     "components/voom/create/CreatePreview.tsx": ["connection-notice"],
+    // Single-account pilot: the ONE (unscheduled, CRON_SECRET) route that reaches
+    // the worker, only through lib/postonce/pilot's fail-closed gates.
+    "app/api/cron/postonce-tiktok-publish/route.ts": ["pilot"],
   };
   // The staging-only single private test send (route, runner, runbook and its
   // POSTONCE_SINGLE_SEND_* configuration) is not part of the Production candidate.
@@ -545,6 +548,6 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
   const { deploymentEnabled = {}, ...gitRest } = git;
   assert.ok(!/postonce/i.test(JSON.stringify({ ...rest, crons: undefined, git: gitRest })), "no other PostOnce config");
   const guarded = Object.entries(deploymentEnabled).filter(([branch]) => /postonce/i.test(branch));
-  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false]],
+  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false], ["feature/postonce-pilot-safeguards", false]],
     "the PostOnce branches are opted out of automatic deployments");
 });

@@ -1,0 +1,36 @@
+(node:15234) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/postonce-customer-readiness/app/api/posts/%5Bid%5D/tiktok-video-upload/route.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/postonce-customer-readiness/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 50,000,000-byte video attaches privately, invalidates prior consent, preserves text/time, and hands off to both providers (2535.10125ms)
+✔ start, authorize, complete enforce authentication, same origin, size, owner, kind, strict fields and immutable scoped path (23.255708ms)
+✔ interrupted upload is not attached; resume/check same immutable object; invalid MIME/size/container fail closed (38.502625ms)
+✔ wrong content type and forged MP4 container never create an approved asset (17.093125ms)
+✔ changed draft, expiry, cancellation and lease loss never attach or reapprove (26.17875ms)
+✔ new workspace identity cannot reauthorize or attach an old workspace session (15.264625ms)
+✔ path substitution and cross-draft reuse are rejected at the database boundary (18.066541ms)
+✔ PostOnce display distinguishes confirmed queue states, absence and stale versions without changing Direct Post locks (40.544833ms)
+✔ SQL RPCs and session rows are unavailable to browser roles (5.539125ms)
+✔ replacement of scheduled PostOnce media cancels old queue and consent without sending (38.931209ms)
+✔ a provider claim arriving during upload prevents attachment, preserving approved media and consent (22.794042ms)
+✔ cleanup waits past token/TUS lifetime and never removes attached media (32.349458ms)
+✔ cleanup skips a protected head without starving a later orphan in a one-item batch (16.614625ms)
+﹣ pause stops the transfer; resume continues the SAME object from the server offset and attaches once (6.889459ms) # Sandbox blocks loopback listener: EPERM
+﹣ closing the editor pauses; reopening resumes only with the same original bytes (0.23075ms) # Sandbox blocks loopback listener: EPERM
+﹣ failed-upload recovery: a lost chunk response retries automatically; an expired grant pauses and resumes with a fresh one (0.172333ms) # Sandbox blocks loopback listener: EPERM
+﹣ cancel stops the transfer, cancels only this session and never attaches (0.166875ms) # Sandbox blocks loopback listener: EPERM
+﹣ a file above 50,000,000 bytes is refused before hashing or uploading (0.149375ms) # Sandbox blocks loopback listener: EPERM
+✔ 0104 retains original 4194304 generic bytes and YouTube allowance, rollback restores exact definition and function (2589.788292ms)
+✔ 0104 retains original 20971520 generic bytes and YouTube allowance, rollback restores exact definition and function (1510.173417ms)
+✔ 0104 retains original 52428800 generic bytes and YouTube allowance, rollback restores exact definition and function (1450.495208ms)
+✔ rollback refuses any issued session; no data or capabilities are erased (1381.97825ms)
+✔ restrictive Storage policy shields new namespace even beside permissive authenticated policies (1461.252875ms)
+✔ a TikTok attachment refreshes media/version without discarding unsaved caption; reopen renders the preview (102.277583ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ todo 0
+ℹ duration_ms 8502.589875

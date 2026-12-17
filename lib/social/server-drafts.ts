@@ -69,7 +69,7 @@ import { resolveAudienceDeclaration } from "@/lib/youtube/publishing";
 import type { createAdminClient } from "@/utils/supabase/admin";
 import { readPostOnceRoutingConfig } from "@/lib/postonce/config";
 import { cancelPostOnceTikTokForDraft, routeApprovedTikTokDraft } from "@/lib/postonce/tiktok-routing";
-import { postOnceTikTokDraftLocks, type PostOnceDraftLock } from "@/lib/postonce/in-flight";
+import { postOnceTikTokDraftStates } from "@/lib/postonce/in-flight";
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -132,33 +132,29 @@ function kindPair(kind: SocialVideoDraftKind): { channel: "tiktok" | "youtube"; 
   return { channel: "youtube", format: "video" };
 }
 
-/**
- * TikTok queue rows with PostOnce sends in flight overlaid (migration 0097): a
- * draft PostOnce may own shows a provider-owned state ("posting" /
- * "send_uncertain" / "unresolved" / "provider_processing" / "published"), so
- * editors lock and the asset route refuses replacement. Without the PostOnce
- * table: unchanged.
+/** Current-version PostOnce queue state, including confirmed unsent rows.
+ * Provider-owned states continue to lock editors through the existing guard.
  */
-function overlayPostOnceLock(row: TikTokQueueRow | null | undefined, lock: PostOnceDraftLock): TikTokQueueRow {
+function overlayPostOnceState(row: TikTokQueueRow | null | undefined, lock: string): TikTokQueueRow {
   return { ...(row ?? {}), status: lock, failure_message: null } as TikTokQueueRow;
 }
 
 async function getTikTokQueueItemsWithPostOnce(admin: AdminClient, ownerId: string, draftIds: string[]): Promise<Map<string, TikTokQueueRow>> {
-  const [direct, locks] = await Promise.all([
+  const [direct, states] = await Promise.all([
     getTikTokQueueItemsForDrafts(admin, ownerId, draftIds),
-    postOnceTikTokDraftLocks(admin, ownerId, draftIds),
+    postOnceTikTokDraftStates(admin, ownerId, draftIds),
   ]);
-  for (const [draftId, lock] of locks) direct.set(draftId, overlayPostOnceLock(direct.get(draftId), lock));
+  for (const [draftId, lock] of states) direct.set(draftId, overlayPostOnceState(direct.get(draftId), lock));
   return direct;
 }
 
 async function getTikTokQueueItemWithPostOnce(admin: AdminClient, ownerId: string, draftId: string): Promise<TikTokQueueRow | null> {
-  const [direct, locks] = await Promise.all([
+  const [direct, states] = await Promise.all([
     getTikTokQueueItemForDraft(admin, ownerId, draftId),
-    postOnceTikTokDraftLocks(admin, ownerId, [draftId]),
+    postOnceTikTokDraftStates(admin, ownerId, [draftId]),
   ]);
-  const lock = locks.get(draftId);
-  return lock ? overlayPostOnceLock(direct, lock) : direct;
+  const lock = states.get(draftId);
+  return lock ? overlayPostOnceState(direct, lock) : direct;
 }
 
 function isProviderOwnedSocialQueue(channel: "tiktok" | "youtube", status: string | null): boolean {
@@ -414,7 +410,7 @@ function toSocialDraftView(row: Record<string, unknown>, asset: Record<string, u
     }
   } else {
     const queueState = queue ? publishStateFromTikTokQueue(queue.status) : null;
-    if (queueState && queueState !== "draft") {
+    if (queueState) {
       publishState = queueState;
       publishStateLabel = tikTokQueueLabel(queue!.status);
     } else {

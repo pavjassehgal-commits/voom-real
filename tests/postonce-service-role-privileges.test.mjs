@@ -122,7 +122,8 @@ test('0100 only revokes TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from service_
   assert.equal(statements.length, 1);
   assert.match(statements[0], /^revoke truncate, references, trigger, maintain on table [a-z_., ]+ from service_role$/);
   const tables = [...statements[0].matchAll(/public\.([a-z_]+)/g)].map((m) => m[1]).sort();
-  const created = [...restrictedEraTables().keys()].filter((t) => /postonce|draft_tiktok_provider_claims/.test(t)).sort();
+  // Tables created after 0100 (0105 onward) revoke service_role's defaults in their own migration (asserted there).
+  const created = [...restrictedEraTables()].filter(([t, f]) => /postonce|draft_tiktok_provider_claims/.test(t) && f <= '0100').map(([t]) => t).sort();
   assert.deepEqual(tables, created, '0100 covers every PostOnce table created from 0095 on');
   assert.doesNotMatch(sql, /\bgrant\b|\bdrop\b|\balter\b|\bcreate\b|\bupdate public|\bdelete from|\binsert into/);
   assert.doesNotMatch(sql, /from (public|anon|authenticated)\b/);

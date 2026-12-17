@@ -1,0 +1,34 @@
+{
+  "outcome": "APP_A_AND_PATCH_METADATA_PASS_B_PENDING",
+  "candidate": "b906f5ac8331ed4206bd26b025a517261a0bc54c",
+  "owner_A": {
+    "outcome": "QA_APP_A_AUTHORIZATION_PASS",
+    "upload_id": "cf861741-71fa-4a0f-ae16-4314e6f70cdf",
+    "same_session_attached_size": 20971527,
+    "server_oversize_status": 413,
+    "server_oversize_code": "upload_too_large",
+    "forged_path_status": 400,
+    "forged_path_code": "invalid_request"
+  },
+  "independently_observed_PATCH": [
+    {
+      "status": 204,
+      "content_length": 6291456,
+      "request_offset": 13447331,
+      "response_offset": 19738787
+    },
+    {
+      "status": 204,
+      "content_length": 1232740,
+      "request_offset": 19738787,
+      "response_offset": 20971527
+    }
+  ],
+  "transport_notes": "Numeric values read from retained DevTools headers; no raw headers/signatures/URLs persisted. Owner earlier reported HEAD offset12104581; an additional acknowledged offset13447331 precedes these two successful PATCHes. Earlier HEAD chain is not independently reconstructed. Final offsets and file size agree.",
+  "owner_B": "PENDING",
+  "cleanup": "NOT_EXECUTED",
+  "browser_blocker": "URL policy refused action while local login note was selected; no workaround attempted",
+  "uploads_repeated": 0,
+  "production_changes": 0,
+  "track_b_changes": 0
+}

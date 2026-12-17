@@ -69,9 +69,10 @@ export function PostOnceConnectCard() {
         </Tag>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-text-3">
-        An alternative way to post to TikTok. TikTok&apos;s consent screen shows PostOnce, which keeps the TikTok
-        login; Voom never receives it. You still confirm every post yourself, and posts are private (Only me)
-        until public posting through PostOnce is confirmed.
+        An alternative way to post to TikTok. TikTok&apos;s consent screen shows PostOnce, a publishing service
+        that keeps the TikTok login; Voom never receives it. PostOnce asks TikTok for basic profile info,
+        permission to upload and publish videos, and read-only access to your videos (to find your public handle,
+        published links and post stats). You confirm every post yourself, including who can see it.
         {status.connected && status.username ? <> Connected account: @{status.username}.</> : null}
       </p>
       {justConnected && status.connected ? <p role="status" className="mt-2 text-xs text-green">TikTok is connected through PostOnce.</p> : null}

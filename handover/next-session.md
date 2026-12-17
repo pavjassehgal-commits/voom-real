@@ -1,3 +1,11 @@
+## PostOnce restricted Production pilot preparation — 16 December 2026
+
+The publishing-disabled `b906f5ac` release is live as `dpl_EPiaMMbBzVa5oLuY6e8bNUjbomqP`, with 0103/0104 installed, both stops engaged, no PostOnce env/cron/send. Immediate app rollback is `dpl_FHiZmHRBPJA8iPECR88KUGeDCiPn`. Do not repeat S5/S6 posts or Phase B uploads.
+
+Local-only changes now refuse PostOnce Duet/Stitch ON at customer confirmation and at the pilot sender, and restrict status/connect/callback/post-sheet access to the business allowlist. The original approval/version/consent fingerprint and 0103 send grant remain mandatory. No Production changes or send in this task. Read `docs/postonce-restricted-production-pilot-20261216.md` for the controlled sequence, exact authorization wording, and open business/draft identifiers. The mixed interaction path remains deferred. Do not treat this uncommitted local source as deployed.
+
+---
+
 ## Admin release continuation — 13 December 2026
 
 Migration 0093 is installed only in isolated staging. Real service PostgREST acceptance PASS

@@ -1,0 +1,457 @@
+diff --git a/DECISIONS.md b/DECISIONS.md
+index d77c545..1531922 100644
+--- a/DECISIONS.md
++++ b/DECISIONS.md
+@@ -16,6 +16,14 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
+ 
+ ---
+ 
++## 2026-12-16: Restrict the first Production PostOnce pilot to Duet and Stitch OFF
++- Decision: The first Production pilot may use a single allowlisted business and an explicitly consented video only when both Duet and Stitch are OFF in the saved choices and the queued send. Refuse mixed choices at confirmation and again before create-post. Hide and refuse the PostOnce connection and consent entry points outside the allowlist.
++- Before: The 0103 database gate accepted all explicit interaction combinations, and the deployed `b906f5ac` pilot runner could send mixed choices if its other stops were released.
++- Why: The S5 private OFF/OFF post was checked in the creator app. S6 proved public visibility but not each individual Duet/Stitch setting; the viewer Share menu groups content reuse. TikTok documents explicit disable flags, while PostOnce confirmed forwarding them, but a mixed public outcome has not been independently observed.
++- Prompted by: Owner's restricted-pilot direction after S6 and the publishing-disabled Production release.
++- Consequences: A local-only application correction; no migration, Production change or send. A later one-send Production pilot must verify the OFF/OFF result in the owner app before considering broader interaction settings. See `docs/postonce-restricted-production-pilot-20261216.md`.
++- Status: Prepared locally; not committed or deployed. Both Production stops remain engaged.
++
+ ## 2026-12-03: Billing reflects the existing starter Assisted exception
+ - Decision: Render the Billing mode list from the existing permission helper and the account's matching credit-summary eligibility. Eligible Free shows Manual and Assisted, with explicit limits on the one-time image gift; legacy Free and paid accounts retain their mode lists.
+ - Before: Billing always used the generic plan mode list and contradicted the eligible Free account's effective Assisted mode.
+diff --git a/app/api/integrations/postonce/callback/route.ts b/app/api/integrations/postonce/callback/route.ts
+index 10139ad..7a6a063 100644
+--- a/app/api/integrations/postonce/callback/route.ts
++++ b/app/api/integrations/postonce/callback/route.ts
+@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
+ 
+ import { isPostOnceTikTokAvailable, readPostOnceRoutingConfig } from "@/lib/postonce/config";
+ import { completePostOnceConnect, POSTONCE_STATE_COOKIE } from "@/lib/postonce/connect";
++import { isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
+ import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
+ import { getCurrentUser } from "@/lib/voom/server-data";
+ import { createAdminClient } from "@/utils/supabase/admin";
+@@ -26,10 +27,13 @@ export async function GET(request: Request) {
+   cookieStore.delete(POSTONCE_STATE_COOKIE);
+   const routing = readPostOnceRoutingConfig();
+   const adapter = createPostOnceTikTokAdapterFromEnv();
+-  if (!isPostOnceTikTokAvailable() || !routing || !adapter) return redirectWith(back, "unavailable");
++  const db = createAdminClient();
++  if (!isPostOnceTikTokAvailable() || !routing || !adapter || !await isPostOncePilotOwnerAllowed(db, user.id)) {
++    return redirectWith(back, "unavailable");
++  }
+   try {
+     const result = await completePostOnceConnect({
+-      db: createAdminClient(), adapter, ownerId: user.id, cookieNonce: nonce, externalIdSecret: routing.externalIdSecret,
++      db, adapter, ownerId: user.id, cookieNonce: nonce, externalIdSecret: routing.externalIdSecret,
+     });
+     if (!result.ok) return redirectWith(back, result.code);
+     back.searchParams.set("postonce", "connected");
+diff --git a/app/api/integrations/postonce/connect/route.ts b/app/api/integrations/postonce/connect/route.ts
+index dd19fac..6bb0d5d 100644
+--- a/app/api/integrations/postonce/connect/route.ts
++++ b/app/api/integrations/postonce/connect/route.ts
+@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
+ 
+ import { isPostOnceTikTokAvailable, POSTONCE_CONNECT_CALLBACK_PATH, readPostOnceConnectRedirectUrl } from "@/lib/postonce/config";
+ import { POSTONCE_STATE_COOKIE, POSTONCE_STATE_TTL_SECONDS, startPostOnceConnect } from "@/lib/postonce/connect";
++import { isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
+ import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
+ import { getCurrentUser } from "@/lib/voom/server-data";
+ import { createAdminClient } from "@/utils/supabase/admin";
+@@ -23,7 +24,8 @@ export async function POST(request: Request) {
+   if (origin && origin !== new URL(request.url).origin) return Response.json({ error: "That connection request was not valid." }, { status: 403 });
+   const redirectUrl = readPostOnceConnectRedirectUrl();
+   const adapter = createPostOnceTikTokAdapterFromEnv();
+-  if (!isPostOnceTikTokAvailable() || !redirectUrl || !adapter) {
++  const db = createAdminClient();
++  if (!isPostOnceTikTokAvailable() || !redirectUrl || !adapter || !await isPostOncePilotOwnerAllowed(db, user.id)) {
+     return Response.json({ error: "Connecting TikTok through PostOnce isn't available yet." }, { status: 503 });
+   }
+   // The nonce cookie is host-only, so the callback must land on the SAME
+@@ -35,7 +37,7 @@ export async function POST(request: Request) {
+       { status: 409, headers: { "Cache-Control": "no-store" } },
+     );
+   }
+-  const started = await startPostOnceConnect({ db: createAdminClient(), adapter, ownerId: user.id, redirectUrl });
++  const started = await startPostOnceConnect({ db, adapter, ownerId: user.id, redirectUrl });
+   if (!started.ok) {
+     const error = started.code === "too_many_attempts"
+       ? "Too many connection attempts. Wait a few minutes and try again."
+diff --git a/app/api/integrations/postonce/status/route.ts b/app/api/integrations/postonce/status/route.ts
+index ed0b175..9f3c7df 100644
+--- a/app/api/integrations/postonce/status/route.ts
++++ b/app/api/integrations/postonce/status/route.ts
+@@ -1,5 +1,6 @@
+ import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+ import { getPostOnceConnectionStatus } from "@/lib/postonce/connect";
++import { isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
+ import { getCurrentUser } from "@/lib/voom/server-data";
+ import { createAdminClient } from "@/utils/supabase/admin";
+ 
+@@ -10,9 +11,12 @@ export async function GET() {
+   const user = await getCurrentUser();
+   if (!user) return Response.json({ error: "Please log in again." }, { status: 401 });
+   const headers = { "Cache-Control": "no-store" };
+-  if (!isPostOnceTikTokAvailable()) return Response.json({ available: false, connected: false, status: null, username: null }, { headers });
++  const db = createAdminClient();
++  if (!isPostOnceTikTokAvailable() || !await isPostOncePilotOwnerAllowed(db, user.id)) {
++    return Response.json({ available: false, connected: false, status: null, username: null }, { headers });
++  }
+   try {
+-    const status = await getPostOnceConnectionStatus(createAdminClient(), user.id);
++    const status = await getPostOnceConnectionStatus(db, user.id);
+     return Response.json({ available: true, ...status }, { headers });
+   } catch {
+     return Response.json({ error: "Voom couldn't check your PostOnce connection. Please retry." }, { status: 503, headers });
+diff --git a/app/api/social-drafts/[id]/tiktok-post/route.ts b/app/api/social-drafts/[id]/tiktok-post/route.ts
+index c4844e7..bb916eb 100644
+--- a/app/api/social-drafts/[id]/tiktok-post/route.ts
++++ b/app/api/social-drafts/[id]/tiktok-post/route.ts
+@@ -19,6 +19,7 @@ import { validateTikTokVideoDuration } from "@/lib/tiktok/video-duration";
+ import { inspectTikTokVideoDurationFromUrl } from "@/lib/tiktok/video-duration-server";
+ import { isPostOnceRealSendingEnabled, isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+ import { loadPostOnceTikTokCreator, POSTONCE_PUBLIC_POSTING_CONFIRMED, type PostOnceSheetErrorCode } from "@/lib/postonce/post-sheet";
++import { isPostOnceAppStopReleased, isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
+ import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
+ import { getCurrentUser } from "@/lib/voom/server-data";
+ import { createAdminClient } from "@/utils/supabase/admin";
+@@ -105,7 +106,7 @@ async function loadAssetAndDraft(ownerId: string, draftId: string) {
+ 
+ async function loadPostOnce(ownerId: string, draftId: string): Promise<Loaded> {
+   const adapter = createPostOnceTikTokAdapterFromEnv();
+-  if (!isPostOnceTikTokAvailable() || !adapter) {
++  if (!isPostOnceTikTokAvailable() || !adapter || !await isPostOncePilotOwnerAllowed(createAdminClient(), ownerId)) {
+     return { ok: false, response: json({ error: "Posting to TikTok through PostOnce isn't available.", code: "postonce_unavailable" }, 503) };
+   }
+   const base = await loadAssetAndDraft(ownerId, draftId);
+@@ -275,6 +276,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
+   try {
+     const loaded = await load(user.id, id, input.provider ?? "direct");
+     if (!loaded.ok) return loaded.response;
++    if (loaded.provider === "postonce" && (input.allowDuet || input.allowStitch)) {
++      return json({ error: "For this PostOnce pilot, turn off both Duet and Stitch before confirming this post.", code: "postonce_interactions_not_released" }, 400);
++    }
+     if (!loaded.asset) return json({ error: "Attach the video before posting to TikTok." }, 409);
+     if (!isTikTokPublishableMime(loaded.asset.mimeType)) return json({ error: "TikTok accepts MP4, WebM or MOV videos." }, 409);
+ 
+@@ -346,7 +350,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
+     if (loaded.provider === "postonce") {
+       return json({
+         draft,
+-        message: isPostOnceRealSendingEnabled()
++        message: isPostOnceRealSendingEnabled() && isPostOnceAppStopReleased()
+           ? "Confirmed. Voom will send this video to TikTok through PostOnce at the time you chose. It may take a few minutes to appear after TikTok processes it."
+           : "Confirmed and queued for PostOnce. Posting through PostOnce isn't switched on yet, so nothing has been sent to TikTok.",
+       });
+diff --git a/components/voom/modals/TikTokPostSheet.tsx b/components/voom/modals/TikTokPostSheet.tsx
+index 3a2d4c4..d950e27 100644
+--- a/components/voom/modals/TikTokPostSheet.tsx
++++ b/components/voom/modals/TikTokPostSheet.tsx
+@@ -186,6 +186,7 @@ export function TikTokPostSheet({
+     && isTikTokVideoPreviewReady(previewState, duration)
+     && caption.trim()
+     && check?.ok
++    && (provider !== "postonce" || (!settings.allowDuet && !settings.allowStitch))
+     && scheduleValid
+     && confirmed
+     && !busy,
+@@ -363,6 +364,7 @@ export function TikTokPostSheet({
+             <Check label="Duet" checked={settings.allowDuet} disabled={creator.duetDisabled} onChange={(v) => set({ allowDuet: v })} hint={creator.duetDisabled ? "Turned off in your TikTok settings" : null} />
+             <Check label="Stitch" checked={settings.allowStitch} disabled={creator.stitchDisabled} onChange={(v) => set({ allowStitch: v })} hint={creator.stitchDisabled ? "Turned off in your TikTok settings" : null} />
+           </div>
++          {provider === "postonce" ? <p className="mt-2 text-xs text-text-3">For this PostOnce pilot, leave Duet and Stitch off. Turn off any previously selected option before confirming.</p> : null}
+         </div>
+ 
+         <div className="mb-4 rounded-[14px] border border-line bg-surface-2 p-3.5">
+diff --git a/docs/postonce-tiktok-pilot-runbook.md b/docs/postonce-tiktok-pilot-runbook.md
+index 61aa2c9..5c20c3e 100644
+--- a/docs/postonce-tiktok-pilot-runbook.md
++++ b/docs/postonce-tiktok-pilot-runbook.md
+@@ -1,7 +1,9 @@
+ # PostOnce TikTok — single-account pilot runbook
+ 
+-Status: **code only. Not deployed, not scheduled, no environment set.** Every
+-switch below is an owner-approved, separate step.
++Status: the publishing-disabled `b906f5ac` application and 0103/0104 schema are
++live in Production with both stops engaged and no PostOnce environment or cron.
++The subsequent Duet/Stitch OFF pilot guard is local only; see
++`docs/postonce-restricted-production-pilot-20261216.md` before any activation.
+ 
+ Code: `lib/postonce/pilot.ts` (gates + runner) and
+ `app/api/cron/postonce-tiktok-publish/route.ts` (CRON_SECRET, **not** in
+diff --git a/handover/next-session.md b/handover/next-session.md
+index 485d0fd..ec44940 100644
+--- a/handover/next-session.md
++++ b/handover/next-session.md
+@@ -1,3 +1,11 @@
++## PostOnce restricted Production pilot preparation — 16 December 2026
++
++The publishing-disabled `b906f5ac` release is live as `dpl_EPiaMMbBzVa5oLuY6e8bNUjbomqP`, with 0103/0104 installed, both stops engaged, no PostOnce env/cron/send. Immediate app rollback is `dpl_FHiZmHRBPJA8iPECR88KUGeDCiPn`. Do not repeat S5/S6 posts or Phase B uploads.
++
++Local-only changes now refuse PostOnce Duet/Stitch ON at customer confirmation and at the pilot sender, and restrict status/connect/callback/post-sheet access to the business allowlist. The original approval/version/consent fingerprint and 0103 send grant remain mandatory. No Production changes or send in this task. Read `docs/postonce-restricted-production-pilot-20261216.md` for the controlled sequence, exact authorization wording, and open business/draft identifiers. The mixed interaction path remains deferred. Do not treat this uncommitted local source as deployed.
++
++---
++
+ ## Admin release continuation — 13 December 2026
+ 
+ Migration 0093 is installed only in isolated staging. Real service PostgREST acceptance PASS
+diff --git a/lib/postonce/pilot.ts b/lib/postonce/pilot.ts
+index 29ac5e9..afadd30 100644
+--- a/lib/postonce/pilot.ts
++++ b/lib/postonce/pilot.ts
+@@ -94,6 +94,18 @@ export function readPostOncePilotAllowlist(env: EnvLike = process.env): Readonly
+   return set.size === ids.length ? set : "invalid";
+ }
+ 
++/** Hide and refuse the pilot entry points for every owner outside the exact business allowlist. */
++export async function isPostOncePilotOwnerAllowed(db: PostOnceDb, ownerId: string, env: EnvLike = process.env): Promise<boolean> {
++  const ids = readPostOncePilotAllowlist(env);
++  if (ids === "invalid" || ids.size === 0) return false;
++  try {
++    const { data, error } = await db.from("businesses").select("id").eq("owner_user_id", ownerId).maybeSingle();
++    return !error && typeof data?.id === "string" && ids.has(data.id.toLowerCase());
++  } catch {
++    return false;
++  }
++}
++
+ export function readPostOncePilotDailyLimit(env: EnvLike = process.env): number | null {
+   const raw = text(env.POSTONCE_TIKTOK_PILOT_DAILY_SEND_LIMIT);
+   if (!raw) return 1;
+@@ -166,6 +178,13 @@ export function createPostOncePilotSender({ inner, db, businessIds, dailyLimit,
+       const ctx = input?.context;
+       if (!ctx?.planned) return refuse("sender_context_missing", "scheduled");
+       if (!allowed(ctx.businessId)) refuse("business_not_allowlisted", "scheduled");
++      // Restricted public pilot: never infer that a mixed interaction choice
++      // was honored. The inner sender still validates the full consent fingerprint.
++      const consent = ctx.consent as { settings?: { allowDuet?: unknown; allowStitch?: unknown } } | null;
++      if (ctx.planned.disableDuet !== true || ctx.planned.disableStitch !== true
++        || consent?.settings?.allowDuet !== false || consent?.settings?.allowStitch !== false) {
++        refuse("interactions_not_released", "needs_declaration");
++      }
+       if (ctx.planned.privacyLevel !== "SELF_ONLY") {
+         if (!POSTONCE_PUBLIC_POSTING_CONFIRMED) refuse("public_posting_unconfirmed", "needs_declaration");
+         // The creator's choice stays valid; the operator has not released public sends yet.
+diff --git a/tests/postonce-tiktok-connect.test.mjs b/tests/postonce-tiktok-connect.test.mjs
+index ae338ca..a3fbd02 100644
+--- a/tests/postonce-tiktok-connect.test.mjs
++++ b/tests/postonce-tiktok-connect.test.mjs
+@@ -49,6 +49,8 @@ const ENV = {
+   POSTONCE_TIKTOK_ROUTING_ENABLED: 'true', POSTONCE_TIKTOK_ADAPTER_ENABLED: 'true',
+   POSTONCE_API_KEY: 'po_live_TESTONLY_not_a_real_key_0123456789', POSTONCE_EXTERNAL_ID_SECRET: SECRET,
+   POSTONCE_CONNECT_REDIRECT_URL: REDIRECT,
++  POSTONCE_TIKTOK_PILOT_BUSINESS_IDS: '',
++  POSTONCE_TIKTOK_REAL_SENDING_ENABLED: '', POSTONCE_TIKTOK_APP_STOP: 'engaged',
+ };
+ const VIDEO = mp4({ seconds: 6 });
+ const hash = (nonce) => createHash('sha256').update(nonce).digest('hex');
+@@ -117,6 +119,7 @@ async function setup(t, { env = ENV } = {}) {
+     await rows('insert into auth.users(id) values($1)', [owner]);
+     businesses[owner] = (await one("insert into businesses(owner_user_id,timezone) values($1,'Asia/Dubai') returning id", [owner])).id;
+   }
++  process.env.POSTONCE_TIKTOK_PILOT_BUSINESS_IDS = businesses[OWNER];
+   globalThis.__po = { user: { id: OWNER }, admin: nativeVideoDb(db), cookies: cookieJar() };
+   const fake = fakePostOnce();
+   const ext = (owner) => postOnceExternalUserId(businesses[owner], SECRET);
+@@ -237,7 +240,7 @@ test('CALLBACK SPOOFING + REPLAY: unsigned return parameters are ignored; only t
+   assert.equal(location(await callback()).pathname, '/login');
+   // Another signed-in owner presenting OWNER's nonce.
+   as(OTHER, cookieJar({ voom_postonce_connect_state: nonce }));
+-  assert.equal(err(await callback()), 'invalid_state');
++  assert.equal(err(await callback()), 'unavailable', 'the unlisted owner is refused before nonce lookup');
+   assert.equal(await connection(OTHER), undefined);
+   // The rightful owner, once.
+   as(OWNER, cookieJar({ voom_postonce_connect_state: nonce }));
+@@ -254,7 +257,9 @@ test('CALLBACK SPOOFING + REPLAY: unsigned return parameters are ignored; only t
+ });
+ 
+ test('CALLBACK CROSS-ACCOUNT: foreign, missing, ambiguous and already-used accounts are refused', async (t) => {
+-  const { fake, ext } = await setup(t);
++  const { fake, ext, businesses } = await setup(t);
++  // This existing cross-account fixture deliberately connects both synthetic owners.
++  process.env.POSTONCE_TIKTOK_PILOT_BUSINESS_IDS = `${businesses[OWNER]},${businesses[OTHER]}`;
+   const err = async (accounts, owner = OWNER) => {
+     fake.accounts.set(ext(owner), accounts);
+     const nonce = await started(owner);
+@@ -298,6 +303,30 @@ const postBody = async (d, overrides = {}) => ({
+ const stored = async (id) => (await one('select content_meta from mara_drafts where id=$1', [id])).content_meta.tiktokPost ?? null;
+ const poRow = (id) => one('select * from postonce_tiktok_publish_queue where draft_id=$1 order by approved_content_version desc, created_at desc limit 1', [id]);
+ 
++test('pilot entry points stay hidden and refuse connection/consent outside the business allowlist', async (t) => {
++  const { fake, ext, businesses } = await setup(t);
++  const d = await seedDraft(OTHER);
++  as(OTHER);
++  assert.deepEqual(await (await statusRoute.GET()).json(), { available: false, connected: false, status: null, username: null });
++  assert.equal((await startConnect()).status, 503);
++  assert.equal((await sheetGet(d.id)).status, 503);
++  assert.equal((await sheetPost(d.id, await postBody(d))).status, 503);
++  assert.equal(await stored(d.id), null);
++  assert.equal(await poRow(d.id), undefined);
++  assert.equal(fake.calls.length, 0);
++  process.env.POSTONCE_TIKTOK_PILOT_BUSINESS_IDS = '';
++  as(OWNER);
++  assert.equal((await (await statusRoute.GET()).json()).available, false);
++  assert.equal((await startConnect()).status, 503);
++  process.env.POSTONCE_TIKTOK_PILOT_BUSINESS_IDS = businesses[OWNER];
++  fake.accounts.set(ext(OWNER), [account(ACCT, ext(OWNER))]);
++  const nonce = await started();
++  process.env.POSTONCE_TIKTOK_PILOT_BUSINESS_IDS = '';
++  as(OWNER, cookieJar({ voom_postonce_connect_state: nonce }));
++  assert.equal(location(await callback()).searchParams.get('postonce_error'), 'unavailable');
++  assert.equal(await connection(OWNER), undefined, 'a pending callback cannot connect after the allowlist closes');
++});
++
+ test('POST SHEET GET: PostOnce creator info, audited mode (PostOnce is audited), explicit choices, no account id', async (t) => {
+   const { fake, ext } = await setup(t);
+   const d = await seedDraft();
+@@ -371,6 +400,34 @@ test('POST SHEET POST: only explicit choices creator-info allows; consent names
+   assert.ok(fake.calls.every((c) => c.method === 'GET' || c.path.endsWith('/connect/tiktok')), 'no post, media or draft call to PostOnce');
+ });
+ 
++test('POST SHEET POST: even when creator-info offers them, mixed Duet/Stitch choices cannot record pilot consent', async (t) => {
++  const { fake, ext } = await setup(t);
++  await connectOwner(fake, ext);
++  fake.creator.duet_disabled = false;
++  fake.creator.stitch_disabled = false;
++  const d = await seedDraft();
++  as(OWNER);
++  for (const choice of [{ allowDuet: true }, { allowStitch: true }, { allowDuet: true, allowStitch: true }]) {
++    const response = await sheetPost(d.id, await postBody(d, choice));
++    assert.deepEqual([response.status, (await response.json()).code], [400, 'postonce_interactions_not_released']);
++  }
++  assert.equal(await stored(d.id), null);
++  assert.equal(await poRow(d.id), undefined);
++  assert.ok(fake.calls.every((c) => c.method === 'GET' || c.path.endsWith('/connect/tiktok')));
++});
++
++test('POST SHEET POST: prepared sending flags with the app stop engaged do not promise an immediate send', async (t) => {
++  const { fake, ext } = await setup(t);
++  await connectOwner(fake, ext);
++  const d = await seedDraft();
++  as(OWNER);
++  process.env.POSTONCE_TIKTOK_REAL_SENDING_ENABLED = 'true';
++  const response = await sheetPost(d.id, await postBody(d));
++  assert.equal(response.status, 200);
++  assert.match((await response.json()).message, /isn't switched on yet/);
++  assert.equal((await poRow(d.id)).status, 'scheduled');
++});
++
+ test('POST SHEET POST (audited): an explicit PUBLIC choice with a commercial disclosure is recorded exactly as chosen, nothing sent', async (t) => {
+   const { fake, ext } = await setup(t);
+   await connectOwner(fake, ext);
+diff --git a/tests/postonce-tiktok-pilot.test.mjs b/tests/postonce-tiktok-pilot.test.mjs
+index bc68154..5ce9da8 100644
+--- a/tests/postonce-tiktok-pilot.test.mjs
++++ b/tests/postonce-tiktok-pilot.test.mjs
+@@ -294,18 +294,32 @@ test('privacy switch: private_only hands a public row back unsent; only public_a
+   const inner = { verifyAccount: async () => {}, getPost: async () => ({}), createPost: async () => { innerCalls++; return { postId: 'x' }; } };
+   const okDb = { rpc: async () => ({}), from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { owner_user_id: OWNER }, error: null }),
+     gte: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }) };
++  const context = (privacyLevel) => ({ businessId: B1, consent: { settings: { allowDuet: false, allowStitch: false } },
++    planned: { privacyLevel, idempotencyKey: 'k', disableDuet: true, disableStitch: true } });
+   for (const privacyMode of [undefined, 'private_only']) {
+     const s = P.createPostOncePilotSender({ inner, db: okDb, businessIds: new Set([B1]), dailyLimit: 1, ...(privacyMode ? { privacyMode } : {}) });
+     for (const privacyLevel of ['FOLLOWER_OF_CREATOR', 'MUTUAL_FOLLOW_FRIENDS', 'PUBLIC_TO_EVERYONE']) {
+-      await assert.rejects(s.createPost({ context: { businessId: B1, planned: { privacyLevel, idempotencyKey: 'k' } } }),
++      await assert.rejects(s.createPost({ context: context(privacyLevel) }),
+         (e) => e.code === 'public_posting_not_released' && e.status === 'scheduled', `${privacyMode} ${privacyLevel}`);
+     }
+-    await s.createPost({ context: { businessId: B1, planned: { privacyLevel: 'SELF_ONLY', idempotencyKey: 'k' } } });
++    await s.createPost({ context: context('SELF_ONLY') });
+   }
+   assert.equal(innerCalls, 2, 'only the private sends reached the sender');
+   const pub = P.createPostOncePilotSender({ inner, db: okDb, businessIds: new Set([B1]), dailyLimit: 1, privacyMode: 'public_allowed' });
+-  await pub.createPost({ context: { businessId: B1, planned: { privacyLevel: 'PUBLIC_TO_EVERYONE', idempotencyKey: 'k' } } });
++  await pub.createPost({ context: context('PUBLIC_TO_EVERYONE') });
+   assert.equal(innerCalls, 3);
++  for (const change of [
++    { planned: { disableDuet: false } }, { planned: { disableStitch: false } },
++    { consent: { allowDuet: true } }, { consent: { allowStitch: true } }, { consent: null },
++  ]) {
++    const c = context('PUBLIC_TO_EVERYONE');
++    if (change.planned) Object.assign(c.planned, change.planned);
++    if (change.consent) Object.assign(c.consent.settings, change.consent);
++    if (change.consent === null) c.consent = null;
++    await assert.rejects(pub.createPost({ context: c }),
++      (e) => e.code === 'interactions_not_released' && e.status === 'needs_declaration');
++  }
++  assert.equal(innerCalls, 3, 'mixed and missing consent never reach create-post');
+ });
+ 
+ test('runner: a granted PUBLIC row waits unsent under private_only, then sends publicly once public_allowed is released', async (t) => {
+@@ -365,7 +379,8 @@ test('pilot sender: an unreadable send count refuses (fail closed) and never rea
+   const inner = { verifyAccount: async () => { innerCalls++; }, getPost: async () => ({}), createPost: async () => { innerCalls++; return { postId: 'x' }; } };
+   const brokenDb = { rpc: async () => ({}), from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }) }) }) };
+   const s = P.createPostOncePilotSender({ inner, db: brokenDb, businessIds: new Set([B1]), dailyLimit: 1 });
+-  const input = { context: { businessId: B1, planned: { privacyLevel: 'SELF_ONLY', idempotencyKey: 'k' } } };
++  const input = { context: { businessId: B1, consent: { settings: { allowDuet: false, allowStitch: false } },
++    planned: { privacyLevel: 'SELF_ONLY', idempotencyKey: 'k', disableDuet: true, disableStitch: true } } };
+   await assert.rejects(s.createPost(input), (e) => e.code === 'send_limit_unverifiable' && e.status === 'scheduled');
+   await assert.rejects(s.verifyAccount({ businessId: B2, accountId: ACCT }), (e) => e.code === 'business_not_allowlisted');
+   await assert.rejects(s.createPost({}), (e) => e.code === 'sender_context_missing');
+diff --git a/tests/postonce-tiktok-sheet-ui.test.mjs b/tests/postonce-tiktok-sheet-ui.test.mjs
+index 4289f89..0c02f3a 100644
+--- a/tests/postonce-tiktok-sheet-ui.test.mjs
++++ b/tests/postonce-tiktok-sheet-ui.test.mjs
+@@ -9,21 +9,21 @@ import test from 'node:test';
+ import { editor } from './helpers/editor-harness.mjs';
+ 
+ const response = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+-const data = (nickname, provider) => ({
++const data = (nickname, provider, interactionsAvailable = false) => ({
+   ...(provider ? { provider } : {}),
+   creator: { nickname, username: 'synthetic_creator', avatarUrl: null, privacyOptions: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'],
+-    commentDisabled: false, duetDisabled: true, stitchDisabled: true, maxVideoPostDurationSec: 60 },
++    commentDisabled: false, duetDisabled: !interactionsAvailable, stitchDisabled: !interactionsAvailable, maxVideoPostDurationSec: 60 },
+   appAudited: false, caption: 'Reviewed caption', scheduledAt: null, settings: null, contentVersion: 7,
+   video: { previewUrl: 'https://example.invalid/private.mp4', mimeType: 'video/mp4', displayName: 'Private clip', publishable: true },
+ });
+ 
+-async function sheet(status) {
++async function sheet(status, interactionsAvailable = false) {
+   const calls = [];
+   const ui = editor('components/voom/modals/TikTokPostSheet.tsx', { draftId: 'video-1', onCancel() {}, onPosted() {} }, async (url, init = {}) => {
+     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
+     if (url === '/api/integrations/postonce/status') return response(status);
+     if (init.body) return response({ message: 'Confirmed' });
+-    return response(url.endsWith('?provider=postonce') ? data('Via PostOnce', 'postonce') : data('Direct account'));
++    return response(url.endsWith('?provider=postonce') ? data('Via PostOnce', 'postonce', interactionsAvailable) : data('Direct account'));
+   });
+   await ui.settle(); await ui.settle();
+   const radios = () => { ui.render(); return ui.all().filter((n) => n.type === 'input' && n.props.name === 'tiktok-provider'); };
+@@ -48,6 +48,28 @@ test('PostOnce unavailable: the direct sheet is unchanged (no switch, no provide
+   s.ui.unmount();
+ });
+ 
++test('PostOnce pilot: offered Duet and Stitch ON choices block confirmation until the owner turns both OFF', async () => {
++  const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' }, true);
++  s.radios()[1].props.onChange();
++  await s.ui.settle(); await s.ui.settle();
++  s.ready(); s.setPrivacy('SELF_ONLY'); s.confirm();
++  const interaction = (label) => { s.ui.render(); return s.ui.all().find((n) => n.type?.name === 'Check' && n.props.label === label); };
++  assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
++  for (const label of ['Duet', 'Stitch']) {
++    interaction(label).props.onChange(true);
++    s.confirm();
++    assert.equal(s.ui.button('Post to TikTok').props.disabled, true);
++    interaction(label).props.onChange(false);
++    s.confirm();
++    assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
++  }
++  assert.equal(s.calls.filter((c) => c.method === 'POST').length, 0);
++  await s.ui.click('Post to TikTok');
++  const [post] = s.calls.filter((c) => c.method === 'POST');
++  assert.deepEqual([post.body.allowDuet, post.body.allowStitch], [false, false]);
++  s.ui.unmount();
++});
++
+ test('PostOnce connected: direct still loads first; PostOnce only by explicit choice, with no defaults', async () => {
+   const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' });
+   const [direct, postonce] = s.radios();
+@@ -58,6 +80,7 @@ test('PostOnce connected: direct still loads first; PostOnce only by explicit ch
+   assert.deepEqual(s.sheetGets(), ['/api/social-drafts/video-1/tiktok-post', '/api/social-drafts/video-1/tiktok-post?provider=postonce']);
+   assert.match(s.ui.text(), /Posting to TikTok through PostOnce as/);
+   assert.match(s.ui.text(), /Via PostOnce/);
++  assert.match(s.ui.text(), /leave Duet and Stitch off/);
+   assert.equal(s.ui.button('Post to TikTok').props.disabled, true, 'no privacy, interaction or consent default');
+   s.ready();
+   assert.equal(s.ui.button('Post to TikTok').props.disabled, true);

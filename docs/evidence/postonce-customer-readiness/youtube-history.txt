@@ -1,0 +1,4 @@
+✔ the staging 0060 fixture is byte-identical to the migration recorded on staging (8.686959ms)
+✔ Production-compatible drift: other media keep their 4 MiB limit and the check keeps its name; YouTube native paths reach 256 MiB (9348.367959ms)
+✔ Staging (0060): TikTok keeps 50 MB, other platforms keep 20 MB, YouTube native paths reach 256 MiB only on the owner's YouTube drafts (4127.691375ms)
+✔ 0066 stops, changing nothing, when the size check or the staging trigger is not the reviewed shape (4718.754708ms)

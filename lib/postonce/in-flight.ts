@@ -103,3 +103,35 @@ export async function countPostOnceMediaHolds(db: Db, ownerId: string, storagePa
     return null;
   }
 }
+
+/** Display state is broader than an editing lock. Only the current content
+ * version supplies unsent/terminal states; any provider-owned row still wins.
+ * Never mix a stale PostOnce attempt into a newer Direct Post approval.
+ */
+export async function postOnceTikTokDraftStates(db: Db, ownerId: string, draftIds: string[]): Promise<Map<string, string>> {
+  const states = new Map<string, string>();
+  if (!draftIds.length) return states;
+  const { data, error } = await db.from("postonce_tiktok_publish_queue")
+    .select("draft_id,status,first_sent_at,approved_content_version")
+    .eq("owner_user_id", ownerId).in("draft_id", draftIds);
+  if (error) {
+    if (isMissingRelationError(error)) return states;
+    throw new Error("postonce_tiktok_queue_read_failed");
+  }
+  if (!data?.length) return states;
+  const drafts = await db.from("mara_drafts").select("id,content_version")
+    .eq("owner_user_id", ownerId).in("id", draftIds);
+  if (drafts.error) throw new Error("postonce_tiktok_queue_read_failed");
+  const versions = new Map((drafts.data ?? []).map((d: {id: string; content_version: number}) => [String(d.id), Number(d.content_version)]));
+  const rank: Record<string, number> = { posting: 1, send_uncertain: 2, unresolved: 3, provider_processing: 4, published: 5 };
+  for (const row of data) {
+    const id = String(row.draft_id), lock = postOnceDraftLock(row), current = states.get(id);
+    if (lock) {
+      if (!current || (rank[lock] ?? 0) > (rank[current] ?? 0)) states.set(id, lock);
+    } else if (!rank[current ?? ""] && Number(row.approved_content_version) === versions.get(id)) {
+      const status = row.status === "sending" ? "scheduled" : row.status === "reconnect_required" ? "permission_required" : row.status;
+      if (["scheduled", "waiting_for_media", "needs_declaration", "permission_required", "failed", "cancelled"].includes(status)) states.set(id, status);
+    }
+  }
+  return states;
+}

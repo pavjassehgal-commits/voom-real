@@ -1,0 +1,93 @@
+{
+  "outcome": "QA_PHASE_B_ACCEPTANCE_AND_ACTIVE_RESOURCE_CLEANUP_PASS",
+  "owner_B": {
+    "outcome": "QA_APP_B_AUTHORIZATION_PASS",
+    "read": {
+      "status": 200,
+      "upload": null
+    },
+    "authorize": {
+      "status": 409,
+      "code": "upload_unavailable"
+    },
+    "complete": {
+      "status": 409,
+      "code": "upload_unavailable"
+    },
+    "cancel": {
+      "status": 409,
+      "code": "upload_operation_unconfirmed"
+    }
+  },
+  "fresh_inventory": {
+    "sessions": 5,
+    "physical_objects": 5,
+    "assets": 2,
+    "users": 2,
+    "businesses": 2,
+    "all_sessions_attached": true,
+    "new_resumed_upload": "cf861741-71fa-4a0f-ae16-4314e6f70cdf"
+  },
+  "storage_cleanup": "five inventoried objects deleted using Storage folder API via dashboard; success toast and empty listing",
+  "database_cleanup": "exact-ID transaction committed; first transaction rolled back on profiles.id mismatch; recovery verified all original rows intact; corrected profiles.user_id cleanup committed",
+  "auth_users_deleted": 2,
+  "auth_site_url": "http://localhost:3000",
+  "auth_redirect_urls": [],
+  "final_state": {
+    "stop": true,
+    "users": 0,
+    "assets": 0,
+    "drafts": 0,
+    "objects": 0,
+    "calendar": 0,
+    "profiles": 0,
+    "sessions": 0,
+    "businesses": 0,
+    "connections": 0,
+    "direct_queue": 0,
+    "conversations": 0,
+    "authorizations": 0,
+    "browser_select": false,
+    "postonce_queue": 0,
+    "service_delete": false,
+    "auth_sessions": 0,
+    "auth_refresh_tokens": 0
+  },
+  "infrastructure": {
+    "deleted_application": "dpl_89yLkeQdkWkHfR4Pbay58dLvveah",
+    "deleted_preview_variables": [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SECRET_KEY",
+      "POSTONCE_TIKTOK_ADAPTER_ENABLED",
+      "POSTONCE_TIKTOK_ROUTING_ENABLED",
+      "POSTONCE_TIKTOK_REAL_SENDING_ENABLED",
+      "POSTONCE_TIKTOK_APP_STOP"
+    ],
+    "variables_remaining": 0,
+    "framework": "Other (original unset preset)",
+    "build_install_output_overrides": false,
+    "root_directory": "empty",
+    "retained_ready_baselines": [
+      "dpl_4kSWGNQ2AccZ9xD8Hzdmun7dL6qk",
+      "dpl_DpNsJXnoPBrWUjNaTkBQBmSZrRNk"
+    ],
+    "production_pointer": "dpl_4kSWGNQ2AccZ9xD8Hzdmun7dL6qk",
+    "protection": "Vercel Authentication / All Deployments",
+    "automation_bypass_created": false,
+    "deleted_deployment_vendor_retention": "Vercel UI reports restorable for 1 day before permanent deletion; no permanent purge claimed",
+    "qa_project_api_keys": "Existing QA source keys retained; no key rotation"
+  },
+  "no_repeated_uploads": true,
+  "limitations": [
+    "Vercel deleted deployment is vendor-restorable for 1 day; active-resource cleanup verified, permanent erasure not claimed.",
+    "Previously issued Storage signed capabilities expire according to their original TTL; no key rotation or early revocation claimed. All five observed upload resources completed and current physical objects are zero.",
+    "Final public-provider S6 acceptance is outside this isolated no-provider Phase B; merged candidate was not deployed."
+  ],
+  "private_local_copies_removed": [
+    ".env.local",
+    "owner-a-login.txt",
+    "owner-b-login.txt",
+    "synthetic-owners.json"
+  ]
+}

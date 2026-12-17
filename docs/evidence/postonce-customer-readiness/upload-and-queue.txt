@@ -1,0 +1,26 @@
+(node:15345) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/postonce-customer-readiness/app/api/posts/%5Bid%5D/tiktok-video-upload/route.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/pavjassingh/Documents/GitHub/voom-real/.worktrees/postonce-customer-readiness/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 50,000,000-byte video attaches privately, invalidates prior consent, preserves text/time, and hands off to both providers (1938.280584ms)
+✔ start, authorize, complete enforce authentication, same origin, size, owner, kind, strict fields and immutable scoped path (22.928666ms)
+✔ interrupted upload is not attached; resume/check same immutable object; invalid MIME/size/container fail closed (27.407291ms)
+✔ wrong content type and forged MP4 container never create an approved asset (13.459583ms)
+✔ changed draft, expiry, cancellation and lease loss never attach or reapprove (19.691083ms)
+✔ new workspace identity cannot reauthorize or attach an old workspace session (12.906792ms)
+✔ path substitution and cross-draft reuse are rejected at the database boundary (16.257917ms)
+✔ PostOnce display distinguishes confirmed queue states, absence and stale versions without changing Direct Post locks (31.508833ms)
+✔ SQL RPCs and session rows are unavailable to browser roles (4.028542ms)
+✔ replacement of scheduled PostOnce media cancels old queue and consent without sending (38.991583ms)
+✔ a provider claim arriving during upload prevents attachment, preserving approved media and consent (23.177458ms)
+✔ cleanup waits past token/TUS lifetime and never removes attached media (27.411833ms)
+✔ cleanup skips a protected head without starving a later orphan in a one-item batch (15.255875ms)
+✔ unsafe Storage bucket settings never issue an upload capability (8.942291ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2464.901

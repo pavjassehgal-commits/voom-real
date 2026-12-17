@@ -1,0 +1,34 @@
+{
+  "outcome": "RESUME_OBSERVED_APPLICATION_CHECKS_PENDING",
+  "owner_report": {
+    "pause": true,
+    "incomplete_attachment_refused": true,
+    "wrong_file_refused": true,
+    "HEAD_status": 200,
+    "HEAD_offset": 12104581,
+    "PATCH_statuses": [
+      204,
+      204
+    ],
+    "final_size": 20971527
+  },
+  "independent_browser_observation": {
+    "same_resource_PATCH_statuses": [
+      204,
+      204
+    ],
+    "storage_host": "uxfekxpxejqvxuckjpkl.storage.supabase.co",
+    "final_ui_attachment": "neutral-20971527.mp4",
+    "resumed_session_id_from_resource_path": "cf861741-71fa-4a0f-ae16-4314e6f70cdf"
+  },
+  "not_yet_independently_verified": [
+    "HEAD response offset",
+    "PATCH request Content-Length and offset progression",
+    "application A/B authorization",
+    "fresh cleanup inventory",
+    "cleanup"
+  ],
+  "security_report_sha256": "bb98f4f7930482eeeffaf145595df4c1c38188ae146f02db86a11482fcf5d806",
+  "no_uploads_repeated": true,
+  "network_blocker": "tool DNS gaierror; native browser detail inspection interrupted noWindowsAvailable"
+}

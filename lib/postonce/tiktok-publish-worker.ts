@@ -110,7 +110,8 @@ export interface PostOnceWorkerResult {
  * no live send authorization names this row. The gate rolled back; nothing was
  * sent. (0098 also makes the general claim return nothing in those states.)
  */
-const AUTHORIZATION_REFUSALS = ["emergency_stop", "send_not_authorized", "send_authorization_expired", "send_authorization_consumed"] as const;
+// 0105: daily_send_limit = the released business is at its rolling 24-hour limit (checked under the release lock).
+const AUTHORIZATION_REFUSALS = ["emergency_stop", "send_not_authorized", "send_authorization_expired", "send_authorization_consumed", "daily_send_limit"] as const;
 export type PostOnceAuthorizationRefusal = (typeof AUTHORIZATION_REFUSALS)[number];
 
 /** Thrown by authorize(): the sender must not send. */
@@ -251,6 +252,8 @@ async function processJob(ctx: WorkerContext, job: QueueJob): Promise<PostOnceJo
   try {
     await sender.verifyAccount({ businessId: String(business.id), accountId: job.postonce_account_id });
   } catch (err) {
+    // A sender gate (e.g. the pilot allowlist) declined before any provider call.
+    if (err instanceof PostOnceSendRefusal) return preSendExit(err.status, err.code);
     if (err instanceof PostOnceAdapterError) return preSendExit("reconnect_required", "account_not_verified");
     return preSendExit("scheduled", "account_verify_unavailable");
   }
