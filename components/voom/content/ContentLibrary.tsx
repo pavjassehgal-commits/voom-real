@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "@/components/voom/icons";
 import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { BTN, ChannelGlyph, EmptyPanel, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
@@ -287,39 +288,92 @@ function CardFooter({ item }: { item: ContentItem }) {
   );
 }
 
+const ITEM_MENU_WIDTH = 192;
+const ITEM_MENU_ESTIMATED_HEIGHT = 172;
+const ITEM_MENU_GAP = 6;
+const ITEM_MENU_MARGIN = 8;
+
+interface MenuPlacement {
+  left: number;
+  top?: number;
+  bottom?: number;
+  container: Element;
+}
+
 /** Per-item menu: only actions that exist (open the detail, open the editor). */
 function ItemMenu({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuPlacement | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const open = menu !== null;
+
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)) setOpen(false);
+    const close = () => setMenu(null);
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!ref.current?.contains(target) && !menuRef.current?.contains(target)) close();
     };
-    document.addEventListener("click", close, true);
-    document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("click", close, true); document.removeEventListener("keydown", close); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !menuRef.current?.contains(target)) close();
+    };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("keydown", onKeyDown);
+    const scrollFrame = window.requestAnimationFrame(() => window.addEventListener("scroll", onScroll, true));
+    window.addEventListener("resize", close);
+    return () => {
+      window.cancelAnimationFrame(scrollFrame);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+    };
   }, [open]);
+
+  function toggle(event: ReactMouseEvent<HTMLButtonElement>) {
+    if (menu) { setMenu(null); return; }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(ITEM_MENU_MARGIN, Math.min(rect.right - ITEM_MENU_WIDTH, window.innerWidth - ITEM_MENU_WIDTH - ITEM_MENU_MARGIN));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const openUp = spaceBelow < ITEM_MENU_ESTIMATED_HEIGHT && spaceAbove > spaceBelow;
+    const container = ref.current?.closest(".voom-shell") ?? document.body;
+    setMenu(
+      openUp
+        ? { left, bottom: Math.max(ITEM_MENU_MARGIN, window.innerHeight - rect.top + ITEM_MENU_GAP), container }
+        : { left, top: Math.max(ITEM_MENU_MARGIN, rect.bottom + ITEM_MENU_GAP), container },
+    );
+  }
+
+  const safeUrl = item.bucket === "published" ? safeTikTokPostUrl(item.platformPostUrl) : null;
+
   return (
-    <div className="relative shrink-0" ref={ref}>
-      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${item.title}`}
+    <div className="relative inline-block shrink-0 text-left" ref={ref}>
+      <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${item.title}`}
         className="grid h-8 w-8 place-items-center rounded-full text-text-2 transition hover:bg-surface-3 hover:text-text">
         <Icon name="dots" size={16} />
       </button>
-      {open && (
-        <div role="menu" className="absolute bottom-10 right-0 z-30 w-48 rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]">
-          <Link role="menuitem" href={`/app/content/${item.id}`} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="eye" size={14} /> Open details</Link>
-          <button role="menuitem" type="button" onClick={() => { setOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-text hover:bg-surface-3"><Icon name="pencil" size={14} /> Edit</button>
+      {menu && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{ position: "fixed", left: menu.left, top: menu.top, bottom: menu.bottom, width: ITEM_MENU_WIDTH }}
+          className="z-[55] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
+        >
+          <Link role="menuitem" href={`/app/content/${item.id}`} onClick={() => setMenu(null)} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="eye" size={14} /> Open details</Link>
+          <button role="menuitem" type="button" onClick={() => { setMenu(null); onEdit(); }} className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-text hover:bg-surface-3"><Icon name="pencil" size={14} /> Edit</button>
           {item.bucket === "published" && (item.channel === "instagram" || item.channel === "youtube") && (
-            <Link role="menuitem" href="/app/results" className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="bars" size={14} /> View results</Link>
+            <Link role="menuitem" href="/app/results" onClick={() => setMenu(null)} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="bars" size={14} /> View results</Link>
           )}
-          {(() => {
-            const safeUrl = item.bucket === "published" ? safeTikTokPostUrl(item.platformPostUrl) : null;
-            return safeUrl ? (
-              <a role="menuitem" href={safeUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="arrow" size={14} /> View on TikTok</a>
-            ) : null;
-          })()}
-        </div>
+          {safeUrl ? (
+            <a role="menuitem" href={safeUrl} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(null)} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="arrow" size={14} /> View on TikTok</a>
+          ) : null}
+        </div>,
+        menu.container,
       )}
     </div>
   );
@@ -327,7 +381,7 @@ function ItemMenu({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
 
 function ContentTable({ items, timeZone, onEdit }: { items: ContentItem[]; timeZone: string; onEdit: (item: ContentItem) => void }) {
   return (
-    <div className="overflow-x-auto pb-28 -mb-28">
+    <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-[14px]">
         <thead className="text-[11.5px] uppercase tracking-[0.12em] text-text-3">
           <tr className="border-b border-line">
