@@ -23,7 +23,8 @@ begin
       and decrypted_secret is not null and length(btrim(decrypted_secret)) > 0) then
     raise exception 'Required Vault reference is missing, empty or ambiguous; no jobs changed';
   end if;
-  lock table cron.job in share row exclusive mode;
+  -- No LOCK on cron.job: the Management API role lacks it (42501). The name/route guard
+  -- below runs in the same statement as the create, and a duplicate name aborts.
   if exists (select 1 from cron.job where jobname = 'voom-postonce-tiktok-publish-5m'
              or command like '%/api/cron/postonce-tiktok-publish%') then
     raise exception 'A PostOnce worker job already exists; no jobs changed';
