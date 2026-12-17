@@ -29,6 +29,54 @@ const GENERATED_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 class DraftCopySaveError extends Error {}
 
 /**
+ * Derives a stable RFC-4122-shaped UUID scoped to (owner, post, key digest) so
+ * concurrent or replayed retries carrying the same client idempotency key map
+ * to one `voom_credit_ledger.generation_id` inside `reserve_media_credits`
+ * without colliding across owners or posts.
+ */
+function deterministicImageGenerationId(ownerId: string, postId: string, keyDigest: string): string {
+  const bytes = createHash("sha256")
+    .update(`post-studio-img-gen:v1:${ownerId}:${postId}:${keyDigest}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function replyForExistingImageGeneration(
+  admin: SupabaseClient,
+  ownerId: string,
+  postId: string,
+  status: string | null | undefined,
+): Promise<Response | null> {
+  if (status === "completed") {
+    return Response.json({
+      post: await getPostDraft(admin, ownerId, postId),
+      message: "The visual from that request is already saved. Nothing was charged twice.",
+    });
+  }
+  if (status === "queued" || status === "generating" || status === "processing" || status === "pending_confirmation") {
+    return Response.json(
+      { error: "MARA is still finishing that visual request. Wait a moment — you won't be charged twice." },
+      { status: 409 },
+    );
+  }
+  if (status === "failed" || status === "cancelled") {
+    return Response.json(
+      {
+        post: await getPostDraft(admin, ownerId, postId),
+        error: "That previous visual attempt did not finish. No extra credits were charged — please try again.",
+        idempotencyReset: true,
+      },
+      { status: 409 },
+    );
+  }
+  return null;
+}
+
+/**
  * "Create with MARA" for an Instagram Post, Reel or Story — now with Voom credit reservation.
  *
  * Before any AI or provider call:
@@ -156,32 +204,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const brandKit = brand.brandKit ?? null;
 
   const format = post.kind === "story" ? "9:16" : post.format;
-  const generationId = randomUUID();
+  let generationId: string = randomUUID();
   let imageIdempotencyKey = `post-studio:${id}:${generationId}`;
   if (clientSuppliedIdempotencyKey) {
     const digest = createHash("sha256").update(idempotencyToken).digest("hex");
     imageIdempotencyKey = `post-studio-img:${id}:${digest}`;
+    generationId = deterministicImageGenerationId(user.id, id, digest);
     const existing = await admin.from("mara_media_generations")
       .select("id,status")
       .eq("owner_user_id", user.id)
       .eq("idempotency_key", imageIdempotencyKey)
       .maybeSingle();
-    if (existing.data?.status === "completed") {
-      return Response.json({
-        post: await getPostDraft(admin, user.id, id),
-        message: "The visual from that request is already saved. Nothing was charged twice.",
-      });
-    }
-    if (existing.data?.status === "processing") {
+    if (existing.error) {
       return Response.json(
-        { error: "MARA is still finishing that visual request. Wait a moment — you won't be charged twice." },
-        { status: 409 },
+        { error: "Voom couldn't check that visual request right now. Please retry." },
+        { status: 503 },
       );
     }
-    if (existing.data?.status === "failed") {
-      // Previous attempt terminated and refunded its reservation; mint a fresh key for this explicit retry.
-      imageIdempotencyKey = `post-studio:${id}:${generationId}`;
-    }
+    const existingReply = await replyForExistingImageGeneration(
+      admin,
+      user.id,
+      id,
+      (existing.data as { status?: string | null } | null)?.status,
+    );
+    if (existingReply) return existingReply;
   }
 
   // Plan + credit check and reservation come FIRST — before any AI call and
@@ -198,6 +244,48 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   });
 
   if (!guard.allow) {
+    if (clientSuppliedIdempotencyKey && guard.reason === "starter_attempt_already_reserved") {
+      const existing = await admin.from("mara_media_generations")
+        .select("status")
+        .eq("owner_user_id", user.id)
+        .eq("idempotency_key", imageIdempotencyKey)
+        .maybeSingle();
+      const existingReply = existing.error
+        ? null
+        : await replyForExistingImageGeneration(admin, user.id, id, (existing.data as { status?: string | null } | null)?.status);
+      if (existingReply) return existingReply;
+      return Response.json(
+        { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+        { status: 409 },
+      );
+    }
+    if (clientSuppliedIdempotencyKey && guard.reason === "invalid") {
+      const ledgerRow = await admin.from("voom_credit_ledger")
+        .select("status")
+        .eq("owner_user_id", user.id)
+        .eq("generation_id", generationId)
+        .maybeSingle();
+      const ledgerStatus = ledgerRow.error ? null : (ledgerRow.data as { status?: string | null } | null)?.status;
+      if (ledgerStatus === "refunded") {
+        return Response.json(
+          {
+            error: "That previous visual attempt did not finish. No extra credits were charged — please try again.",
+            idempotencyReset: true,
+          },
+          { status: 409 },
+        );
+      }
+      if (ledgerStatus === "reserved" || ledgerStatus === "settled") {
+        return Response.json(
+          { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+          { status: 409 },
+        );
+      }
+      return Response.json(
+        { error: "Voom couldn't confirm your credit reservation right now. Please retry." },
+        { status: 503 },
+      );
+    }
     if (guard.code === "plan_not_allowed") {
       return Response.json({
         error: `${guard.message} Your draft is unchanged.`,
@@ -212,6 +300,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       creditsNeeded: guard.credits,
       remaining: 0,
     }, { status: 402 });
+  }
+  if (clientSuppliedIdempotencyKey && guard.reservation.already) {
+    // Another request already owns this deterministic generationId reservation;
+    // never release it or run a duplicate AI/image call.
+    const existing = await admin.from("mara_media_generations")
+      .select("status")
+      .eq("owner_user_id", user.id)
+      .eq("idempotency_key", imageIdempotencyKey)
+      .maybeSingle();
+    const existingReply = existing.error
+      ? null
+      : await replyForExistingImageGeneration(admin, user.id, id, (existing.data as { status?: string | null } | null)?.status);
+    if (existingReply) return existingReply;
+    return Response.json(
+      { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+      { status: 409 },
+    );
   }
 
   // The generated copy is held here and written to the draft only once the
@@ -242,10 +347,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     } catch (reason) {
       await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
       if (reason instanceof AiError && reason.code === "not_configured") {
-        return Response.json({ error: "MARA's AI provider is not configured yet, so no Story visual was generated. Your draft is unchanged." }, { status: 503 });
+        return Response.json({ error: "MARA's AI provider is not configured yet, so no Story visual was generated. Your draft is unchanged.", idempotencyReset: true }, { status: 503 });
       }
       if (reason instanceof AiError && reason.code === "rate_limited") {
-        return Response.json({ error: "MARA is busy right now. Wait a moment and retry. Your draft is unchanged." }, { status: 429 });
+        return Response.json({ error: "MARA is busy right now. Wait a moment and retry. Your draft is unchanged.", idempotencyReset: true }, { status: 429 });
       }
       return Response.json({ error: "MARA couldn't plan that Story. Please retry. Your draft is unchanged." }, { status: 502 });
     }
@@ -274,10 +379,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     } catch (reason) {
       await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
       if (reason instanceof AiError && reason.code === "not_configured") {
-        return Response.json({ error: "MARA's AI provider is not configured yet, so no copy was generated. Your draft is unchanged." }, { status: 503 });
+        return Response.json({ error: "MARA's AI provider is not configured yet, so no copy was generated. Your draft is unchanged.", idempotencyReset: true }, { status: 503 });
       }
       if (reason instanceof AiError && reason.code === "rate_limited") {
-        return Response.json({ error: "MARA is busy right now. Wait a moment and retry. Your draft is unchanged." }, { status: 429 });
+        return Response.json({ error: "MARA is busy right now. Wait a moment and retry. Your draft is unchanged.", idempotencyReset: true }, { status: 429 });
       }
       return Response.json({ error: "MARA couldn't write that post. Please retry. Your draft is unchanged." }, { status: 502 });
     }
@@ -303,24 +408,32 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     estimated_cost_usd: estimateMediaCostUsd({ mediaType: "image" }),
   });
   if (queuedError) {
-    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
-    if (clientSuppliedIdempotencyKey && (queuedError as { code?: unknown }).code === "23505") {
-      const existing = await admin.from("mara_media_generations")
-        .select("status")
-        .eq("owner_user_id", user.id)
-        .eq("idempotency_key", imageIdempotencyKey)
-        .maybeSingle();
-      if (existing.data?.status === "completed") {
-        return Response.json({
-          post: await getPostDraft(admin, user.id, id),
-          message: "The visual from that request is already saved. Nothing was charged twice.",
-        });
+    if ((queuedError as { code?: unknown }).code === "23505") {
+      const existing = clientSuppliedIdempotencyKey
+        ? await admin.from("mara_media_generations")
+          .select("id,status")
+          .eq("owner_user_id", user.id)
+          .eq("idempotency_key", imageIdempotencyKey)
+          .maybeSingle()
+        : { data: null, error: null };
+      const existingRow = existing.error ? null : (existing.data as { id?: string | null; status?: string | null } | null);
+      const isActiveDraftCollision = String((queuedError as { message?: unknown }).message ?? "").includes("mara_media_active_per_draft_uq");
+      // Only release this reservation when another request does not own the exact same generationId.
+      const shouldRelease = (!existing.error && existingRow?.id !== generationId) || (Boolean(existing.error) && isActiveDraftCollision);
+      if (shouldRelease) {
+        await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
       }
+      const existingReply = await replyForExistingImageGeneration(admin, user.id, id, existingRow?.status);
+      if (existingReply) return existingReply;
       return Response.json(
-        { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+        {
+          error: "MARA is already handling a visual request for this post. Wait a moment — you won't be charged twice.",
+          ...(clientSuppliedIdempotencyKey && shouldRelease ? { idempotencyReset: true } : {}),
+        },
         { status: 409 },
       );
     }
+    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
     return Response.json({ error: "Voom couldn't start that generation safely. Nothing changed.", idempotencyReset: true }, { status: 503 });
   }
 
@@ -404,9 +517,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     }
     const code = reason instanceof MediaError ? reason.code : "unavailable";
+    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
     await admin.from("mara_media_generations").update({ status: "failed", error_code: code, provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null })
       .eq("id", generationId).eq("owner_user_id", user.id);
-    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
     if (reason instanceof DraftCopySaveError) {
       return Response.json({
         post: await getPostDraft(admin, user.id, id),

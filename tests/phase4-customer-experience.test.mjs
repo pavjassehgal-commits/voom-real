@@ -482,7 +482,24 @@ test("Phase 4 (K): POST /api/posts/[id]/generate deduplicates completed/processi
     genDoubles.reset({ plan: "free", postOverrides: { visual: {} } });
     existingRow = { id: "g3", status: "failed" };
     const retryAfterFail = await call();
-    assert.equal(retryAfterFail.status, 402, "failed previous attempt must not short-circuit; proceeds to entitlement guard");
+    const retryBody = await retryAfterFail.json();
+    assert.equal(retryAfterFail.status, 409, "replaying the same failed key must not mint a fresh key or reserve credits");
+    assert.equal(retryBody.idempotencyReset, true, "server instructs caller to rotate key before explicit retry");
+    assert.deepEqual(genDoubles.state.rpcCalls, []);
+    assert.equal(genDoubles.state.imageCalls, 0);
+
+    // A fresh client key (after reset) proceeds to entitlement guard.
+    genDoubles.reset({ plan: "free", postOverrides: { visual: {} } });
+    existingRow = null;
+    const freshAfterFail = await route.POST(
+      new Request(`http://voom.test/api/posts/${genDoubles.POST_ID}/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preserveCopy: true, idempotencyKey: "idem-test-key-fresh-02" }),
+      }),
+      { params: Promise.resolve({ id: genDoubles.POST_ID }) },
+    );
+    assert.equal(freshAfterFail.status, 402);
   } finally {
     admin.from = origFrom;
   }
