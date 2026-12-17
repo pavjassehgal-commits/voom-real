@@ -410,11 +410,84 @@ test("a crashed processing claim older than 10 minutes is reclaimed back to gene
 
 test("a queued row that never got a provider job is failed safely", async () => {
   const { ports, state } = fakePorts();
-  state.row = row({ status: "queued", created_at: minutesAgo(12) });
+  state.row = row({ status: "queued", created_at: minutesAgo(12), updated_at: minutesAgo(12) });
   const result = await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
   assert.equal(state.row.status, "failed");
   assert.equal(state.row.error_code, "provider_timeout");
   assert.match(result.safeError, /stopped/i);
+});
+
+test("a fresh queued reel row is left for its in-flight start request, not failed by a UI poll", async () => {
+  const { ports, state } = fakePorts();
+  state.row = row({ status: "queued", provider_job_id: null, created_at: minutesAgo(0), updated_at: minutesAgo(0) });
+  const result = await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
+  assert.equal(state.row.status, "queued");
+  assert.equal(state.row.error_code ?? null, null);
+  assert.equal(result.safeError, null);
+});
+
+test("an Instagram start records submission intent before the provider call", async () => {
+  const { ports, calls } = fakePorts();
+  let updatesAtSubmit = null;
+  const create = ports.createVideoJob;
+  ports.createVideoJob = async (input) => { updatesAtSubmit = calls.update.map((u) => u.patch.provider_status ?? u.patch.status); return create(input); };
+  const result = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(result.ok, true);
+  assert.deepEqual(updatesAtSubmit, ["submitting"]);
+  assert.deepEqual(calls.update[0].where, ["queued"]);
+});
+
+test("if submission intent cannot be recorded, nothing is submitted and the reservation is released", async () => {
+  const { ports, calls } = fakePorts();
+  let refunds = 0;
+  ports.refundCredits = async () => { refunds++; };
+  const update = ports.updateGeneration;
+  ports.updateGeneration = async (o, id, patch, where) => (patch.provider_status === "submitting" ? null : update(o, id, patch, where));
+  const result = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.equal(calls.createJob, 0);
+  assert.equal(refunds, 1);
+});
+
+function abandonable(ports, state) {
+  let refunds = 0, wins = 0;
+  ports.refundCredits = async () => { refunds++; };
+  ports.abandonQueuedGeneration = async (_o, id, diagnostic) => {
+    const r = state.row;
+    if (!r || r.id !== id || r.status !== "queued" || r.provider_job_id || r.provider_status != null) return null;
+    wins++;
+    state.row = { ...r, status: "failed", error_code: "provider_timeout", provider_diagnostic: diagnostic };
+    return state.row;
+  };
+  return { refunds: () => refunds, wins: () => wins };
+}
+
+test("a stale queued row that never reached the provider is failed and refunded exactly once", async () => {
+  const { ports, state } = fakePorts();
+  state.row = row({ status: "queued", provider_job_id: null, provider_status: null, created_at: minutesAgo(12), updated_at: minutesAgo(12) });
+  const probe = abandonable(ports, state);
+  const results = await Promise.all([1, 2, 3].map(() => gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel")));
+  assert.equal(state.row.status, "failed");
+  assert.equal(state.row.provider_diagnostic.reason, "abandoned_before_submission");
+  assert.equal(probe.wins(), 1);
+  assert.equal(probe.refunds(), 1);
+  assert.ok(results.every((r) => r.ok && r.attached === false));
+  await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
+  assert.equal(probe.refunds(), 1, "a later poll never refunds again");
+});
+
+test("a stale queued row with an uncertain submission is failed but its credits stay held", async () => {
+  for (const providerStatus of ["submitting", "submission_uncertain"]) {
+    const { ports, state } = fakePorts();
+    state.row = row({ status: "queued", provider_job_id: null, provider_status: providerStatus, created_at: minutesAgo(12), updated_at: minutesAgo(12) });
+    const probe = abandonable(ports, state);
+    await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
+    assert.equal(state.row.status, "failed");
+    assert.equal(state.row.error_code, "provider_timeout");
+    assert.equal(probe.wins(), 0);
+    assert.equal(probe.refunds(), 0);
+  }
 });
 
 test("provider poll failure and provider-reported failure both fail the job with safe codes", async () => {

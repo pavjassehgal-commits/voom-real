@@ -70,6 +70,31 @@ async function loadBillingForVideo(admin: SupabaseClient, ownerId: string) {
   }
 }
 
+/**
+ * The single atomic "abandoned before submission" transition. Every predicate
+ * is in the UPDATE itself, so of any number of concurrent callers at most one
+ * receives the row, and a row that recorded a provider job or a submission
+ * attempt (accepted or uncertain) can never match.
+ */
+export async function abandonQueuedVideoGenerationRow(
+  admin: SupabaseClient,
+  ownerId: string,
+  id: string,
+  diagnostic: Record<string, unknown>,
+): Promise<VideoJobRow | null> {
+  const { data, error } = await admin.from(MEDIA_GENERATIONS_TABLE)
+    .update({ status: "failed", error_code: "provider_timeout", provider_diagnostic: diagnostic })
+    .eq("owner_user_id", ownerId)
+    .eq("id", id)
+    .eq("status", "queued")
+    .is("provider_job_id", null)
+    .is("provider_status", null)
+    .select(VIDEO_JOB_SELECT)
+    .maybeSingle();
+  if (error) throw new Error("video_job_update_failed");
+  return (data as unknown as VideoJobRow | null) ?? null;
+}
+
 export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGenerationPorts {
   const { admin, provider, imageProvider, brand, plan } = deps;
   const usageRecorder = createUsageRecorder(admin);
@@ -156,6 +181,10 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       const { data, error } = await query.select(VIDEO_JOB_SELECT).maybeSingle();
       if (error) throw new Error("video_job_update_failed");
       return readRow((data as Record<string, unknown> | null) ?? null);
+    },
+
+    async abandonQueuedGeneration(ownerId, id, diagnostic) {
+      return abandonQueuedVideoGenerationRow(admin, ownerId, id, diagnostic);
     },
 
     async claimGenerationForPoll(ownerId, id, _nowIso, eligibleBeforeIso) {
