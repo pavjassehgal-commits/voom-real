@@ -245,7 +245,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         idempotencyReset?: boolean;
       };
       if (!response.ok) {
-        if ((response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) || body.idempotencyReset || (response.status === 503 && Boolean(body.post)) || (response.status === 502 && typeof body.error === "string" && body.error.includes("Your draft is unchanged."))) {
+        if (body.idempotencyReset !== false && ((response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) || body.idempotencyReset || (response.status === 503 && Boolean(body.post)) || (response.status === 502 && typeof body.error === "string" && body.error.includes("Your draft is unchanged.")))) {
           imageIdemRef.current = null;
         }
         if (response.status === 402) {

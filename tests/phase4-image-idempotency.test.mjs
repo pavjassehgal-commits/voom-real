@@ -55,6 +55,8 @@ class MediaError extends Error {
 function createHarness(opts = {}) {
   const generations = new Map(); // id -> row
   const ledger = new Map(); // generation_id -> row
+  const reconciliationTasks = [];
+  const removedAssets = [];
   const businesses = new Map([
     [OWNER_A, { owner_user_id: OWNER_A, plan: opts.plan ?? "pro", allow_automatic_paid_media: false, automation_level: opts.automationLevel ?? "manual" }],
     [OWNER_B, { owner_user_id: OWNER_B, plan: "pro", allow_automatic_paid_media: false, automation_level: "manual" }],
@@ -68,13 +70,23 @@ function createHarness(opts = {}) {
   let imageCalls = 0;
   let assetPuts = 0;
   let currentUserId = OWNER_A;
+  let postKind = opts.postKind ?? "instagram_post";
   let savedVisual = false;
+  let previousStoragePath = null;
   let failNextGenerationRead = false;
   let failNextReserveRpc = false;
   let suppressAlreadyFlag = false;
   let onAi = null;
   let onImage = null;
   let onReserve = null;
+  let onGenerationInsert = null;
+  let onGenerationUpdate = null;
+  let onDraftUpdate = null;
+  let onLedgerRead = null;
+  let onRefundRpc = null;
+  let onSettleRpc = null;
+  let onRemoveAsset = null;
+  let onGetPostDraft = null;
   let aiError = null;
   let imageError = null;
 
@@ -146,18 +158,38 @@ function createHarness(opts = {}) {
           return { data: hit ? { ...hit } : null, error: null };
         }
         if (table === "voom_credit_ledger") {
+          if (onLedgerRead) {
+            const override = await onLedgerRead(q.filters);
+            if (override !== undefined) return override;
+          }
           const hit = filterRows(ledger, q.filters)[0] ?? null;
           return { data: hit ? { ...hit } : null, error: null };
         }
         return { data: null, error: null };
       },
       async execute() {
+        if (table === "credit_reconciliation_tasks" && q.op === "upsert") {
+          reconciliationTasks.push({ ...q.row });
+          return { error: null };
+        }
+        if (table === "mara_drafts" && q.op === "update" && ("title" in (q.patch ?? {}) || "content" in (q.patch ?? {}))) {
+          events.push("draft:update-copy");
+          if (onDraftUpdate) {
+            const override = await onDraftUpdate(q.patch);
+            if (override !== undefined) return override;
+          }
+          return { error: null };
+        }
         if (table === "mara_media_generations") {
           if (q.op === "select" && q.counting) {
             return { count: filterRows(generations, q.filters).length, error: null };
           }
           if (q.op === "insert") {
             const row = { created_at: new Date().toISOString(), ...q.row };
+            if (onGenerationInsert) {
+              const override = await onGenerationInsert(row, generations);
+              if (override !== undefined) return override;
+            }
             assert.ok(row.idempotency_key.length >= 16 && row.idempotency_key.length <= 200, "0008 key length");
             if (generations.has(row.id)) {
               return { error: { code: "23505", message: 'duplicate key value violates unique constraint "mara_media_generations_pkey"' } };
@@ -181,7 +213,12 @@ function createHarness(opts = {}) {
             return { error: null };
           }
           if (q.op === "update") {
-            for (const row of filterRows(generations, q.filters)) {
+            const matched = filterRows(generations, q.filters);
+            if (onGenerationUpdate) {
+              const override = await onGenerationUpdate(q.patch, matched);
+              if (override !== undefined) return override;
+            }
+            for (const row of matched) {
               Object.assign(row, q.patch);
               events.push(`gen:update:${row.id}:${q.patch.status ?? "patch"}`);
             }
@@ -257,6 +294,10 @@ function createHarness(opts = {}) {
         return { data: { ...after, ok: true, starterFunded: starterUsed > 0, bonusFunded: false }, error: null };
       }
       if (name === "refund_media_credits") {
+        if (onRefundRpc) {
+          const override = await onRefundRpc(args, ledger);
+          if (override !== undefined) return override;
+        }
         const row = ledger.get(args.p_generation_id);
         if (row && row.owner_user_id === args.p_owner_user_id && ["reserved", "settled"].includes(row.status) && (row.starter_credits_used === 0 || row.status === "reserved")) {
           row.status = "refunded";
@@ -267,6 +308,10 @@ function createHarness(opts = {}) {
         return { data: { ok: true, refunded: false }, error: null };
       }
       if (name === "settle_media_credits") {
+        if (onSettleRpc) {
+          const override = await onSettleRpc(args, ledger);
+          if (override !== undefined) return override;
+        }
         const row = ledger.get(args.p_generation_id);
         if (row && row.owner_user_id === args.p_owner_user_id && row.status === "reserved") {
           row.status = "settled";
@@ -282,15 +327,27 @@ function createHarness(opts = {}) {
   return {
     generations,
     ledger,
+    reconciliationTasks,
+    removedAssets,
     events,
     rpcCalls,
     get aiCalls() { return aiCalls; },
     get imageCalls() { return imageCalls; },
     get assetPuts() { return assetPuts; },
     setUser(id) { currentUserId = id; },
+    setPostKind(k) { postKind = k; },
+    setPreviousStoragePath(p) { previousStoragePath = p; },
     setOnAi(fn) { onAi = fn; },
     setOnImage(fn) { onImage = fn; },
     setOnReserve(fn) { onReserve = fn; },
+    setOnGenerationInsert(fn) { onGenerationInsert = fn; },
+    setOnGenerationUpdate(fn) { onGenerationUpdate = fn; },
+    setOnDraftUpdate(fn) { onDraftUpdate = fn; },
+    setOnLedgerRead(fn) { onLedgerRead = fn; },
+    setOnRefundRpc(fn) { onRefundRpc = fn; },
+    setOnSettleRpc(fn) { onSettleRpc = fn; },
+    setOnRemoveAsset(fn) { onRemoveAsset = fn; },
+    setOnGetPostDraft(fn) { onGetPostDraft = fn; },
     setAiError(err) { aiError = err; },
     setImageError(err) { imageError = err; },
     setFailNextGenerationRead(v) { failNextGenerationRead = v; },
@@ -323,17 +380,23 @@ function createHarness(opts = {}) {
       aspectMatches: () => true,
       applyPostOverlay: async (input) => input,
       getCurrentUser: async () => ({ id: currentUserId, email: `${currentUserId}@voom.test` }),
-      getPostDraft: async (_admin, _ownerId, id) => ({
-        id,
-        kind: "instagram_post",
-        format: "1:1",
-        mediaBrief: null,
-        conversationId: "conv-1",
-        concept: null,
-        title: "Old title",
-        content: "Old caption",
-        visual: savedVisual ? { storagePath: "posts/saved.png" } : undefined,
-      }),
+      getPostDraft: async (_admin, _ownerId, id) => {
+        if (onGetPostDraft) {
+          const override = await onGetPostDraft(id);
+          if (override !== undefined) return override;
+        }
+        return {
+          id,
+          kind: postKind,
+          format: "1:1",
+          mediaBrief: null,
+          conversationId: "conv-1",
+          concept: null,
+          title: "Old title",
+          content: "Old caption",
+          visual: savedVisual ? { storagePath: "posts/saved.png" } : undefined,
+        };
+      },
       loadPostBrandContext: async () => ({
         brandName: "Acme",
         brandDescription: "Candles",
@@ -348,9 +411,12 @@ function createHarness(opts = {}) {
       putPostAsset: async () => {
         assetPuts += 1;
         savedVisual = true;
-        return { storagePath: `posts/new-${assetPuts}.png`, previousStoragePath: null };
+        return { storagePath: `posts/new-${assetPuts}.png`, previousStoragePath };
       },
-      removePostAssetObject: async () => {},
+      removePostAssetObject: async (_admin, _ownerId, path) => {
+        removedAssets.push(path);
+        if (onRemoveAsset) await onRemoveAsset(path);
+      },
       syncPostToCalendar: async () => {},
       startPostStudioVideo: async () => { throw new Error("unexpected video call"); },
       estimateMediaCostUsd: () => 0.01,
@@ -364,10 +430,10 @@ function createHarness(opts = {}) {
 
 let activeDoubles = null;
 globalThis.__voomImageIdemGet = () => activeDoubles;
+globalThis.__voomImageIdemErrors = { AiError, MediaError };
 const shimSource = [
   "const g = () => globalThis.__voomImageIdemGet();",
-  "export class AiError extends Error { constructor(c){ super(c); this.code = c; } }",
-  "export class MediaError extends Error { constructor(c, d = null){ super(c); this.code = c; this.diagnostic = d; } }",
+  "export const { AiError, MediaError } = globalThis.__voomImageIdemErrors;",
   ...[
     "createAiProvider", "getMediaConfig", "createMediaProvider", "inspectImageBytes", "aspectMatches",
     "applyPostOverlay", "getCurrentUser", "getPostDraft", "loadPostBrandContext", "loadPostPlanContext",
@@ -418,7 +484,7 @@ test("1. concurrent fresh retries with same key (Pro, exact balance 5): single r
   const resB = await invoke(POST_A, { idempotencyKey: key });
   const bodyB = await resB.json();
   assert.equal(resB.status, 409, "duplicate in-flight retry must return 409, not 402 insufficient_credits");
-  assert.equal(bodyB.idempotencyReset, undefined, "in-flight 409 must keep caller key");
+  assert.equal(bodyB.idempotencyReset, false, "in-flight 409 must keep caller key");
 
   gate.resolve();
   const resA = await reqA;
@@ -445,7 +511,7 @@ test("2. concurrent fresh retries with same key (Free starter-funded): single st
   const resB = await invoke(POST_A, { idempotencyKey: key });
   const bodyB = await resB.json();
   assert.equal(resB.status, 409, "starter_attempt_already_reserved maps to 409");
-  assert.equal(bodyB.idempotencyReset, undefined);
+  assert.equal(bodyB.idempotencyReset, false);
 
   gate.resolve();
   const resA = await reqA;
@@ -492,7 +558,7 @@ test("4. network interruption while in flight: queued/generating/processing repl
     const res = await invoke(POST_A, { idempotencyKey: key });
     const body = await res.json();
     assert.equal(res.status, 409, `${status} must return 409`);
-    assert.equal(body.idempotencyReset, undefined, `${status} must not reset key`);
+    assert.equal(body.idempotencyReset, false, `${status} must not reset key`);
     assert.equal(h.rpcCalls.filter((c) => c.name === "reserve_media_credits").length, 0);
   }
 });
@@ -623,7 +689,7 @@ test("8. duplicate 23505 for the SAME deterministic generationId does not refund
   const res2 = await invoke(POST_A, { idempotencyKey: key });
   const body2 = await res2.json();
   assert.equal(res2.status, 409);
-  assert.equal(body2.idempotencyReset, undefined);
+  assert.equal(body2.idempotencyReset, false);
 
   imgGate.resolve();
   const res1 = await req1;
@@ -639,14 +705,14 @@ test("9. DB read failure and reserve RPC failure fail closed with 503 and preser
   const readFail = await invoke(POST_A, { idempotencyKey: "idem-db-blip-read-000001" });
   const readBody = await readFail.json();
   assert.equal(readFail.status, 503);
-  assert.equal(readBody.idempotencyReset, undefined);
+  assert.equal(readBody.idempotencyReset, false);
   assert.equal(h.rpcCalls.filter((c) => c.name === "reserve_media_credits").length, 0);
 
   h.setFailNextReserveRpc(true);
   const rpcFail = await invoke(POST_A, { idempotencyKey: "idem-db-blip-rpc-0000002" });
   const rpcBody = await rpcFail.json();
   assert.equal(rpcFail.status, 503);
-  assert.equal(rpcBody.idempotencyReset, undefined);
+  assert.equal(rpcBody.idempotencyReset, false);
   assert.equal(h.aiCalls, 0);
 });
 
@@ -680,6 +746,12 @@ test("11. PostEditorModal keeps key on uncertain gateway failures and resets on 
   assert.equal(shouldReset({ status: 503 }, {}), false);
   assert.equal(shouldReset({ status: 502 }, { error: "MARA couldn't write that post. Please retry. Your draft is unchanged." }), true);
   assert.equal(shouldReset({ status: 502 }, {}), false);
+  // Explicit idempotencyReset: false MUST override status/body heuristics so
+  // unresolved reservations never authorize a fresh key.
+  assert.equal(shouldReset({ status: 503 }, { post: { id: POST_A }, idempotencyReset: false }), false);
+  assert.equal(shouldReset({ status: 502 }, { error: "Your draft is unchanged.", idempotencyReset: false }), false);
+  assert.equal(shouldReset({ status: 429 }, { idempotencyReset: false }), false);
+  assert.equal(shouldReset({ status: 409 }, { idempotencyReset: false }), false);
 });
 
 test("12. real PostgreSQL (PGlite 0008..0106): reserve_media_credits returns already:true while active and invalid after refund", async () => {
@@ -710,5 +782,405 @@ test("12. real PostgreSQL (PGlite 0008..0106): reserve_media_credits returns alr
     assert.deepEqual(ledgerRows, [{ status: "refunded" }]);
   } finally {
     await db.close();
+  }
+});
+
+test("13. refund failure on image error (default, not_configured, rate_limited): never resets key while unresolved, recovers after refund", async () => {
+  for (const err of [new MediaError("unavailable"), new MediaError("not_configured"), new MediaError("rate_limited")]) {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setImageError(err);
+    let refundBroken = true;
+    h.setOnRefundRpc(async () => (refundBroken ? { data: null, error: { code: "57014", message: "refund timeout" } } : undefined));
+
+    const key1 = `idem-refund-fail-${err.code}-1`;
+    const first = await invoke(POST_A, { idempotencyKey: key1 });
+    const firstBody = await first.json();
+    assert.equal(first.status, 503, `${err.code}: unresolved refund returns 503 (never 429)`);
+    assert.equal(firstBody.idempotencyReset, false, `${err.code}: must not authorize fresh key`);
+    assert.equal(firstBody.post, undefined, `${err.code}: omit post so legacy clients cannot reset key`);
+    assert.equal([...h.ledger.values()][0].status, "reserved");
+    assert.ok(h.reconciliationTasks.some((t) => t.action === "refund"), "refund reconciliation task enqueued");
+
+    // Replaying key1 while refund RPC is still failing keeps key locked and never re-reserves.
+    const replayBlocked = await invoke(POST_A, { idempotencyKey: key1 });
+    const replayBlockedBody = await replayBlocked.json();
+    assert.equal(replayBlocked.status, 409);
+    assert.equal(replayBlockedBody.idempotencyReset, false);
+    assert.equal(h.rpcCalls.filter((c) => c.name === "reserve_media_credits").length, 1);
+
+    // Once refund RPC recovers, replay completes the refund and then authorizes key rotation.
+    refundBroken = false;
+    const replayRecovered = await invoke(POST_A, { idempotencyKey: key1 });
+    const replayRecoveredBody = await replayRecovered.json();
+    assert.equal(replayRecovered.status, 409);
+    assert.equal(replayRecoveredBody.idempotencyReset, true);
+    assert.equal([...h.ledger.values()][0].status, "refunded");
+    assert.equal(h.computeBalance(OWNER_A).remaining, 20);
+  }
+});
+
+test("14. refund RPC returning refunded:false or timing out after commit relies on verified ledger state", async () => {
+  // (a) refunded:false while ledger stays reserved -> NOT reset.
+  const h1 = createHarness({ plan: "pro", allowance: 20 });
+  activeDoubles = h1.doubles;
+  h1.setImageError(new MediaError("not_configured"));
+  h1.setOnRefundRpc(async () => ({ data: { ok: true, refunded: false }, error: null }));
+  const r1 = await invoke(POST_A, { idempotencyKey: "idem-refund-false-res-01" });
+  const b1 = await r1.json();
+  assert.equal(r1.status, 503);
+  assert.equal(b1.idempotencyReset, false);
+
+  // (b) refund RPC times out AFTER actually committing refunded -> readback confirms refunded -> reset allowed.
+  const h2 = createHarness({ plan: "pro", allowance: 20 });
+  activeDoubles = h2.doubles;
+  h2.setImageError(new MediaError("not_configured"));
+  h2.setOnRefundRpc(async (args, ledger) => {
+    const row = ledger.get(args.p_generation_id);
+    if (row) row.status = "refunded";
+    return { data: null, error: { code: "08006", message: "connection dropped after commit" } };
+  });
+  const r2 = await invoke(POST_A, { idempotencyKey: "idem-refund-postcommit-1" });
+  const b2 = await r2.json();
+  assert.equal(r2.status, 503);
+  assert.equal(b2.idempotencyReset, true);
+});
+
+test("15. refund failure on AI-copy failure (post 502 & story rate_limited/not_configured): holds key until reconciled", async () => {
+  for (const [kind, err] of [["instagram_post", new Error("boom")], ["story", new AiError("rate_limited")], ["story", new AiError("not_configured")]]) {
+    const h = createHarness({ plan: "pro", allowance: 20, postKind: kind });
+    activeDoubles = h.doubles;
+    h.setAiError(err);
+    h.setOnRefundRpc(async () => ({ data: null, error: { code: "57014", message: "refund timeout" } }));
+
+    const key1 = `idem-ai-refund-${kind}-${err.code ?? "502"}`;
+    const failed = await invoke(POST_A, { idempotencyKey: key1 });
+    const failedBody = await failed.json();
+    assert.equal(failed.status, 503);
+    assert.equal(failedBody.idempotencyReset, false);
+    assert.ok(!String(failedBody.error).includes("Your draft is unchanged."), "must not trigger legacy 502 reset");
+    assert.equal(h.generations.size, 0);
+    assert.equal([...h.ledger.values()][0].status, "reserved");
+
+    // Replay while ledger is still reserved (no generation row) hits `already: true` -> 409, no reset, no AI call.
+    h.setAiError(null);
+    const blocked = await invoke(POST_A, { idempotencyKey: key1 });
+    const blockedBody = await blocked.json();
+    assert.equal(blocked.status, 409);
+    assert.equal(blockedBody.idempotencyReset, false);
+    assert.equal(h.aiCalls, 1);
+
+    // Simulate reconciliation cron completing the refund.
+    [...h.ledger.values()][0].status = "refunded";
+    const ready = await invoke(POST_A, { idempotencyKey: key1 });
+    const readyBody = await ready.json();
+    assert.equal(ready.status, 409);
+    assert.equal(readyBody.idempotencyReset, true);
+
+    const ok = await invoke(POST_A, { idempotencyKey: `${key1}-fresh` });
+    assert.equal(ok.status, 200);
+    assert.equal(h.computeBalance(OWNER_A).remaining, 15);
+  }
+});
+
+test("16. refund failure on 23505 active-draft collision: loser keeps key until its own refund completes", async () => {
+  const h = createHarness({ plan: "pro", allowance: 20 });
+  activeDoubles = h.doubles;
+  const imgGate = deferred();
+  const imgEntered = deferred();
+  h.setOnImage(async () => { imgEntered.resolve(); await imgGate.promise; });
+  h.setOnRefundRpc(async () => ({ data: null, error: { code: "57014", message: "refund timeout" } }));
+
+  const req1 = invoke(POST_A, { idempotencyKey: "idem-23505-winner-key-01" });
+  await imgEntered.promise;
+
+  const key2 = "idem-23505-loser-key-002";
+  const res2 = await invoke(POST_A, { idempotencyKey: key2 });
+  const body2 = await res2.json();
+  assert.equal(res2.status, 409);
+  assert.equal(body2.idempotencyReset, false, "loser must not rotate key when its own refund failed");
+
+  imgGate.resolve();
+  assert.equal((await req1).status, 200);
+  // Winner settled, loser still reserved (pending reconciliation).
+  assert.deepEqual([...h.ledger.values()].map((r) => r.status).sort(), ["reserved", "settled"]);
+
+  // Replaying key2 while still reserved stays locked; after reconciliation finishes it unlocks.
+  const stillLocked = await invoke(POST_A, { idempotencyKey: key2 });
+  assert.equal(stillLocked.status, 409);
+  assert.equal((await stillLocked.json()).idempotencyReset, false);
+
+  const loserRow = [...h.ledger.values()].find((r) => r.status === "reserved");
+  loserRow.status = "refunded";
+  const unlocked = await invoke(POST_A, { idempotencyKey: key2 });
+  assert.equal(unlocked.status, 409);
+  assert.equal((await unlocked.json()).idempotencyReset, true);
+});
+
+test("17. ambiguous non-23505 generation insert outcomes: reset only when row and refund are both confirmed", async () => {
+  // (a) Insert fails without committing, refund succeeds -> 503 + idempotencyReset: true.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationInsert(async () => ({ error: { code: "40001", message: "serialization failure" } }));
+    const res = await invoke(POST_A, { idempotencyKey: "idem-ins-fail-clean-0001" });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, true);
+    assert.equal([...h.ledger.values()][0].status, "refunded");
+  }
+  // (b) Insert fails without committing, refund fails -> 503 + idempotencyReset: false.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationInsert(async () => ({ error: { code: "40001", message: "serialization failure" } }));
+    h.setOnRefundRpc(async () => ({ data: null, error: { code: "57014", message: "timeout" } }));
+    const res = await invoke(POST_A, { idempotencyKey: "idem-ins-fail-norefund-1" });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, false);
+  }
+  // (c) Insert times out AFTER committing processing row; readback sees it, refund + mark-failed succeed -> true.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationInsert(async (row, map) => {
+      map.set(row.id, { ...row });
+      return { error: { code: "08006", message: "connection lost after commit" } };
+    });
+    const res = await invoke(POST_A, { idempotencyKey: "idem-ins-timeout-landed1" });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, true);
+    assert.equal([...h.generations.values()][0].status, "failed");
+    assert.equal([...h.ledger.values()][0].status, "refunded");
+  }
+  // (d) Insert times out AFTER committing, mark-failed update FAILS -> 503 + idempotencyReset: false.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationInsert(async (row, map) => {
+      map.set(row.id, { ...row });
+      return { error: { code: "08006", message: "connection lost after commit" } };
+    });
+    h.setOnGenerationUpdate(async () => ({ error: { code: "57014", message: "update failed" } }));
+    const res = await invoke(POST_A, { idempotencyKey: "idem-ins-timeout-upderr1" });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, false);
+    assert.equal([...h.generations.values()][0].status, "processing");
+  }
+  // (e) Insert fails AND readback fails -> 503 + idempotencyReset: false.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationInsert(async () => {
+      h.setFailNextGenerationRead(true);
+      return { error: { code: "08006", message: "connection lost" } };
+    });
+    const res = await invoke(POST_A, { idempotencyKey: "idem-ins-readback-err-01" });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, false);
+  }
+});
+
+test("18. failed mark-failed update in catch blocks idempotency reset even when refund succeeds", async () => {
+  const h = createHarness({ plan: "pro", allowance: 20 });
+  activeDoubles = h.doubles;
+  h.setImageError(new MediaError("unavailable"));
+  h.setOnGenerationUpdate(async (patch) => (patch.status === "failed" ? { error: { code: "57014", message: "update failed" } } : undefined));
+
+  const res = await invoke(POST_A, { idempotencyKey: "idem-mark-failed-err-001" });
+  const body = await res.json();
+  assert.equal(res.status, 503);
+  assert.equal(body.idempotencyReset, false);
+  assert.equal(body.post, undefined);
+  assert.equal([...h.ledger.values()][0].status, "refunded");
+});
+
+test("19. ambiguous/failed completed update: never refunds stored visual; recovers if post-commit readback confirms completed", async () => {
+  // (a) Update fails and row stays processing -> no refund, no old asset removal, settles, returns 503 + false.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setPreviousStoragePath(`${OWNER_A}/post-assets/old.png`);
+    h.setOnGenerationUpdate(async (patch) => (patch.status === "completed" ? { error: { code: "57014", message: "update timeout" } } : undefined));
+    const key = "idem-complete-upd-fail-1";
+    const res = await invoke(POST_A, { idempotencyKey: key });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, false);
+    assert.equal(body.post, undefined);
+    assert.equal(h.rpcCalls.filter((c) => c.name === "refund_media_credits").length, 0);
+    assert.equal([...h.ledger.values()][0].status, "settled");
+    assert.equal([...h.generations.values()][0].status, "processing");
+    assert.deepEqual(h.removedAssets, [], "previous asset kept when completion write could not be confirmed");
+
+    const replay = await invoke(POST_A, { idempotencyKey: key });
+    assert.equal(replay.status, 409);
+    assert.equal((await replay.json()).idempotencyReset, false);
+  }
+  // (b) Update returns timeout AFTER committing completed -> readback confirms completed -> 200 settled.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setOnGenerationUpdate(async (patch, matched) => {
+      if (patch.status === "completed") {
+        for (const row of matched) Object.assign(row, patch);
+        return { error: { code: "08006", message: "dropped after commit" } };
+      }
+      return undefined;
+    });
+    const res = await invoke(POST_A, { idempotencyKey: "idem-complete-postcomm-1" });
+    assert.equal(res.status, 200);
+    assert.equal([...h.ledger.values()][0].status, "settled");
+    assert.equal([...h.generations.values()][0].status, "completed");
+  }
+});
+
+test("20. settlement failure keeps reservation unresolved (503, idempotencyReset: false), never refunds, recovers on replay", async () => {
+  const h = createHarness({ plan: "pro", allowance: 20 });
+  activeDoubles = h.doubles;
+  let settleMode = "error";
+  h.setOnSettleRpc(async () => {
+    if (settleMode === "error") return { data: null, error: { code: "57014", message: "settle timeout" } };
+    if (settleMode === "false") return { data: { ok: true, settled: false }, error: null };
+    return undefined;
+  });
+
+  const key = "idem-settle-failure-0001";
+  const first = await invoke(POST_A, { idempotencyKey: key });
+  const firstBody = await first.json();
+  assert.equal(first.status, 503);
+  assert.equal(firstBody.idempotencyReset, false);
+  assert.equal(firstBody.post, undefined);
+  assert.equal(h.rpcCalls.filter((c) => c.name === "refund_media_credits").length, 0);
+  assert.equal([...h.generations.values()][0].status, "completed");
+  assert.equal([...h.ledger.values()][0].status, "reserved");
+  assert.ok(h.reconciliationTasks.some((t) => t.action === "settle"));
+
+  // Replay returning settled:false while ledger is still reserved remains 503 + false.
+  settleMode = "false";
+  const second = await invoke(POST_A, { idempotencyKey: key });
+  assert.equal(second.status, 503);
+  assert.equal((await second.json()).idempotencyReset, false);
+  assert.equal(h.imageCalls, 1);
+
+  // Once settlement RPC succeeds, replay finalizes settlement and returns 200 with a single charge.
+  settleMode = "ok";
+  const third = await invoke(POST_A, { idempotencyKey: key });
+  assert.equal(third.status, 200);
+  assert.equal([...h.ledger.values()][0].status, "settled");
+  assert.equal(h.computeBalance(OWNER_A).remaining, 15);
+  assert.equal(h.imageCalls, 1);
+});
+
+test("21. post-completion cleanup/reload throws never refund a settled generation or revert completed", async () => {
+  // (a) removePostAssetObject throws -> still 200 and settled.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.setPreviousStoragePath(`${OWNER_A}/post-assets/old.png`);
+    h.setOnRemoveAsset(async () => { throw new Error("storage delete hiccup"); });
+    const res = await invoke(POST_A, { idempotencyKey: "idem-cleanup-throw-00001" });
+    assert.equal(res.status, 200);
+    assert.equal(h.rpcCalls.filter((c) => c.name === "refund_media_credits").length, 0);
+    assert.equal([...h.ledger.values()][0].status, "settled");
+    assert.equal([...h.generations.values()][0].status, "completed");
+  }
+  // (b) getPostDraft throws after settlement -> 503 + idempotencyReset: false, stays completed & settled, replay returns 200.
+  {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    let draftCalls = 0;
+    h.setOnGetPostDraft(async () => {
+      draftCalls += 1;
+      if (draftCalls === 2) throw new Error("post reload failed");
+      return undefined;
+    });
+    const key = "idem-reload-throw-000001";
+    const res = await invoke(POST_A, { idempotencyKey: key });
+    const body = await res.json();
+    assert.equal(res.status, 503);
+    assert.equal(body.idempotencyReset, false);
+    assert.equal(h.rpcCalls.filter((c) => c.name === "refund_media_credits").length, 0);
+    assert.equal([...h.ledger.values()][0].status, "settled");
+    assert.equal([...h.generations.values()][0].status, "completed");
+
+    const replay = await invoke(POST_A, { idempotencyKey: key });
+    assert.equal(replay.status, 200);
+    assert.equal(h.imageCalls, 1);
+  }
+});
+
+test("22. draft copy save runs before status=completed; concurrent replay cannot prematurely settle starter-funded copy failure", async () => {
+  const h = createHarness({ plan: "free", starterEligible: true });
+  activeDoubles = h.doubles;
+  const copyEntered = deferred();
+  const copyGate = deferred();
+  h.setOnDraftUpdate(async () => {
+    copyEntered.resolve();
+    await copyGate.promise;
+    return { error: { code: "57014", message: "copy update failed" } };
+  });
+
+  const key = "idem-copy-before-comp-01";
+  const reqA = invoke(POST_A, { idempotencyKey: key });
+  await copyEntered.promise;
+
+  // While copy write is in flight, generation row MUST still be `processing`, not `completed`.
+  assert.equal([...h.generations.values()][0].status, "processing");
+  const replay = await invoke(POST_A, { idempotencyKey: key });
+  assert.equal(replay.status, 409);
+  assert.equal((await replay.json()).idempotencyReset, false);
+  assert.equal(h.rpcCalls.filter((c) => c.name === "settle_media_credits").length, 0);
+
+  copyGate.resolve();
+  const resA = await reqA;
+  const bodyA = await resA.json();
+  assert.equal(resA.status, 503);
+  assert.equal(bodyA.idempotencyReset, true);
+  assert.equal([...h.generations.values()][0].status, "failed");
+  assert.equal([...h.ledger.values()][0].status, "refunded");
+  assert.equal(h.computeBalance(OWNER_A).starterRemaining, 15, "starter credit cleanly refunded");
+
+  // Same copy failure when refund fails -> 503, idempotencyReset: false, no post.
+  const h2 = createHarness({ plan: "free", starterEligible: true });
+  activeDoubles = h2.doubles;
+  h2.setOnDraftUpdate(async () => ({ error: { code: "57014", message: "copy failed" } }));
+  h2.setOnRefundRpc(async () => ({ data: null, error: { code: "57014", message: "refund failed" } }));
+  const res2 = await invoke(POST_A, { idempotencyKey: "idem-copy-fail-norefund1" });
+  const body2 = await res2.json();
+  assert.equal(res2.status, 503);
+  assert.equal(body2.idempotencyReset, false);
+  assert.equal(body2.post, undefined);
+});
+
+test("23. conflicting or unreadable ledger on replay fails closed without resetting key", async () => {
+  const key = "idem-ledger-conflict-001";
+  const expectedKey = `post-studio-img:${POST_A}:${createHash("sha256").update(key).digest("hex")}`;
+  const genId = "77777777-7777-5777-8777-777777777777";
+  for (const [genStatus, ledgerStatus, expectedHttp] of [
+    ["completed", "refunded", 503],
+    ["completed", "error", 503],
+    ["completed", null, 503],
+    ["failed", "settled", 409],
+    ["failed", "error", 503],
+    ["failed", null, 503],
+  ]) {
+    const h = createHarness({ plan: "pro", allowance: 20 });
+    activeDoubles = h.doubles;
+    h.generations.set(genId, { id: genId, owner_user_id: OWNER_A, draft_id: POST_A, idempotency_key: expectedKey, status: genStatus });
+    if (ledgerStatus === "error") {
+      h.setOnLedgerRead(async () => ({ data: null, error: { code: "08006", message: "ledger down" } }));
+    } else if (ledgerStatus !== null) {
+      h.ledger.set(genId, { owner_user_id: OWNER_A, generation_id: genId, media_type: "image", credits: 5, starter_credits_used: 0, source: "user_request", status: ledgerStatus });
+    }
+    const res = await invoke(POST_A, { idempotencyKey: key });
+    const body = await res.json();
+    assert.equal(res.status, expectedHttp, `${genStatus}/${ledgerStatus}`);
+    assert.equal(body.idempotencyReset, false, `${genStatus}/${ledgerStatus} must not reset key`);
+    assert.equal(h.rpcCalls.filter((c) => c.name === "reserve_media_credits").length, 0);
   }
 });

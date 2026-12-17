@@ -441,6 +441,7 @@ test("Phase 4 (K): POST /api/posts/[id]/generate deduplicates completed/processi
   const admin = genDoubles.createAdminClient();
   const origFrom = admin.from;
   let existingRow = null;
+  let existingLedger = null;
   let seenKey = null;
   const clientKey = "idem-test-key-12345678";
   const expectedKey = `post-studio-img:${genDoubles.POST_ID}:${createHash("sha256").update(clientKey).digest("hex")}`;
@@ -451,6 +452,9 @@ test("Phase 4 (K): POST /api/posts/[id]/generate deduplicates completed/processi
       const origEq = q.eq.bind(q);
       q.eq = (col, val) => { if (col === "idempotency_key") seenKey = val; return origEq(col, val); };
       q.maybeSingle = async () => ({ data: existingRow, error: null });
+    }
+    if (table === "voom_credit_ledger") {
+      q.maybeSingle = async () => ({ data: existingLedger, error: null });
     }
     return q;
   };
@@ -466,14 +470,16 @@ test("Phase 4 (K): POST /api/posts/[id]/generate deduplicates completed/processi
 
     genDoubles.reset({ plan: "pro", postOverrides: { visual: {} } });
     existingRow = { id: "g1", status: "completed" };
+    existingLedger = { status: "settled" };
     const done = await call();
     assert.equal(done.status, 200);
     assert.equal(seenKey, expectedKey);
-    assert.deepEqual(genDoubles.state.rpcCalls, [], "completed retry must not reserve credits again");
+    assert.deepEqual(genDoubles.state.rpcCalls, [], "completed+settled retry must not call credit RPCs again");
     assert.equal(genDoubles.state.imageCalls, 0);
 
     genDoubles.reset({ plan: "pro", postOverrides: { visual: {} } });
     existingRow = { id: "g2", status: "processing" };
+    existingLedger = { status: "reserved" };
     const inflight = await call();
     assert.equal(inflight.status, 409);
     assert.deepEqual(genDoubles.state.rpcCalls, [], "in-flight retry must not reserve credits again");
@@ -481,16 +487,27 @@ test("Phase 4 (K): POST /api/posts/[id]/generate deduplicates completed/processi
 
     genDoubles.reset({ plan: "free", postOverrides: { visual: {} } });
     existingRow = { id: "g3", status: "failed" };
+    existingLedger = { status: "refunded" };
     const retryAfterFail = await call();
     const retryBody = await retryAfterFail.json();
     assert.equal(retryAfterFail.status, 409, "replaying the same failed key must not mint a fresh key or reserve credits");
-    assert.equal(retryBody.idempotencyReset, true, "server instructs caller to rotate key before explicit retry");
+    assert.equal(retryBody.idempotencyReset, true, "server instructs caller to rotate key once refund is confirmed");
     assert.deepEqual(genDoubles.state.rpcCalls, []);
     assert.equal(genDoubles.state.imageCalls, 0);
+
+    // Failed row whose ledger is not confirmed refunded must NOT authorize a fresh key.
+    genDoubles.reset({ plan: "pro", postOverrides: { visual: {} } });
+    existingRow = { id: "g4", status: "failed" };
+    existingLedger = null;
+    const unresolved = await call();
+    const unresolvedBody = await unresolved.json();
+    assert.equal(unresolved.status, 503);
+    assert.equal(unresolvedBody.idempotencyReset, false);
 
     // A fresh client key (after reset) proceeds to entitlement guard.
     genDoubles.reset({ plan: "free", postOverrides: { visual: {} } });
     existingRow = null;
+    existingLedger = null;
     const freshAfterFail = await route.POST(
       new Request(`http://voom.test/api/posts/${genDoubles.POST_ID}/generate`, {
         method: "POST",

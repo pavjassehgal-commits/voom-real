@@ -45,25 +45,131 @@ function deterministicImageGenerationId(ownerId: string, postId: string, keyDige
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+type LedgerStatus = "reserved" | "settled" | "refunded" | "granted" | null;
+
+async function readLedgerStatus(
+  admin: SupabaseClient,
+  ownerId: string,
+  generationId: string,
+): Promise<{ status: LedgerStatus; error: boolean }> {
+  try {
+    const { data, error } = await admin.from("voom_credit_ledger")
+      .select("status")
+      .eq("owner_user_id", ownerId)
+      .eq("generation_id", generationId)
+      .maybeSingle();
+    if (error) return { status: null, error: true };
+    const status = (data as { status?: unknown } | null)?.status;
+    if (status === "reserved" || status === "settled" || status === "refunded" || status === "granted") {
+      return { status, error: false };
+    }
+    return { status: null, error: false };
+  } catch {
+    return { status: null, error: true };
+  }
+}
+
+/**
+ * Releases a reservation and returns true ONLY when `voom_credit_ledger` is
+ * confirmed `refunded`. RPC errors, ambiguous `refunded: false`, or unread
+ * ledger state return false so no fresh idempotency key is authorized while
+ * the original reservation remains unresolved.
+ */
+async function releaseAndConfirmRefund(
+  admin: SupabaseClient,
+  ownerId: string,
+  generationId: string,
+): Promise<boolean> {
+  const result = await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
+  if (result?.ok && result.refunded) return true;
+  const ledger = await readLedgerStatus(admin, ownerId, generationId);
+  return !ledger.error && ledger.status === "refunded";
+}
+
+/**
+ * Settles a reservation and returns true ONLY when `voom_credit_ledger` is
+ * confirmed `settled`.
+ */
+async function confirmAndVerifySettlement(
+  admin: SupabaseClient,
+  ownerId: string,
+  generationId: string,
+): Promise<boolean> {
+  const result = await confirmReservation(admin, ownerId, generationId).catch(() => null);
+  if (result?.ok && result.settled) return true;
+  const ledger = await readLedgerStatus(admin, ownerId, generationId);
+  return !ledger.error && ledger.status === "settled";
+}
+
+function unresolvedRefundResponse(status = 503): Response {
+  return Response.json(
+    {
+      error: "That visual attempt did not finish, and its credit reservation is still being released. Please wait a moment and retry — you won't be charged twice.",
+      idempotencyReset: false,
+    },
+    { status },
+  );
+}
+
+function unresolvedSettlementResponse(): Response {
+  return Response.json(
+    {
+      error: "MARA created your visual, and Voom is still finalizing your credit settlement. Please wait a moment and retry — you won't be charged twice.",
+      idempotencyReset: false,
+    },
+    { status: 503 },
+  );
+}
+
 async function replyForExistingImageGeneration(
   admin: SupabaseClient,
   ownerId: string,
   postId: string,
+  generationId: string,
   status: string | null | undefined,
 ): Promise<Response | null> {
   if (status === "completed") {
-    return Response.json({
-      post: await getPostDraft(admin, ownerId, postId),
-      message: "The visual from that request is already saved. Nothing was charged twice.",
-    });
+    const ledger = await readLedgerStatus(admin, ownerId, generationId);
+    if (ledger.error) return unresolvedSettlementResponse();
+    if (ledger.status === "reserved") {
+      const settled = await confirmAndVerifySettlement(admin, ownerId, generationId);
+      if (!settled) return unresolvedSettlementResponse();
+    } else if (ledger.status !== "settled") {
+      return unresolvedSettlementResponse();
+    }
+    try {
+      return Response.json({
+        post: await getPostDraft(admin, ownerId, postId),
+        message: "The visual from that request is already saved. Nothing was charged twice.",
+      });
+    } catch {
+      return Response.json(
+        {
+          error: "The visual from that request is already saved, but Voom couldn't reload the post just now. Please refresh — you won't be charged twice.",
+          idempotencyReset: false,
+        },
+        { status: 503 },
+      );
+    }
   }
   if (status === "queued" || status === "generating" || status === "processing" || status === "pending_confirmation") {
     return Response.json(
-      { error: "MARA is still finishing that visual request. Wait a moment — you won't be charged twice." },
+      {
+        error: "MARA is still finishing that visual request. Wait a moment — you won't be charged twice.",
+        idempotencyReset: false,
+      },
       { status: 409 },
     );
   }
   if (status === "failed" || status === "cancelled") {
+    const ledger = await readLedgerStatus(admin, ownerId, generationId);
+    if (ledger.error || ledger.status === null) return unresolvedRefundResponse(503);
+    if (ledger.status === "reserved") {
+      const refunded = await releaseAndConfirmRefund(admin, ownerId, generationId);
+      if (!refunded) return unresolvedRefundResponse(409);
+    } else if (ledger.status !== "refunded") {
+      return unresolvedRefundResponse(409);
+    }
     return Response.json(
       {
         post: await getPostDraft(admin, ownerId, postId),
@@ -217,15 +323,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .maybeSingle();
     if (existing.error) {
       return Response.json(
-        { error: "Voom couldn't check that visual request right now. Please retry." },
+        { error: "Voom couldn't check that visual request right now. Please retry.", idempotencyReset: false },
         { status: 503 },
       );
     }
+    const existingData = existing.data as { id?: string | null; status?: string | null } | null;
     const existingReply = await replyForExistingImageGeneration(
       admin,
       user.id,
       id,
-      (existing.data as { status?: string | null } | null)?.status,
+      existingData?.id ?? generationId,
+      existingData?.status,
     );
     if (existingReply) return existingReply;
   }
@@ -246,27 +354,49 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!guard.allow) {
     if (clientSuppliedIdempotencyKey && guard.reason === "starter_attempt_already_reserved") {
       const existing = await admin.from("mara_media_generations")
-        .select("status")
+        .select("id,status")
         .eq("owner_user_id", user.id)
         .eq("idempotency_key", imageIdempotencyKey)
         .maybeSingle();
-      const existingReply = existing.error
-        ? null
-        : await replyForExistingImageGeneration(admin, user.id, id, (existing.data as { status?: string | null } | null)?.status);
+      if (existing.error) {
+        return Response.json(
+          { error: "Voom couldn't check that visual request right now. Please retry.", idempotencyReset: false },
+          { status: 503 },
+        );
+      }
+      const existingData = existing.data as { id?: string | null; status?: string | null } | null;
+      const existingReply = await replyForExistingImageGeneration(
+        admin,
+        user.id,
+        id,
+        existingData?.id ?? generationId,
+        existingData?.status,
+      );
       if (existingReply) return existingReply;
       return Response.json(
-        { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+        { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice.", idempotencyReset: false },
         { status: 409 },
       );
     }
     if (clientSuppliedIdempotencyKey && guard.reason === "invalid") {
-      const ledgerRow = await admin.from("voom_credit_ledger")
-        .select("status")
-        .eq("owner_user_id", user.id)
-        .eq("generation_id", generationId)
-        .maybeSingle();
-      const ledgerStatus = ledgerRow.error ? null : (ledgerRow.data as { status?: string | null } | null)?.status;
-      if (ledgerStatus === "refunded") {
+      const ledger = await readLedgerStatus(admin, user.id, generationId);
+      if (!ledger.error && ledger.status === "refunded") {
+        const existing = await admin.from("mara_media_generations")
+          .select("id,status")
+          .eq("owner_user_id", user.id)
+          .eq("idempotency_key", imageIdempotencyKey)
+          .maybeSingle();
+        if (existing.error) {
+          return Response.json(
+            { error: "Voom couldn't check that visual request right now. Please retry.", idempotencyReset: false },
+            { status: 503 },
+          );
+        }
+        const existingData = existing.data as { id?: string | null; status?: string | null } | null;
+        if (existingData?.status) {
+          const existingReply = await replyForExistingImageGeneration(admin, user.id, id, existingData.id ?? generationId, existingData.status);
+          if (existingReply) return existingReply;
+        }
         return Response.json(
           {
             error: "That previous visual attempt did not finish. No extra credits were charged — please try again.",
@@ -275,14 +405,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           { status: 409 },
         );
       }
-      if (ledgerStatus === "reserved" || ledgerStatus === "settled") {
+      if (!ledger.error && (ledger.status === "reserved" || ledger.status === "settled")) {
         return Response.json(
-          { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+          { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice.", idempotencyReset: false },
           { status: 409 },
         );
       }
       return Response.json(
-        { error: "Voom couldn't confirm your credit reservation right now. Please retry." },
+        { error: "Voom couldn't confirm your credit reservation right now. Please retry.", idempotencyReset: false },
         { status: 503 },
       );
     }
@@ -305,16 +435,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // Another request already owns this deterministic generationId reservation;
     // never release it or run a duplicate AI/image call.
     const existing = await admin.from("mara_media_generations")
-      .select("status")
+      .select("id,status")
       .eq("owner_user_id", user.id)
       .eq("idempotency_key", imageIdempotencyKey)
       .maybeSingle();
-    const existingReply = existing.error
-      ? null
-      : await replyForExistingImageGeneration(admin, user.id, id, (existing.data as { status?: string | null } | null)?.status);
+    if (existing.error) {
+      return Response.json(
+        { error: "Voom couldn't check that visual request right now. Please retry.", idempotencyReset: false },
+        { status: 503 },
+      );
+    }
+    const existingData = existing.data as { id?: string | null; status?: string | null } | null;
+    const existingReply = await replyForExistingImageGeneration(
+      admin,
+      user.id,
+      id,
+      existingData?.id ?? generationId,
+      existingData?.status,
+    );
     if (existingReply) return existingReply;
     return Response.json(
-      { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice." },
+      { error: "MARA is already handling that visual request. Wait a moment — you won't be charged twice.", idempotencyReset: false },
       { status: 409 },
     );
   }
@@ -345,7 +486,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         parse: (value) => storyVisualSchema.parse(value),
       });
     } catch (reason) {
-      await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
+      const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
+      if (!refunded) return unresolvedRefundResponse(503);
       if (reason instanceof AiError && reason.code === "not_configured") {
         return Response.json({ error: "MARA's AI provider is not configured yet, so no Story visual was generated. Your draft is unchanged.", idempotencyReset: true }, { status: 503 });
       }
@@ -377,7 +519,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         parse: (value) => postDraftSchema.parse(value),
       });
     } catch (reason) {
-      await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
+      const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
+      if (!refunded) return unresolvedRefundResponse(503);
       if (reason instanceof AiError && reason.code === "not_configured") {
         return Response.json({ error: "MARA's AI provider is not configured yet, so no copy was generated. Your draft is unchanged.", idempotencyReset: true }, { status: 503 });
       }
@@ -420,26 +563,79 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const isActiveDraftCollision = String((queuedError as { message?: unknown }).message ?? "").includes("mara_media_active_per_draft_uq");
       // Only release this reservation when another request does not own the exact same generationId.
       const shouldRelease = (!existing.error && existingRow?.id !== generationId) || (Boolean(existing.error) && isActiveDraftCollision);
-      if (shouldRelease) {
-        await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
+      const refunded = shouldRelease ? await releaseAndConfirmRefund(admin, user.id, generationId) : false;
+      if (shouldRelease && !refunded) {
+        return Response.json(
+          {
+            error: "MARA is already handling a visual request for this post, and your extra credit reservation is still being released. Please wait a moment and retry.",
+            idempotencyReset: false,
+          },
+          { status: 409 },
+        );
       }
-      const existingReply = await replyForExistingImageGeneration(admin, user.id, id, existingRow?.status);
-      if (existingReply) return existingReply;
+      if (!existing.error && existingRow?.status) {
+        const existingReply = await replyForExistingImageGeneration(admin, user.id, id, existingRow.id ?? generationId, existingRow.status);
+        if (existingReply) return existingReply;
+      }
       return Response.json(
         {
           error: "MARA is already handling a visual request for this post. Wait a moment — you won't be charged twice.",
-          ...(clientSuppliedIdempotencyKey && shouldRelease ? { idempotencyReset: true } : {}),
+          idempotencyReset: Boolean(clientSuppliedIdempotencyKey && refunded),
         },
         { status: 409 },
       );
     }
-    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
+    const landed = await admin.from("mara_media_generations")
+      .select("id,status")
+      .eq("owner_user_id", user.id)
+      .eq("idempotency_key", imageIdempotencyKey)
+      .maybeSingle();
+    if (landed.error) {
+      // Ambiguous insert outcome and readback failed: attempt refund (this request
+      // owns generationId and never invoked the image provider), without resetting the key.
+      await releaseAndConfirmRefund(admin, user.id, generationId);
+      return Response.json(
+        { error: "Voom couldn't confirm whether that generation started. Please wait a moment and retry — you won't be charged twice.", idempotencyReset: false },
+        { status: 503 },
+      );
+    }
+    const landedRow = landed.data as { id?: string | null; status?: string | null } | null;
+    if (landedRow && landedRow.id !== generationId) {
+      const releasedOwn = await releaseAndConfirmRefund(admin, user.id, generationId);
+      if (!releasedOwn) return unresolvedRefundResponse(503);
+      const existingReply = await replyForExistingImageGeneration(admin, user.id, id, landedRow.id ?? generationId, landedRow.status);
+      if (existingReply) return existingReply;
+      return Response.json(
+        { error: "Voom couldn't start that generation safely. Please wait a moment and retry.", idempotencyReset: false },
+        { status: 503 },
+      );
+    }
+    if (landedRow?.status === "completed") {
+      const existingReply = await replyForExistingImageGeneration(admin, user.id, id, landedRow.id ?? generationId, landedRow.status);
+      if (existingReply) return existingReply;
+    }
+    const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
+    let rowCleared = !landedRow || landedRow.status === "failed" || landedRow.status === "cancelled";
+    if (!rowCleared) {
+      const { error: failLandedError } = await admin.from("mara_media_generations")
+        .update({ status: "failed", error_code: "db_failure" })
+        .eq("id", generationId).eq("owner_user_id", user.id);
+      rowCleared = !failLandedError;
+    }
+    if (!refunded || !rowCleared) {
+      return Response.json(
+        { error: "Voom couldn't confirm that generation was cancelled and released safely. Please wait a moment and retry — you won't be charged twice.", idempotencyReset: false },
+        { status: 503 },
+      );
+    }
     return Response.json({ error: "Voom couldn't start that generation safely. Nothing changed.", idempotencyReset: true }, { status: 503 });
   }
 
   let providerAttemptRecorded = false;
   let providerName = "unconfigured";
   let providerModel = "unknown";
+  let previousStoragePathToRemove: string | null = null;
+  let completionWriteFailed = false;
   const usageRecorder = createUsageRecorder(admin);
   try {
     const config = getMediaConfig();
@@ -474,8 +670,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       displayName: `MARA visual · ${concept.slice(0, 60)}`,
       origin: "mara",
     });
+    previousStoragePathToRemove = previousStoragePath && previousStoragePath !== storagePath ? previousStoragePath : null;
 
-    await admin.from("mara_media_generations").update({
+    // Initial Create with MARA still saves generated copy after its visual exists,
+    // and before marking the generation row completed so a concurrent retry cannot
+    // observe or settle `completed` while the copy write can still fail.
+    if (!preserveCopy) {
+      const { error: copyError } = await admin.from("mara_drafts")
+        .update(draftCopy)
+        .eq("owner_user_id", user.id).eq("id", id);
+      if (copyError) throw new DraftCopySaveError();
+    }
+
+    const { error: completeError } = await admin.from("mara_media_generations").update({
       provider: config.provider,
       storage_path: storagePath,
       mime_type: result.mimeType,
@@ -484,29 +691,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       completed_at: new Date().toISOString(),
       error_code: null,
     }).eq("id", generationId).eq("owner_user_id", user.id);
-
-    if (previousStoragePath && previousStoragePath !== storagePath) {
-      await removePostAssetObject(admin, user.id, previousStoragePath);
+    if (completeError) {
+      const check = await admin.from("mara_media_generations")
+        .select("status")
+        .eq("id", generationId).eq("owner_user_id", user.id)
+        .maybeSingle();
+      if (check.error || (check.data as { status?: string | null } | null)?.status !== "completed") {
+        completionWriteFailed = true;
+      }
     }
-
-    // Initial Create with MARA still saves generated copy after its visual.
-    // Regeneration has no copy write at all, including when another tab edited it.
-    if (!preserveCopy) {
-      const { error: copyError } = await admin.from("mara_drafts")
-        .update(draftCopy)
-        .eq("owner_user_id", user.id).eq("id", id);
-      if (copyError) throw new DraftCopySaveError();
-    }
-
-    await confirmReservation(admin, user.id, generationId).catch(() => null);
-    await syncPostToCalendar(admin, user.id, id).catch(() => null);
-    const updated = await getPostDraft(admin, user.id, id);
-    return Response.json({
-      post: updated,
-      message: preserveCopy
-        ? "The visual was generated. Your saved title and caption were kept. Nothing was published."
-        : "MARA wrote the copy and generated the visual. It is stored privately in Voom. Nothing was published.",
-    });
   } catch (reason) {
     if (!providerAttemptRecorded) {
       await recordUsageSafely(usageRecorder, {
@@ -517,9 +710,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
     }
     const code = reason instanceof MediaError ? reason.code : "unavailable";
-    await releaseReservationOnFailure(admin, user.id, generationId).catch(() => null);
-    await admin.from("mara_media_generations").update({ status: "failed", error_code: code, provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null })
+    const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
+    const { error: markFailedError } = await admin.from("mara_media_generations").update({ status: "failed", error_code: code, provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null })
       .eq("id", generationId).eq("owner_user_id", user.id);
+    if (!refunded || markFailedError) {
+      return unresolvedRefundResponse(503);
+    }
     if (reason instanceof DraftCopySaveError) {
       return Response.json({
         post: await getPostDraft(admin, user.id, id),
@@ -540,4 +736,34 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       error: "The visual could not be generated, so nothing was changed. Your draft is unchanged. Please retry.",
     }, { status: 503 });
   }
+
+  // Post-completion: visual (and copy, when applicable) are already persisted.
+  // Cleanup, settlement, calendar sync, and draft reload failures must never
+  // enter the failure/refund catch block or authorize a premature key reset.
+  if (previousStoragePathToRemove && !completionWriteFailed) {
+    await removePostAssetObject(admin, user.id, previousStoragePathToRemove).catch(() => null);
+  }
+  const settled = await confirmAndVerifySettlement(admin, user.id, generationId);
+  await syncPostToCalendar(admin, user.id, id).catch(() => null);
+  if (completionWriteFailed || !settled) {
+    return unresolvedSettlementResponse();
+  }
+  let updated;
+  try {
+    updated = await getPostDraft(admin, user.id, id);
+  } catch {
+    return Response.json(
+      {
+        error: "MARA saved your visual, but Voom couldn't reload the post just now. Please refresh — you won't be charged twice.",
+        idempotencyReset: false,
+      },
+      { status: 503 },
+    );
+  }
+  return Response.json({
+    post: updated,
+    message: preserveCopy
+      ? "The visual was generated. Your saved title and caption were kept. Nothing was published."
+      : "MARA wrote the copy and generated the visual. It is stored privately in Voom. Nothing was published.",
+  });
 }
