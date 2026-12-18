@@ -6,9 +6,18 @@ import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { getQueueItemForDraft } from "@/lib/instagram/publish-queue";
 import { loadPerformanceReport } from "@/lib/performance/data";
 import { getPostDraft } from "@/lib/post/server-data";
-import { readPostOnceTikTokConnectionForNotice } from "@/lib/postonce/connect";
-import { postOnceTikTokNoticeText, tikTokConnectionNotice } from "@/lib/postonce/connection-notice";
+import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+import {
+  canConnectTikTok,
+  postOnceInactiveNoticeText,
+  postOnceReconnectNoticeText,
+  postOnceTikTokNoticeText,
+  tikTokConnectionNotice,
+  tikTokNotConnectedNoticeText,
+  type TikTokConnectionNotice,
+} from "@/lib/postonce/connection-notice";
 import { safeTikTokPostUrl } from "@/lib/postonce/failure-copy";
+import { hasPostOnceTikTokRelease, readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import { fromPost, fromSocial, loadLibraryTimeZone, loadLinkedInDetail, readDraftKind, type ContentItem } from "@/lib/voom/content-library";
@@ -75,14 +84,31 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
   const caption = post ? post.composedCaption : social!.caption;
   const description = social?.description ?? null;
   const connection = readiness.find((entry) => entry.channel === item.channel);
-  // TikTok only: a verified PostOnce connection replaces the "isn't connected"
-  // warning with provider-specific wording. Read only when direct TikTok is
-  // known to be missing; an unreadable PostOnce status keeps the warning.
-  const tikTokNotice = item.channel === "tiktok" && connection && !connection.connected
-    ? tikTokConnectionNotice({ directConnected: false, postOnce: await readPostOnceTikTokConnectionForNotice(admin, user.id) })
-    : null;
+  // TikTok only: an active, released PostOnce connection replaces the "isn't
+  // connected" warning with provider-specific wording. A connected row whose
+  // workspace release is missing or revoked explains that publishing is not
+  // active yet; an unreadable or disabled status keeps the warning.
+  let tikTokNotice: TikTokConnectionNotice | null = null;
+  if (item.channel === "tiktok" && connection && !connection.connected) {
+    const postOnceAvailable = isPostOnceTikTokAvailable();
+    const [postOnce, postOnceReleased] = await Promise.all([
+      readPostOnceTikTokSummary(admin, user.id, postOnceAvailable),
+      hasPostOnceTikTokRelease(admin, user.id, postOnceAvailable),
+    ]);
+    tikTokNotice = tikTokConnectionNotice({
+      directConnected: false,
+      directConfigured: connection.configured,
+      postOnce,
+      postOnceAvailable,
+      postOnceReleased,
+    });
+  }
   const viaPostOnce = tikTokNotice?.kind === "postonce" ? tikTokNotice : null;
+  const postOnceInactive = tikTokNotice?.kind === "postonce_inactive" ? tikTokNotice : null;
+  const postOnceReconnect = tikTokNotice?.kind === "postonce_reconnect" ? tikTokNotice : null;
+  const tikTokNotConnected = tikTokNotice?.kind === "not_connected" ? tikTokNotice : null;
   const notConnected = connection && !connection.connected && !viaPostOnce;
+  const showTikTokConnect = canConnectTikTok(tikTokNotice);
   const goesLive = item.scheduledAt ? formatWhen(item.scheduledAt) : null;
 
   const history: { title: string; detail: string; tone: string }[] = [];
@@ -148,16 +174,43 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
       {viaPostOnce && (
         <div role="status" className="mb-5 flex min-w-0 items-start gap-3 rounded-[18px] border border-line bg-surface-2 px-5 py-4 text-[14.5px] text-text">
           <Icon name="check" size={18} className="mt-0.5 shrink-0 text-text-2" />
-          <span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span>
+          <span>{postOnceTikTokNoticeText(viaPostOnce.username, viaPostOnce.directConfigured)}</span>
         </div>
       )}
-      {notConnected && (
+      {postOnceInactive && (
         <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">
             <Icon name="warn" size={18} className="mt-0.5 shrink-0 text-[var(--coral)]" />
-            <span><b className="font-semibold text-[var(--coral)]">{CHANNEL_NAME[item.channel]} isn’t connected.</b> Voom can’t publish this post until the account is connected.</span>
+            <span><b className="font-semibold text-[var(--coral)]">TikTok isn’t active yet.</b> {postOnceInactiveNoticeText(postOnceInactive.username, postOnceInactive.directConfigured)}</span>
           </p>
-          <Link href={`/app/${item.channel}`} className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">Connect {CHANNEL_NAME[item.channel]}</Link>
+          <Link href="/app/tiktok" className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">{showTikTokConnect ? "Connect TikTok" : "View TikTok"}</Link>
+        </div>
+      )}
+      {postOnceReconnect && (
+        <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">
+            <Icon name="warn" size={18} className="mt-0.5 shrink-0 text-[var(--coral)]" />
+            <span><b className="font-semibold text-[var(--coral)]">TikTok needs reconnection.</b> {postOnceReconnectNoticeText(postOnceReconnect.username, postOnceReconnect.directConfigured)}</span>
+          </p>
+          <Link href="/app/tiktok" className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">Reconnect TikTok</Link>
+        </div>
+      )}
+      {notConnected && !postOnceInactive && !postOnceReconnect && (
+        <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">
+            <Icon name="warn" size={18} className="mt-0.5 shrink-0 text-[var(--coral)]" />
+            {tikTokNotConnected ? (
+              <span>
+                <b className="font-semibold text-[var(--coral)]">{tikTokNotConnected.directConfigured === false && !tikTokNotConnected.postOnceEligible ? "TikTok isn’t configured." : "TikTok isn’t connected."}</b>{" "}
+                {tikTokNotConnectedNoticeText(tikTokNotConnected)}
+              </span>
+            ) : (
+              <span><b className="font-semibold text-[var(--coral)]">{CHANNEL_NAME[item.channel]} isn’t connected.</b> Voom can’t publish this post until the account is connected.</span>
+            )}
+          </p>
+          {(!tikTokNotConnected || showTikTokConnect) && (
+            <Link href={`/app/${item.channel}`} className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">Connect {CHANNEL_NAME[item.channel]}</Link>
+          )}
         </div>
       )}
 
@@ -187,7 +240,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
                   <td className="py-3"><span className="flex items-center gap-2.5 font-semibold text-text"><ChannelGlyph channel={item.channel} size={22} />{CHANNEL_NAME[item.channel]}</span></td>
                   <td className="py-3 text-text-2">{item.typeLabel}</td>
                   <td className="py-3 text-text-2">{libraryClockTime(item.scheduledAt, timeZone)}</td>
-                  <td className="py-3"><StatusChip status={notConnected && item.bucket !== "published" ? "connection_required" : item.state} label={notConnected && item.bucket !== "published" ? "Connect to publish" : item.stateLabel} small /></td>
+                  <td className="py-3"><StatusChip status={notConnected && item.bucket !== "published" ? "connection_required" : item.state} label={notConnected && item.bucket !== "published" ? (postOnceInactive ? "Not active" : postOnceReconnect ? "Reconnect" : tikTokNotConnected && !showTikTokConnect ? (tikTokNotConnected.postOnceState === "unreadable" ? "Status unavailable" : "Not configured") : "Connect to publish") : item.stateLabel} small /></td>
                 </tr>
               </tbody>
             </table>

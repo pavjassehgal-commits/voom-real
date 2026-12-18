@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
-import { postOnceTikTokNoticeText, type TikTokConnectionNotice } from "@/lib/postonce/connection-notice";
+import {
+  canConnectTikTok,
+  postOnceInactiveNoticeText,
+  postOnceReconnectNoticeText,
+  postOnceTikTokNoticeText,
+  tikTokNotConnectedNoticeText,
+  type TikTokConnectionNotice,
+} from "@/lib/postonce/connection-notice";
 import { isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
@@ -28,11 +35,16 @@ export function CreatePreview({ draft, connected, checks, tikTokNotice = null }:
   };
   const approvalCancelled = isInstagramApprovalCancelled(draft);
   const failing = checks.filter((check) => !check.ok).length;
-  // A TikTok draft with a verified PostOnce connection is not "not connected";
-  // direct readiness itself is unchanged and is never shown as connected.
+  // Only an active, released PostOnce connection counts as ready for TikTok;
+  // connected-but-inactive workspaces never display Ready. Direct readiness
+  // itself is unchanged and is never shown as connected.
   const viaPostOnce = draft.channel === "tiktok" && tikTokNotice?.kind === "postonce" ? tikTokNotice : null;
+  const postOnceInactive = draft.channel === "tiktok" && tikTokNotice?.kind === "postonce_inactive" ? tikTokNotice : null;
+  const postOnceReconnect = draft.channel === "tiktok" && tikTokNotice?.kind === "postonce_reconnect" ? tikTokNotice : null;
+  const tikTokNotConnected = draft.channel === "tiktok" && tikTokNotice?.kind === "not_connected" ? tikTokNotice : null;
   const notConnected = connected === false && !viaPostOnce;
   const ready = !approvalCancelled && failing === 0 && !notConnected;
+  const showConnect = draft.channel === "tiktok" && tikTokNotice ? canConnectTikTok(tikTokNotice) : true;
 
   return (
     <div className="min-w-0 pb-24">
@@ -69,25 +81,37 @@ export function CreatePreview({ draft, connected, checks, tikTokNotice = null }:
 
         <aside className="flex min-w-0 flex-col gap-5">
           <section className="voom-card p-5 sm:p-6" aria-labelledby="preview-channels">
-            <h2 id="preview-channels" className="text-[16px] font-semibold text-text">{approvalCancelled ? "Approval cancelled" : "Ready for 1 channel"}</h2>
+            <h2 id="preview-channels" className="text-[16px] font-semibold text-text">{approvalCancelled ? "Approval cancelled" : postOnceInactive ? "Publishing not active" : postOnceReconnect ? "Reconnect required" : "Ready for 1 channel"}</h2>
             <div className="mt-3 flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-3">
                 <ChannelGlyph channel={draft.channel} size={24} />
                 <span className="min-w-0"><span className="block font-semibold text-text">{CHANNEL_NAME[draft.channel]}</span><span className="block truncate text-[12.5px] text-text-2">{draft.typeLabel}</span></span>
               </span>
-              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : notConnected ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : notConnected ? "Not connected" : `${failing} to fix`} small />
+              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : notConnected ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : postOnceInactive ? "Not active" : postOnceReconnect ? "Reconnect" : tikTokNotConnected && !showConnect ? (tikTokNotConnected.postOnceState === "unreadable" ? "Status unavailable" : "Not configured") : notConnected ? "Not connected" : `${failing} to fix`} small />
             </div>
             <p className="mt-4 text-[12.5px] leading-relaxed text-text-3">Each Voom post goes to one channel. To post on another channel, create a separate post for it.</p>
           </section>
           {viaPostOnce && (
             <section role="status" className="rounded-[18px] border border-line bg-surface-2 p-4 text-[13.5px] leading-relaxed text-text">
-              <p className="flex gap-2"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-text-2" /><span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span></p>
+              <p className="flex gap-2"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-text-2" /><span>{postOnceTikTokNoticeText(viaPostOnce.username, viaPostOnce.directConfigured)}</span></p>
             </section>
           )}
-          {notConnected && (
+          {postOnceInactive && (
+            <section role="status" className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
+              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceInactiveNoticeText(postOnceInactive.username, postOnceInactive.directConfigured)}</span></p>
+              <Link href="/app/tiktok" className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">{showConnect ? "Connect TikTok" : "View TikTok"}</Link>
+            </section>
+          )}
+          {postOnceReconnect && (
+            <section role="status" className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
+              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceReconnectNoticeText(postOnceReconnect.username, postOnceReconnect.directConfigured)}</span></p>
+              <Link href="/app/tiktok" className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">Reconnect TikTok</Link>
+            </section>
+          )}
+          {notConnected && !postOnceInactive && !postOnceReconnect && (
             <section className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
-              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{CHANNEL_NAME[draft.channel]} isn’t connected. You can still prepare and approve this post, but Voom can’t publish it until you connect the account.</span></p>
-              <Link href={`/app/${draft.channel}`} className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">Connect {CHANNEL_NAME[draft.channel]}</Link>
+              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{tikTokNotConnected ? tikTokNotConnectedNoticeText(tikTokNotConnected) : `${CHANNEL_NAME[draft.channel]} isn’t connected. You can still prepare and approve this post, but Voom can’t publish it until you connect the account.`}</span></p>
+              {showConnect && <Link href={`/app/${draft.channel}`} className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">Connect {CHANNEL_NAME[draft.channel]}</Link>}
             </section>
           )}
         </aside>
