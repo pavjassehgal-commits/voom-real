@@ -516,9 +516,9 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "tiktok-adapter"],
     "app/api/integrations/postonce/status/route.ts": ["config", "connect"],
     "app/api/social-drafts/[id]/tiktok-post/route.ts": ["config", "post-sheet", "tiktok-adapter"],
-    // Draft screens: a verified PostOnce connection replaces "TikTok isn't connected" (DB read only).
-    "app/app/(shell)/content/[id]/page.tsx": ["connect", "connection-notice", "failure-copy"],
-    "lib/voom/create-draft.ts": ["connect", "connection-notice"],
+    // Draft screens: read-only PostOnce summary/release replaces "TikTok isn't connected" only when active.
+    "app/app/(shell)/content/[id]/page.tsx": ["config", "connection-notice", "failure-copy", "in-flight"],
+    "lib/voom/create-draft.ts": ["config", "connection-notice", "in-flight"],
     "components/voom/create/CreatePreview.tsx": ["connection-notice"],
     // Phase 4: read-only PostOnce connection/queue summaries and client-safe failure/label copy (no sending, no secrets).
     "app/app/(shell)/connections/page.tsx": ["config", "in-flight"],

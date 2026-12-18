@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { isPostOnceTikTokAvailable } from "./config.ts";
 import type { PostOnceNoticeConnection } from "./connection-notice.ts";
+import { hasPostOnceTikTokRelease, readPostOnceTikTokSummary } from "./in-flight.ts";
 import { PostOnceAdapterError, type PostOnceTikTokAdapter } from "./tiktok-adapter.ts";
 import { postOnceExternalUserId } from "./tenant.ts";
 import type { PostOnceDb } from "./tiktok-routing.ts";
@@ -130,17 +131,30 @@ export async function getPostOnceConnectionStatus(db: PostOnceDb, ownerId: strin
 
 /**
  * The owner's PostOnce connection for the draft screens' TikTok message.
- * One owner-scoped database read, no PostOnce API call, no credentials. A
- * failed read is "unreadable" and is never shown as connected.
+ * Owner- and business-scoped DB read via `readPostOnceTikTokSummary` and
+ * `hasPostOnceTikTokRelease` (no PostOnce API call, no credentials). Fails
+ * closed to "unavailable" when adapter/routing is disabled, "inactive" when a
+ * connection row has no active release (missing or revoked), and "unreadable"
+ * on read failure.
  */
 export async function readPostOnceTikTokConnectionForNotice(
-  db: PostOnceDb, ownerId: string, env: Record<string, string | undefined> = process.env,
+  db: PostOnceDb,
+  ownerId: string,
+  env: Record<string, string | undefined> = process.env,
+  businessId?: string | null,
 ): Promise<PostOnceNoticeConnection> {
-  if (!isPostOnceTikTokAvailable(env)) return { state: "unavailable" };
-  try {
-    const status = await getPostOnceConnectionStatus(db, ownerId);
-    return status.connected ? { state: "connected", username: status.username } : { state: "not_connected" };
-  } catch {
-    return { state: "unreadable" };
+  const enabled = isPostOnceTikTokAvailable(env);
+  if (!enabled) return { state: "unavailable" };
+  const [summary, released] = await Promise.all([
+    readPostOnceTikTokSummary(db, ownerId, enabled, businessId),
+    hasPostOnceTikTokRelease(db, ownerId, enabled, businessId),
+  ]);
+  if (summary.state === "connected") {
+    return released ? { state: "connected", username: summary.username } : { state: "inactive", username: summary.username };
   }
+  if (summary.state === "reconnect_required") {
+    return released ? { state: "reconnect_required", username: summary.username } : { state: "inactive", username: summary.username };
+  }
+  if (summary.state === "inactive") return { state: "inactive", username: summary.username };
+  return { state: summary.state };
 }

@@ -168,7 +168,7 @@ export default async function ConnectionsPage() {
           subline={tikTokDirectConnected
             ? "Publishing scope granted (video.publish)"
             : tikTokPostOnceConnected
-              ? "Connected through PostOnce · direct TikTok not connected"
+              ? `Connected through PostOnce · ${tikTok?.configured ? "direct TikTok not connected" : "direct TikTok not configured"}`
               : tikTokPostOnceOffered && !tikTok?.configured
                 ? "Available through PostOnce"
                 : null}
@@ -181,7 +181,7 @@ export default async function ConnectionsPage() {
                 ? "Real TikTok publishing is available: connect your account to publish videos through Voom's durable queue. Until you connect, TikTok content can be planned, approved and scheduled inside Voom — nothing is published."
                 : tikTokPostOnceOffered
                   ? "Connect your TikTok account through PostOnce to confirm and publish videos. Voom's direct TikTok integration is not configured yet, so publishing goes through PostOnce."
-                  : "Planning connected: TikTok-native videos with caption, concept and script. The server-side TikTok integration is not configured yet, so nothing is published to TikTok."}
+                  : "Planning only: TikTok-native videos with caption, concept and script. The server-side TikTok integration is not configured yet, so nothing is published to TikTok."}
           warning={tikTokNeedsReconnect
             ? (tikTokPostOnceReconnect
               ? "Your PostOnce TikTok connection needs attention. Reconnect to keep scheduled videos publishing."
@@ -213,7 +213,7 @@ export default async function ConnectionsPage() {
             ? `Approved, scheduled Shorts and videos publish through the durable YouTube queue; Published appears only after YouTube confirms the video is processed.${youTube && !youTube.projectAudited ? " Uploads use YouTube's default daily quota until Voom's API project completes Google's compliance audit — Voom reports the privacy YouTube actually applied." : ""}`
             : youTube?.configured
               ? "Real YouTube publishing is available: connect your channel to publish Shorts and full videos through Voom's durable queue. Until you connect, YouTube content can be planned, approved and scheduled inside Voom — nothing is published."
-              : "Planning connected: Shorts and full videos with title, description, concept and outline. The server-side YouTube integration is not configured yet, so nothing is published to YouTube."}
+              : "Planning only: Shorts and full videos with title, description, concept and outline. The server-side YouTube integration is not configured yet, so nothing is published to YouTube."}
           warning={needsAttention(youTube?.status) ? "YouTube access stopped working. Reconnect to keep scheduled videos publishing." : null}
           action={!youTube?.configured ? null
             : youTubeConnected ? { href: "/app/youtube", label: "Manage", primary: false }
@@ -224,7 +224,7 @@ export default async function ConnectionsPage() {
           identity={linkedIn?.displayName ?? null} subline="Personal profile · text posts" facts={null}
           description={linkedInConfig || linkedIn?.connected
             ? "Connect your personal LinkedIn profile. Each text post requires your explicit review and approval. Company Pages, images and videos are not supported yet."
-            : "Planning connected: personal-profile text posts drafted for your explicit review and approval. The server-side LinkedIn integration is not configured yet. Company Pages, images and videos are not supported yet."}
+            : "Planning only: personal-profile text posts drafted for your explicit review and approval. The server-side LinkedIn integration is not configured yet. Company Pages, images and videos are not supported yet."}
           warning={linkedInConfig && !linkedIn
             ? "LinkedIn status could not be read. Refresh before publishing."
             : needsAttention(linkedIn?.status)
