@@ -71,7 +71,7 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name === 'react') return hooks;
       if (name === 'react/jsx-runtime') return jsx;
       if (name.endsWith('/modal')) return {useModal:()=>({close:()=>closes++,open:node=>opened.push(node)})};
-      if (name.endsWith('/store')) return {useVoomState:()=>({timeZone,ownerId:"A"})};
+      if (name.endsWith('/store')) return {useVoomState:()=>({timeZone,ownerId:"A"}),useIgConnectedOptional:()=>null};
       if (name.endsWith('/plan-attention-read')) return planReader;
       if (name.endsWith('/cadence')) return cadence;
       if (name.endsWith('/attention')) return attention;

@@ -710,6 +710,19 @@ export function useVoomState(): VoomStateValue {
   return ctx;
 }
 
+/**
+ * Instagram connection for components that must not claim auto-publish when
+ * the channel is disconnected. Unlike useVoomState this never throws: outside
+ * a VoomProvider (isolated test renders) it reports "not confirmed" (null),
+ * which callers treat exactly like a disconnected channel — the safe default.
+ * The provider already syncs /api/integrations/instagram/status, so this adds
+ * no network traffic of its own.
+ */
+export function useIgConnectedOptional(): boolean | null {
+  const ctx = useContext(StateCtx);
+  return ctx ? ctx.igConnected : null;
+}
+
 export function useVoomActions(): VoomActions {
   const ctx = useContext(ActionsCtx);
   if (!ctx) throw new Error("useVoomActions must be used inside VoomProvider");

@@ -1,4 +1,13 @@
 import type { BrandAsset, BrandColours } from '@/lib/brand/assets-client';
+import { checkWebsiteUrl } from '@/lib/brand/website';
+
+/** Customer-language wording shared by the blocker and the inline field error. */
+const SITE_INVALID_MESSAGE = 'Enter a full website address, like https://yourbusiness.ae.';
+/** Optional means empty is fine; a typed address must actually be a public web address. */
+function siteIsInvalid(site: string | null | undefined): boolean {
+  const typed = (site ?? '').trim();
+  return Boolean(typed) && !checkWebsiteUrl(typed).ok;
+}
 
 export const SETUP_STEPS = ['Show MARA your business', 'Did MARA get it right?', 'Where and how often?'] as const;
 export const SETUP_DRAFT_KEY = 'onboarding_setup_v1';
@@ -14,6 +23,10 @@ export function emptySetupDraft(displayName = ''): SetupDraft {
     weekNote: '', assets: [], colours: null, unconfirmedFacts: []};
 }
 export function setupBlocker(draft: SetupDraft, step = draft.step): string | null {
+  // A typed website must be valid even when the description already satisfies
+  // this step — an invalid address is shown beside the field, never accepted
+  // silently. Empty stays valid (the field is optional).
+  if (step === 0 && siteIsInvalid(draft.site)) return SITE_INVALID_MESSAGE;
   if (step === 0 && !draft.site.trim() && draft.description.trim().split(/\s+/).filter(Boolean).length < 5) return 'Add a website or describe your business in a sentence or two.';
   if (step >= 1) {
     if (!draft.name.trim()) return 'Enter your business name.';
@@ -29,13 +42,14 @@ export function setupBlocker(draft: SetupDraft, step = draft.step): string | nul
  * same wording as `setupBlocker`, split by field so each message can render
  * beside the input the moment it applies — never a silent or top-only error.
  */
-export type SetupFieldKey = 'description' | 'name' | 'industry' | 'goal' | 'channels';
+export type SetupFieldKey = 'site' | 'description' | 'name' | 'industry' | 'goal' | 'channels';
 export function setupFieldErrors(draft: SetupDraft, step = draft.step): Partial<Record<SetupFieldKey, string>> {
   // Render-safe: fixtures and restored drafts may predate newer fields, so every
   // read falls back the way `localSetupDraft` merges onto a full default.
   const errors: Partial<Record<SetupFieldKey, string>> = {};
   const description = draft.description ?? '';
   const words = description.trim().split(/\s+/).filter(Boolean).length;
+  if (step === 0 && siteIsInvalid(draft.site)) errors.site = SITE_INVALID_MESSAGE;
   if (step === 0 && !(draft.site ?? '').trim() && words < 5) errors.description = 'Add a website or describe your business in a sentence or two.';
   if (step >= 1) {
     if (!(draft.name ?? '').trim()) errors.name = 'Enter your business name.';

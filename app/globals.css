@@ -668,7 +668,9 @@ body::before {
   --brand-soft-2: #f8f7ff;
   --brand-tile: #e6e2ff;
   --brand-line: #d6d0ff;
-  --create: linear-gradient(95deg, #8645fa 0%, #a944f3 50%, #cc40ea 100%);
+  /* Primary create gradient — darkened pink end so white button text keeps
+     ≥4.5:1 contrast across the whole gradient (Phase 4B acceptance). */
+  --create: linear-gradient(95deg, #8645fa 0%, #a041e7 50%, #b438ce 100%);
   --hero: radial-gradient(120% 140% at 85% 0%, #7b3fb0 0%, transparent 55%),
           linear-gradient(150deg, #4a35a0 0%, #3a2a7a 45%, #241c3a 100%);
 

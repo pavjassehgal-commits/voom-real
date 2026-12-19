@@ -341,7 +341,7 @@ export function OnboardingWizard({ visionEnabled = false, completedOnServer = fa
           <ol className="hidden items-start gap-2 xl:flex" aria-label="Setup progress">
             {OB_STEPS.map((label, index) => (
               <li key={label} className="w-[74px] text-center" aria-current={index === st ? "step" : undefined} title={label}>
-                <span className={cx("block h-[4px] rounded-full", index < st ? "bg-[#9a7cf6]" : index === st ? "bg-[linear-gradient(90deg,#8645fa,#b14cf0)]" : "bg-[var(--surface-3)]")} />
+                <span className={cx("block h-[4px] rounded-full", index < st ? "bg-[#9a7cf6]" : index === st ? "bg-[linear-gradient(90deg,#8645fa,#b438ce)]" : "bg-[var(--surface-3)]")} />
                 <span className={cx("mt-1.5 block truncate text-[11px]", index === st ? "font-semibold text-[var(--brand)]" : "text-text-3")}>
                   {index < st && <Icon name="check" size={10} className="mr-0.5 inline align-[-1px]" />}
                   {index + 1}. {label}
@@ -354,7 +354,7 @@ export function OnboardingWizard({ visionEnabled = false, completedOnServer = fa
           </span>
         </div>
         <div className="h-[3px] bg-[var(--surface-3)] xl:hidden" aria-hidden="true">
-          <div className="h-full bg-[linear-gradient(90deg,#8645fa,#b14cf0)] transition-all" style={{ width: `${((st + 1) / OB_STEPS.length) * 100}%` }} />
+          <div className="h-full bg-[linear-gradient(90deg,#8645fa,#b438ce)] transition-all" style={{ width: `${((st + 1) / OB_STEPS.length) * 100}%` }} />
         </div>
       </header>
 

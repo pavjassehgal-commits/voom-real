@@ -339,7 +339,7 @@ export default function SettingsPage() {
                     : creditSummary ? <>
                       <div className="mt-2 flex items-baseline gap-2"><span className="text-[26px] font-bold tracking-[-0.03em] text-text">{creditSummary.remaining}</span><span className="text-[14px] text-text-2">remaining</span></div>
                       <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={creditSummary.used} aria-label="Credits used">
-                        <div className="h-full rounded-full bg-[linear-gradient(90deg,#8645fa,#cc40ea)]" style={{ width: `${Math.min(100, (creditSummary.used / Math.max(1, total)) * 100)}%` }} />
+                        <div className="h-full rounded-full bg-[linear-gradient(90deg,#8645fa,#b438ce)]" style={{ width: `${Math.min(100, (creditSummary.used / Math.max(1, total)) * 100)}%` }} />
                       </div>
                       <div className="mt-2 flex justify-between text-[12.5px] text-text-2"><span>{creditSummary.used} used</span><span>{total} monthly total</span></div>
                       {creditSummary.adminCreditEligible && <p className="mt-2 text-[12px] text-text-3">{creditSummary.bonusRemaining} gifted credits remaining of {creditSummary.bonusGranted} · no expiry · explicitly requested images/videos only. Your automation mode and publishing approvals stay unchanged.</p>}

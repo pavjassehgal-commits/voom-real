@@ -65,22 +65,39 @@ test("post editor next step states what is blocking or what happens next", () =>
   const cancelled = postEditorNextStep({ ...base, approvalCancelled: true });
   assert.match(cancelled, /cannot publish/);
   assert.match(cancelled, /create a new post from Create/);
+  // Auto-publish wording only for a confirmed connection (channelConnected: true).
   assert.match(
-    postEditorNextStep({ ...base, internalState: "approved", scheduled: true }),
+    postEditorNextStep({ ...base, internalState: "approved", scheduled: true, channelConnected: true }),
     /publishes automatically/,
   );
   assert.match(
-    postEditorNextStep({ ...base, internalState: "ready_to_publish", scheduled: true }),
+    postEditorNextStep({ ...base, internalState: "ready_to_publish", scheduled: true, channelConnected: true }),
     /publishes automatically/,
   );
   assert.match(
-    postEditorNextStep({ ...base, scheduled: true }),
+    postEditorNextStep({ ...base, scheduled: true, channelConnected: true }),
     /never before you approve/,
   );
   assert.match(
-    postEditorNextStep({ ...base, internalState: "approved", scheduled: false }),
+    postEditorNextStep({ ...base, internalState: "approved", scheduled: false, channelConnected: true }),
     /Approved without a date/,
   );
+  // Disconnected (or unconfirmed) channel: never claim auto-publish — the
+  // customer gets the real next step, in customer language, instead.
+  for (const disconnected of [false, null, undefined]) {
+    const approved = postEditorNextStep({ ...base, internalState: "approved", scheduled: true, channelConnected: disconnected });
+    assert.doesNotMatch(approved, /publishes automatically/, `no auto-publish claim when connected=${String(disconnected)}`);
+    assert.match(approved, /connect Instagram in Settings → Channels/i);
+    const ready = postEditorNextStep({ ...base, internalState: "ready_to_publish", scheduled: true, channelConnected: disconnected });
+    assert.doesNotMatch(ready, /publishes automatically/);
+    assert.match(ready, /connect Instagram in Settings → Channels/i);
+    const draftScheduled = postEditorNextStep({ ...base, scheduled: true, channelConnected: disconnected });
+    assert.doesNotMatch(draftScheduled, /Voom publishes at the time above/);
+    assert.match(draftScheduled, /never before you approve/);
+    const approvedNoDate = postEditorNextStep({ ...base, internalState: "approved", scheduled: false, channelConnected: disconnected });
+    assert.doesNotMatch(approvedNoDate, /publish automatically/);
+    assert.match(approvedNoDate, /connect Instagram in Settings → Channels/i);
+  }
 });
 
 test("social ladder and next step cover every channel and blocker", () => {
