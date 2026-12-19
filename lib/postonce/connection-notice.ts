@@ -87,49 +87,44 @@ function formatHandle(username: string | null): string {
   return handle ? ` as @${handle}` : "";
 }
 
-/** Distinguishes unconfigured direct TikTok from configured-but-not-connected. */
-export function directTikTokStatusSentence(directConfigured: boolean | null | undefined): string {
-  if (directConfigured === true) return "Voom’s direct TikTok connection is configured, but not connected.";
-  if (directConfigured === false) return "Voom’s direct TikTok connection is not configured.";
-  return "Voom’s direct TikTok account is not connected.";
+/**
+ * Customer-facing connection wording (Phase 4B / B4): one TikTok flow, no
+ * provider names. The plumbing (which adapter carries the send) stays in the
+ * notice *kinds* and fields above for operators; the sentences customers read
+ * only ever talk about their TikTok account and what it can do.
+ */
+
+/** Connected and publishing is active for this workspace. */
+export function postOnceTikTokNoticeText(username: string | null): string {
+  return `Connected${formatHandle(username)} — your TikTok account is ready to publish.`;
 }
 
-/** Provider-specific wording; never implies direct TikTok is connected. */
-export function postOnceTikTokNoticeText(username: string | null, directConfigured: boolean | null | undefined = null): string {
-  return `Connected through PostOnce${formatHandle(username)}. ${directTikTokStatusSentence(directConfigured)}`;
+/** A connection exists, but publishing is not active for this workspace (missing or revoked release). */
+export function postOnceInactiveNoticeText(username: string | null): string {
+  return `Connected${formatHandle(username)}, but TikTok publishing isn’t active for this workspace yet — scheduled videos won’t be sent until it is.`;
 }
 
-/** Wording when a PostOnce connection exists, but publishing is not active (missing or revoked release). */
-export function postOnceInactiveNoticeText(username: string | null, directConfigured: boolean | null | undefined = null): string {
-  return `Connected through PostOnce${formatHandle(username)}, but TikTok publishing through PostOnce is not active for this workspace yet. ${directTikTokStatusSentence(directConfigured)}`;
+/** Publishing is active, but the TikTok connection needs reconnection. */
+export function postOnceReconnectNoticeText(username: string | null): string {
+  return `Your TikTok connection${formatHandle(username)} needs to be reconnected before Voom can publish.`;
 }
 
-/** Wording when PostOnce is active for the workspace, but the TikTok connection needs reconnection. */
-export function postOnceReconnectNoticeText(username: string | null, directConfigured: boolean | null | undefined = null): string {
-  return `Your PostOnce TikTok connection${formatHandle(username)} needs to be reconnected before Voom can publish. ${directTikTokStatusSentence(directConfigured)}`;
-}
-
-/** Wording when neither direct TikTok nor an active PostOnce connection is available. */
+/** Wording when no TikTok connection is available: always names the next action, never the plumbing. */
 export function tikTokNotConnectedNoticeText(
   notice: Extract<TikTokConnectionNotice, { kind: "not_connected" }>,
 ): string {
-  if (notice.directConfigured === true) {
-    if (notice.postOnceEligible) {
-      return "Voom’s direct TikTok connection is configured, but not connected. Connect your TikTok account directly or through PostOnce to publish.";
-    }
-    return "Voom’s direct TikTok connection is configured, but not connected. Connect your TikTok account to publish.";
+  // Connecting is possible: the customer can reach a publishable account.
+  if (notice.directConfigured === true || notice.postOnceEligible) {
+    return "Connect your TikTok account to publish — you can still prepare and approve this post until it’s connected.";
   }
   if (notice.directConfigured === false) {
-    if (notice.postOnceEligible) {
-      return "Voom’s direct TikTok connection is not configured. Connect TikTok through PostOnce to publish.";
-    }
     if (notice.postOnceState === "unavailable") {
-      return "Voom’s direct TikTok connection is not configured, and PostOnce publishing is not enabled on this server yet.";
+      return "TikTok publishing isn’t available yet. You can still prepare and approve this post — nothing is published until it is.";
     }
     if (notice.postOnceState === "unreadable") {
-      return "Voom’s direct TikTok connection is not configured, and your PostOnce connection status could not be verified.";
+      return "Voom couldn’t check your TikTok connection. Try again shortly — you can still prepare and approve this post.";
     }
-    return "Voom’s direct TikTok connection is not configured, and TikTok publishing through PostOnce is not active for this workspace yet.";
+    return "TikTok publishing isn’t active for this workspace yet. You can still prepare and approve this post — scheduled videos won’t be sent until it is.";
   }
   return "You can still prepare and approve this post, but Voom can’t publish it until the account is connected.";
 }

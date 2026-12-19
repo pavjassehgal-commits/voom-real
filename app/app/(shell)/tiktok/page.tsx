@@ -29,7 +29,8 @@ import type { TikTokConnectionView } from "@/lib/tiktok/types";
  *     requires a manual privacy choice with no default, so this page offers
  *     no default privacy, and nothing Autopilot or a campaign approves is sent
  *     to TikTok until the owner confirms it;
- *   - the queue list shows the durable queue's own states (direct and PostOnce).
+ *   - the queue list shows the publishing queue's own states; which adapter
+ *     carried the send stays in the queue API (item.provider) for operators.
  *     "Published" appears only when TikTok's own post-status endpoint returned
  *     PUBLISH_COMPLETE — the provider's own evidence, never Voom's guess;
  *   - performance data is honestly unavailable: Voom requested no analytics
@@ -59,7 +60,7 @@ type QueueItem = {
 const TIKTOK_OAUTH_ERRORS: Record<string, string> = {
   provider_denied: "You cancelled TikTok sign-in or declined a required permission. Nothing was connected.",
   invalid_state: "That TikTok sign-in link expired or was already used. Start the connection again.",
-  not_configured: "Voom's direct TikTok connection isn't configured yet.",
+  not_configured: "TikTok publishing isn't available right now.",
   token_no_refresh: "TikTok didn't grant renewable access. Please reconnect and approve the requested permissions.",
   save_already_linked: "That TikTok account is already connected to another Voom workspace.",
   already_linked: "That TikTok account is already connected to another Voom workspace.",
@@ -158,8 +159,8 @@ function TikTokPageContent() {
       <PageHead
         title="TikTok"
         description={connected
-          ? "Your TikTok account is securely connected. Approved, scheduled items publish through the durable queue — Published appears only after TikTok confirms."
-          : "Connect your TikTok account to publish videos through Voom's durable queue."}
+          ? "Your TikTok account is securely connected. Approved, scheduled items publish automatically — Published appears only after TikTok confirms."
+          : "Connect your TikTok account to publish videos through Voom."}
         actions={connected
           ? <Btn variant="danger" size="sm" onClick={() => open(<DisconnectTikTokModal onDisconnected={() => void load()} />)}>Disconnect</Btn>
           : directConfigured
@@ -236,7 +237,7 @@ function TikTokPageContent() {
       <Card className="mt-3.5 p-4">
         <h2 className="font-display text-lg font-semibold">Publish queue</h2>
         <p className="mt-1 text-xs text-text-3">
-          The durable TikTok queue (times in {timeZone.replaceAll("_", " ")}). Scheduled means approved and waiting
+          Your scheduled TikTok posts (times in {timeZone.replaceAll("_", " ")}). Scheduled means approved and waiting
           for its time — not submitted. Published means TikTok&apos;s own post-status endpoint confirmed it is live.
         </p>
         {loading ? (
@@ -247,7 +248,7 @@ function TikTokPageContent() {
             <Btn variant="outline" size="sm" onClick={() => void load()}>Retry</Btn>
           </div>
         ) : !queue || queue.length === 0 ? (
-          <p className="mt-3 text-sm text-text-3">Nothing on the TikTok queue yet. Open a TikTok Video in Create and choose Post to TikTok.</p>
+          <p className="mt-3 text-sm text-text-3">Nothing scheduled for TikTok yet. Open a TikTok Video in Create and choose Post to TikTok.</p>
         ) : (
           <div className="mt-3 divide-y divide-line">
             {queue.map((item) => {
@@ -264,7 +265,6 @@ function TikTokPageContent() {
                       <Tag tone={item.statusTone === "green" ? "t-green" : item.statusTone === "amber" ? "t-amber" : item.statusTone === "red" ? "t-red" : "t-grey"}>
                         {item.statusLabel}
                       </Tag>
-                      {item.provider === "postonce" ? <Tag tone="t-grey">Via PostOnce</Tag> : null}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-3">
                       <span>{item.publishedAt ? `Published ${formatQueueWhen(item.publishedAt, timeZone)}` : formatQueueWhen(item.scheduledAt, timeZone)}</span>
@@ -302,10 +302,10 @@ function TikTokPageContent() {
           <h2 className="font-display text-lg font-semibold">How TikTok publishing works in Voom</h2>
           <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-text-2">
             <li>1. Plan a TikTok Video in Create or a campaign and attach the video.</li>
-            <li>2. Choose Post to TikTok: review the account, who can view it, interaction settings and disclosures, then confirm. Only then does it join Voom&apos;s durable TikTok queue — one publish identity per item, impossible to double-post.</li>
-            <li>3. At the scheduled time the worker sends your confirmed video automatically (checked every 5 minutes) — interrupted uploads resume, they never restart or duplicate.</li>
+            <li>2. Choose Post to TikTok: review the account, who can view it, interaction settings and disclosures, then confirm. Only then does it join Voom&apos;s TikTok publishing queue — one publish identity per item, impossible to double-post.</li>
+            <li>3. At the scheduled time Voom sends your confirmed video automatically — interrupted uploads resume, they never restart or duplicate.</li>
             <li>4. TikTok processes the video; Voom reports Published only when TikTok confirms the post is live.</li>
-            <li>5. Until Voom&apos;s direct app passes TikTok&apos;s content-sharing audit, direct TikTok posts are restricted to private viewership (SELF_ONLY) — Voom says so plainly and never claims more.</li>
+            <li>5. Until Voom&apos;s app passes TikTok&apos;s content-sharing audit, posts are restricted to private viewership (SELF_ONLY) — Voom says so plainly and never claims more.</li>
           </ul>
         </Card>
       )}

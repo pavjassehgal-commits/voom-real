@@ -18,7 +18,6 @@ import { importApp } from './helpers/rendered-surface.mjs';
 
 const {
   canConnectTikTok,
-  directTikTokStatusSentence,
   postOnceInactiveNoticeText,
   postOnceReconnectNoticeText,
   postOnceTikTokNoticeText,
@@ -167,53 +166,68 @@ test('notice decision covers active, inactive, revoked/unreleased, reconnect, di
   );
 });
 
-test('wording distinguishes direct TikTok not configured from configured-but-not-connected and handles inactive/reconnect', () => {
-  assert.equal(directTikTokStatusSentence(false), 'Voom’s direct TikTok connection is not configured.');
-  assert.equal(directTikTokStatusSentence(true), 'Voom’s direct TikTok connection is configured, but not connected.');
+test('wording is provider-neutral: account identity, the next action, and the not-active promise', () => {
+  assert.equal(
+    postOnceTikTokNoticeText('voom.staging.test'),
+    'Connected as @voom.staging.test — your TikTok account is ready to publish.',
+  );
+  assert.equal(
+    postOnceTikTokNoticeText('@voom.staging.test'),
+    'Connected as @voom.staging.test — your TikTok account is ready to publish.',
+  );
+  assert.equal(
+    postOnceTikTokNoticeText(null),
+    'Connected — your TikTok account is ready to publish.',
+  );
+  assert.equal(
+    postOnceInactiveNoticeText('voom.staging.test'),
+    'Connected as @voom.staging.test, but TikTok publishing isn’t active for this workspace yet — scheduled videos won’t be sent until it is.',
+  );
+  assert.equal(
+    postOnceReconnectNoticeText('voom.staging.test'),
+    'Your TikTok connection as @voom.staging.test needs to be reconnected before Voom can publish.',
+  );
 
-  assert.equal(
-    postOnceTikTokNoticeText('voom.staging.test', false),
-    'Connected through PostOnce as @voom.staging.test. Voom’s direct TikTok connection is not configured.',
-  );
-  assert.equal(
-    postOnceTikTokNoticeText('@voom.staging.test', true),
-    'Connected through PostOnce as @voom.staging.test. Voom’s direct TikTok connection is configured, but not connected.',
-  );
-  assert.equal(
-    postOnceTikTokNoticeText(null, false),
-    'Connected through PostOnce. Voom’s direct TikTok connection is not configured.',
-  );
-  assert.equal(
-    postOnceInactiveNoticeText('voom.staging.test', false),
-    'Connected through PostOnce as @voom.staging.test, but TikTok publishing through PostOnce is not active for this workspace yet. Voom’s direct TikTok connection is not configured.',
-  );
-  assert.equal(
-    postOnceInactiveNoticeText('voom.staging.test', true),
-    'Connected through PostOnce as @voom.staging.test, but TikTok publishing through PostOnce is not active for this workspace yet. Voom’s direct TikTok connection is configured, but not connected.',
-  );
-  assert.match(postOnceReconnectNoticeText('voom.staging.test', false), /needs to be reconnected.*not configured/i);
-  assert.match(postOnceReconnectNoticeText('voom.staging.test', true), /needs to be reconnected.*configured, but not connected/i);
-
+  // Every connectable state names the same next action, whatever the plumbing.
   assert.match(
     tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: true, postOnceState: 'unavailable', postOnceEligible: false }),
-    /configured, but not connected/,
-  );
-  assert.match(
-    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'unavailable', postOnceEligible: false }),
-    /not configured.*not enabled on this server yet/,
+    /Connect your TikTok account to publish/,
   );
   assert.match(
     tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'not_connected', postOnceEligible: true }),
-    /not configured.*Connect TikTok through PostOnce/,
+    /Connect your TikTok account to publish/,
+  );
+  assert.match(
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'unavailable', postOnceEligible: false }),
+    /TikTok publishing isn’t available yet/,
   );
   assert.match(
     tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'not_connected', postOnceEligible: false }),
-    /not configured.*not active for this workspace yet/,
+    /isn’t active for this workspace yet[\s\S]*won’t be sent until it is/,
   );
   assert.match(
     tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'unreadable', postOnceEligible: false }),
-    /not configured.*could not be verified/,
+    /couldn’t check your TikTok connection/,
   );
+  assert.match(
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: null, postOnceState: 'unavailable', postOnceEligible: false }),
+    /You can still prepare and approve this post, but Voom can’t publish it until the account is connected/,
+  );
+
+  // No provider plumbing leaks into any customer sentence.
+  const customerSentences = [
+    postOnceTikTokNoticeText('voom.staging.test'),
+    postOnceInactiveNoticeText('voom.staging.test'),
+    postOnceReconnectNoticeText('voom.staging.test'),
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: true, postOnceState: 'unavailable', postOnceEligible: false }),
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'not_connected', postOnceEligible: true }),
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'unavailable', postOnceEligible: false }),
+    tikTokNotConnectedNoticeText({ kind: 'not_connected', directConfigured: false, postOnceState: 'unreadable', postOnceEligible: false }),
+  ];
+  for (const sentence of customerSentences) {
+    assert.doesNotMatch(sentence, /PostOnce|direct TikTok/i, `customer copy must not name plumbing: ${sentence}`);
+    assert.doesNotMatch(sentence, /is configured|not configured/i, `customer copy must not expose adapter config: ${sentence}`);
+  }
 
   assert.equal(canConnectTikTok({ kind: 'postonce_inactive', username: 'x', directConfigured: false }), false);
   assert.equal(canConnectTikTok({ kind: 'postonce_inactive', username: 'x', directConfigured: true }), true);
@@ -382,7 +396,7 @@ test('Create preview — active PostOnce vs inactive vs reconnect vs disabled vs
     tikTokNotice: tikTokConnectionNotice({ directConnected: false, directConfigured: false, postOnce: { state: 'connected', username: 'voom.staging.test' }, postOnceReleased: true }),
   });
   assert.match(html, />Ready</);
-  assert.match(html, /Connected through PostOnce as @voom\.staging\.test\. Voom’s direct TikTok connection is not configured\./);
+  assert.match(html, /Connected as @voom\.staging\.test — your TikTok account is ready to publish\./);
 
   // Active PostOnce, direct configured but not connected
   html = render(draft('tiktok'), {
@@ -390,7 +404,7 @@ test('Create preview — active PostOnce vs inactive vs reconnect vs disabled vs
     tikTokNotice: tikTokConnectionNotice({ directConnected: false, directConfigured: true, postOnce: { state: 'connected', username: 'voom.staging.test' }, postOnceReleased: true }),
   });
   assert.match(html, />Ready</);
-  assert.match(html, /Voom’s direct TikTok connection is configured, but not connected\./);
+  assert.match(html, /Connected as @voom\.staging\.test — your TikTok account is ready to publish\./);
 
   // Connected but inactive workspace (direct not configured): NEVER displays Ready
   html = render(draft('tiktok'), {
@@ -401,8 +415,8 @@ test('Create preview — active PostOnce vs inactive vs reconnect vs disabled vs
   assert.doesNotMatch(html, /Ready for 1 channel/);
   assert.match(html, /Publishing not active/);
   assert.match(html, />Not active</);
-  assert.match(html, /TikTok publishing through PostOnce is not active for this workspace yet/);
-  assert.match(html, /Voom’s direct TikTok connection is not configured\./);
+  assert.match(html, /TikTok publishing isn’t active for this workspace yet/);
+  assert.match(html, /scheduled videos won’t be sent until it is/);
   assert.match(html, /View TikTok/);
   assert.doesNotMatch(html, /Connect TikTok/);
 
@@ -412,7 +426,7 @@ test('Create preview — active PostOnce vs inactive vs reconnect vs disabled vs
     tikTokNotice: tikTokConnectionNotice({ directConnected: false, directConfigured: true, postOnce: { state: 'inactive', username: 'voom.staging.test' }, postOnceReleased: false }),
   });
   assert.doesNotMatch(html, />Ready</);
-  assert.match(html, /Voom’s direct TikTok connection is configured, but not connected\./);
+  assert.match(html, /scheduled videos won’t be sent until it is/);
   assert.match(html, /Connect TikTok/);
 
   // Reconnect required
@@ -430,7 +444,7 @@ test('Create preview — active PostOnce vs inactive vs reconnect vs disabled vs
     tikTokNotice: tikTokConnectionNotice({ directConnected: false, directConfigured: false, postOnce: { state: 'unavailable' }, postOnceAvailable: false, postOnceReleased: false }),
   });
   assert.doesNotMatch(html, />Ready</);
-  assert.match(html, />Not configured</);
+  assert.match(html, />Unavailable</);
   assert.doesNotMatch(html, /Connect TikTok/);
 
   // Disabled PostOnce + direct configured: shows Not connected + Connect TikTok
@@ -464,7 +478,8 @@ test('pages and loader wire summary/release checks, directConfigured, and Planni
   const connections = await readFile(new URL('../app/app/(shell)/connections/page.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(connections, /Planning connected:/, 'connections page must not say "Planning connected:"');
   assert.equal((connections.match(/Planning only:/g) ?? []).length, 3);
-  assert.match(connections, /direct TikTok not connected.*direct TikTok not configured/);
+  assert.match(connections, /Your TikTok account is connected and ready to publish/);
+  assert.doesNotMatch(connections, /Connected via PostOnce|Connected through PostOnce/);
 
   const page = await readFile(new URL('../app/app/(shell)/content/[id]/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /readPostOnceTikTokSummary\(admin, user\.id, postOnceAvailable\)/);

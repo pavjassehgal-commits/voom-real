@@ -330,7 +330,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
         <div role="status" className="mb-3.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber">
           {draft.channel === "tiktok"
-            ? "Use Post to TikTok to review the account, who can view the video, interaction settings and disclosures, then confirm. Voom sends nothing to TikTok without that confirmation, and reports Published only after TikTok's own post status confirms it — approval is never publication. Visibility follows the account and posting path you select (direct unaudited TikTok apps allow private Only me posts; PostOnce offers the options TikTok allows for your account)."
+            ? "Use Post to TikTok to review the account, who can view the video, interaction settings and disclosures, then confirm. Voom sends nothing to TikTok without that confirmation, and reports Published only after TikTok's own post status confirms it — approval is never publication. Visibility follows what TikTok allows for this account (while Voom's app is unaudited, posts are restricted to private Only me viewership)."
             : "Approving with a schedule puts this video on Voom's durable YouTube publish queue. The worker uploads at the scheduled time and Voom reports Published only after YouTube confirms the video is processed — approval is never publication."}
         </div>
 

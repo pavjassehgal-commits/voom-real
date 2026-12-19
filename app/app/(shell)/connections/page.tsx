@@ -153,7 +153,7 @@ export default async function ConnectionsPage() {
           name="TikTok"
           selected={selected.has("tiktok")}
           {...(tikTokDirectConnected ? { tone: "green", status: "Connected" }
-            : tikTokPostOnceConnected ? { tone: "green", status: "Connected via PostOnce" }
+            : tikTokPostOnceConnected ? { tone: "green", status: "Connected" }
             : !tikTok && postOnce.state !== "reconnect_required" ? { tone: "grey", status: "Status unavailable" }
             : tikTokNeedsReconnect ? { tone: "amber", status: "Needs attention" }
             : tikTok?.configured || tikTokPostOnceOffered ? { tone: "grey", status: "Not connected" }
@@ -161,33 +161,31 @@ export default async function ConnectionsPage() {
           identity={tikTokDirectConnected
             ? (tikTok?.creatorUsername ? `@${tikTok.creatorUsername}` : tikTok?.displayName ?? null)
             : tikTokPostOnceConnected
-              ? (postOnce.username ? `@${postOnce.username}` : "Connected through PostOnce")
+              ? (postOnce.username ? `@${postOnce.username}` : null)
               : tikTokPostOnceReconnect
-                ? (postOnce.username ? `@${postOnce.username}` : "PostOnce TikTok account")
+                ? (postOnce.username ? `@${postOnce.username}` : null)
                 : (tikTok?.creatorUsername ? `@${tikTok.creatorUsername}` : tikTok?.displayName ?? null)}
           subline={tikTokDirectConnected
             ? "Publishing scope granted (video.publish)"
             : tikTokPostOnceConnected
-              ? `Connected through PostOnce · ${tikTok?.configured ? "direct TikTok not connected" : "direct TikTok not configured"}`
+              ? "Your TikTok account is connected and ready to publish"
               : tikTokPostOnceOffered && !tikTok?.configured
-                ? "Available through PostOnce"
+                ? "TikTok publishing is available — connect your account to publish"
                 : null}
           facts={null}
           description={tikTokDirectConnected
             ? `Approved, scheduled videos publish through the durable TikTok queue; Published appears only after TikTok's own post-status confirms.${tikTok && !tikTok.appAudited ? " TikTok currently restricts unaudited-app posts to private (Only me) viewership — Voom reports exactly what TikTok accepts." : ""}`
             : tikTokPostOnceConnected
-              ? `Approved, scheduled videos can publish to TikTok through PostOnce (up to 1/day Free, 3/day Pro, 10/day Max, within active workspace ceilings).${tikTok?.configured ? "" : " Voom's direct TikTok integration is not configured yet."}`
+              ? `Approved, scheduled videos publish to your connected TikTok account (up to 1/day Free, 3/day Pro, 10/day Max, within active workspace ceilings).`
               : tikTok?.configured
                 ? "Real TikTok publishing is available: connect your account to publish videos through Voom's durable queue. Until you connect, TikTok content can be planned, approved and scheduled inside Voom — nothing is published."
                 : tikTokPostOnceOffered
-                  ? "Connect your TikTok account through PostOnce to confirm and publish videos. Voom's direct TikTok integration is not configured yet, so publishing goes through PostOnce."
+                  ? "Connect your TikTok account to confirm and publish videos. Until you connect, TikTok content can be planned, approved and scheduled inside Voom — nothing is published."
                   : "Planning only: TikTok-native videos with caption, concept and script. The server-side TikTok integration is not configured yet, so nothing is published to TikTok."}
           warning={tikTokNeedsReconnect
-            ? (tikTokPostOnceReconnect
-              ? "Your PostOnce TikTok connection needs attention. Reconnect to keep scheduled videos publishing."
-              : "TikTok access stopped working. Reconnect to keep scheduled videos publishing.")
+            ? "TikTok access stopped working. Reconnect to keep scheduled videos publishing."
             : !tikTokDirectConnected && tikTokPostOnceInactive
-              ? "TikTok publishing through PostOnce is not currently active for this workspace. Scheduled PostOnce videos will not be sent."
+              ? "TikTok publishing is not currently active for this workspace. Scheduled videos will not be sent until it is."
               : null}
           action={!tikTok?.configured && !tikTokPostOnceOffered && !tikTokPostOnceInactive ? null
             : tikTokConnected ? { href: "/app/tiktok", label: "Manage", primary: false }

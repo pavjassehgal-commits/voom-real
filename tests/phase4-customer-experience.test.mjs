@@ -301,7 +301,8 @@ test("Phase 4 (H/J/K): Connections short-circuits PostOnce, Results links to con
   assert.match(conn, /hasPostOnceTikTokRelease\(admin, user\.id, postOnceAvailable, data\.business\.id\)/);
   assert.match(conn, /readPostOnceTikTokSummary\(admin, user\.id, postOnceAvailable, data\.business\.id\)/);
   assert.doesNotMatch(conn, /lib\/postonce\/pilot/);
-  assert.match(conn, /Connected via PostOnce/);
+  assert.match(conn, /tikTokPostOnceConnected \? \{ tone: "green", status: "Connected" \}/);
+  assert.doesNotMatch(conn, /Connected via PostOnce/);
 
   const perf = read("components/voom/performance/PerformanceView.tsx");
   assert.match(perf, /\/app\/content\/\$\{item\.draftId\}/);
