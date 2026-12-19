@@ -210,7 +210,7 @@ test('INSTALL: the stop starts ENGAGED; nothing is claimed; tables and functions
 });
 
 // ================================================================= GRANT
-test('GRANT: only for an approved, consented, SELF_ONLY, never-sent row on the owner\'s connected account; one live grant at a time', async (t) => {
+test('GRANT: only for an approved, consented, never-sent row with explicit valid settings (0103) on the owner\'s connected account; one live grant at a time', async (t) => {
   await tx(t);
   const q = await queuedRow();
   for (const [over, re] of [
@@ -221,11 +221,17 @@ test('GRANT: only for an approved, consented, SELF_ONLY, never-sent row on the o
     [{ expires: new Date(Date.now() + 25 * H).toISOString() }, /authorization_invalid/],
     [{ expires: new Date(Date.now() + 60 * 1000).toISOString() }, /authorization_invalid/],
   ]) await rejects(GRANT_SQL, grantArgs(q, over), re);
-  // Anything but SELF_ONLY with every interaction off is refused.
-  const pub = await queuedRow(OWNER, { privacyLevel: 'FOLLOWER_OF_CREATOR' });
-  await rejects(GRANT_SQL, grantArgs(pub), /queue_mismatch/);
-  const comments = await queuedRow(OWNER, { disableComment: false });
-  await rejects(GRANT_SQL, grantArgs(comments), /queue_mismatch/);
+  // 0103: audited public posting — a non-private row with interactions on can be granted ...
+  const pub = await queuedRow(OWNER, { privacyLevel: 'FOLLOWER_OF_CREATOR', disableComment: false });
+  const pubId = await grant(pub);
+  assert.equal((await one("select revoke_postonce_tiktok_send_authorization($1,'test_next') ok", [pubId])).ok, true);
+  // ... but every setting must be explicit and valid, and branded content is never private.
+  for (const set of ['privacy_level = null', 'disable_comment = null', 'disable_duet = null', 'disable_stitch = null',
+    'brand_content_toggle = null', 'brand_organic_toggle = null', 'is_aigc = null', 'brand_content_toggle = true']) {
+    const bad = await queuedRow(OWNER);
+    await withTriggersOff(() => rows(`update postonce_tiktok_publish_queue set ${set} where id=$1`, [bad.row.id]));
+    await rejects(GRANT_SQL, grantArgs(bad), /queue_mismatch/);
+  }
   // Another tenant's draft cannot be granted under this owner's account.
   const other = await queuedRow(OTHER, { account: ACCT_OTHER });
   await rejects(GRANT_SQL, grantArgs(other, { account: ACCT }), /draft_mismatch/);
@@ -306,7 +312,8 @@ test('SEND ONCE: one private post, bound to its row; a duplicate request sends n
   assert.deepEqual(r, { claimed: 1, outcome: 'accepted', queueStatus: 'provider_processing' });
   assert.equal(http.requests.length, 1);
   const body = JSON.parse(http.requests[0].body);
-  assert.deepEqual(body.targets, [{ account_id: ACCT, platform_options: { privacy: 'private', comments: false, duet: false, stitch: false, ai_generated: false } }]);
+  assert.deepEqual(body.targets, [{ account_id: ACCT, platform_options: { privacy: 'private', comments: false, duet: false, stitch: false, ai_generated: false,
+    commercialContent: false, yourBrand: false, brandedContent: false, publish_mode: 'direct' } }]);
   assert.equal(JSON.stringify(r).includes('://'), false, 'no URL in the result');
   assert.equal((await auth(id)).queue_id, q.row.id);
   // Duplicates (sequential and concurrent): nothing left to claim, no new request.

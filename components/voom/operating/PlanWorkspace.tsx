@@ -214,7 +214,7 @@ export function PlanWorkspace({
       {snapshot.selectedChannels.length === 0 && (
         <div role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">
           <p className="font-semibold">Choose your marketing channels</p>
-          <p className="mt-0.5 text-text-2">Select at least one social channel before building your Marketing Plan. <a href="/app/settings" className="font-semibold underline">Update channel preferences</a>.</p>
+          <p className="mt-0.5 text-text-2">Select at least one social channel before building your Marketing Plan. <Link href="/app/settings" className="font-semibold underline">Update channel preferences</Link>.</p>
         </div>
       )}
 
@@ -394,7 +394,7 @@ export function PlanWorkspace({
         <Link href="/app/today" className="font-semibold text-[var(--brand-ink)] hover:underline">Today</Link>,{" "}
         <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link> and the{" "}
         <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
-        {featureVisible("campaigns", campaignsInUse) && <>Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
+        {featureVisible("campaigns", campaignsInUse) && <> Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
         <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.</>}
       </p>
 

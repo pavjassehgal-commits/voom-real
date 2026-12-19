@@ -2,8 +2,9 @@ import "server-only";
 import { accountTimezone } from "./timezone";
 
 import { getPostDraft } from "@/lib/post/server-data";
-import { readPostOnceTikTokConnectionForNotice } from "@/lib/postonce/connect";
+import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
 import { tikTokConnectionNotice, type TikTokConnectionNotice } from "@/lib/postonce/connection-notice";
+import { hasPostOnceTikTokRelease, readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 import { readSocialChannelReadiness } from "@/lib/social/readiness";
 import { getSocialDraft } from "@/lib/social/server-drafts";
 import type { createAdminClient } from "@/utils/supabase/admin";
@@ -24,7 +25,7 @@ export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: s
   }).catch(() => null);
   if (!found) return null;
   const { post, social } = found;
-  const { data: business, error: timezoneError } = await admin.from("businesses").select("timezone").eq("owner_user_id", ownerId).maybeSingle();
+  const { data: business, error: timezoneError } = await admin.from("businesses").select("id,timezone").eq("owner_user_id", ownerId).maybeSingle();
   if (timezoneError || !business) throw new Error("business_timezone_unavailable");
   const timeZone = accountTimezone(business.timezone);
   const readiness = await readSocialChannelReadiness(admin, ownerId).catch(() => []);
@@ -44,13 +45,27 @@ export async function loadCreateDraft(admin: AdminClient, ownerId: string, id: s
     privacy: social!.privacy, madeForKids: social!.madeForKids, tiktokPrivacy: social!.tiktokPrivacy, tiktokConsent: Boolean(social!.tiktokPost),
   };
   const connected = connection ? connection.connected : null;
+  const directConfigured = connection ? connection.configured : null;
   // PostOnce is read only when it could change the message: a TikTok draft
   // whose direct connection is known to be missing.
-  const tikTokNotice = channel === "tiktok"
-    ? tikTokConnectionNotice({
-      directConnected: connected,
-      postOnce: connected === false ? await readPostOnceTikTokConnectionForNotice(admin, ownerId) : null,
-    })
-    : null;
+  let tikTokNotice: TikTokConnectionNotice | null = null;
+  if (channel === "tiktok") {
+    if (connected === false) {
+      const postOnceAvailable = isPostOnceTikTokAvailable();
+      const [postOnce, postOnceReleased] = await Promise.all([
+        readPostOnceTikTokSummary(admin, ownerId, postOnceAvailable, business.id),
+        hasPostOnceTikTokRelease(admin, ownerId, postOnceAvailable, business.id),
+      ]);
+      tikTokNotice = tikTokConnectionNotice({
+        directConnected: false,
+        directConfigured,
+        postOnce,
+        postOnceAvailable,
+        postOnceReleased,
+      });
+    } else {
+      tikTokNotice = tikTokConnectionNotice({ directConnected: connected, directConfigured, postOnce: null });
+    }
+  }
   return { draft, connected, tikTokNotice };
 }

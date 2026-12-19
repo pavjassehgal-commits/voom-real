@@ -1,5 +1,5 @@
 /**
- * Production incident fix: the SynraPay Reel "SynraPay Global Reach Showcase"
+ * Production incident fix: the DemoShop Reel "DemoShop Global Reach Showcase"
  * sat as draft=approved, scheduled 7:15 PM Dubai, mara_media_generations=
  * generating (OpenRouter pending), NO produced asset, NO post_draft_asset,
  * Instagram queue=waiting_for_media — and every UI showed "Scheduled /
@@ -39,7 +39,7 @@ const pub = await import("../lib/instagram/publishing.ts");
 const tz = await import("../lib/voom/timezone.ts");
 
 const TZ = "Asia/Dubai";
-const OWNER = "owner-synrapay";
+const OWNER = "owner-demoshop";
 const DRAFT = "draft-reel-1";
 // 1:00 PM Dubai on 2026-09-13 — well before the scheduled time.
 const NOW = new Date("2026-09-13T09:00:00.000Z");
@@ -175,7 +175,7 @@ function seedIncident(options = {}) {
   if (options.queue !== null) {
     queue.push({
       id: "queue-1", owner_user_id: OWNER, draft_id: DRAFT, calendar_item_id: "cal-1",
-      media_kind: "reel", caption: "SynraPay Global Reach Showcase", scheduled_at: SCHEDULED,
+      media_kind: "reel", caption: "DemoShop Global Reach Showcase", scheduled_at: SCHEDULED,
       status: options.queue ?? "waiting_for_media", attempts: 0, instagram_media_id: null, failure_message: null,
     });
   }
@@ -187,7 +187,7 @@ function seedIncident(options = {}) {
     }],
     mara_drafts: [{
       id: DRAFT, owner_user_id: OWNER, source_plan_id: "plan-1", kind: "reel",
-      title: "SynraPay Global Reach Showcase", content: "Show the Global Reach milestone.",
+      title: "DemoShop Global Reach Showcase", content: "Show the Global Reach milestone.",
       status: "approved", source_plan_item_key: "2026-09-13", proposed_publish_at: SCHEDULED,
       content_version: 1, approved_content_version: 1,
       conversation_id: "conv-1", media_brief: "Clean 9:16 global reach visual.",
@@ -362,7 +362,7 @@ function publishPorts(asset, counters) {
 function flowItem() {
   return {
     id: "queue-1", ownerUserId: OWNER, draftId: DRAFT, mediaKind: "reel",
-    caption: "SynraPay Global Reach Showcase", attempts: 0, containerId: null, instagramMediaId: null,
+    caption: "DemoShop Global Reach Showcase", attempts: 0, containerId: null, instagramMediaId: null,
   };
 }
 

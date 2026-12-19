@@ -64,7 +64,7 @@ function harness(overrides = {}) {
     calls,
     events,
     now: () => clock,
-    async loadDraft() { return { status: "approved", content: "Synrapay caption" }; },
+    async loadDraft() { return { status: "approved", content: "Demoshop caption" }; },
     async loadConnection() {
       return { status: "connected", scopes: ["instagram_business_basic", "instagram_business_content_publish"], tokenExpiresAt: null };
     },
@@ -125,7 +125,7 @@ function harness(overrides = {}) {
 
 const imageItem = (over = {}) => ({
   id: ITEM, ownerUserId: OWNER, draftId: DRAFT, mediaKind: "image",
-  caption: "Synrapay caption", attempts: 1, containerId: null, instagramMediaId: null, ...over,
+  caption: "Demoshop caption", attempts: 1, containerId: null, instagramMediaId: null, ...over,
 });
 
 /** The queue row exactly as PostgreSQL holds it after a parked retry. */
@@ -638,11 +638,11 @@ test("timeline records cannot carry a secret, a signed URL, a caption or a stora
     signedUrl: "https://storage.example/secret.jpg?token=SIGNED-SECRET",
     mediaUrl: "https://storage.example/secret.jpg?token=SIGNED-SECRET",
     storagePath: `${OWNER}/post-assets/abc.jpg`,
-    caption: "Synrapay caption",
+    caption: "Demoshop caption",
     authorization: "Bearer SECRET-ACCESS-TOKEN",
   };
   const serialized = JSON.stringify(buildPublishTimelineRecord("marked_published", hostile, Date.parse(CLAIM_AT)));
-  for (const forbidden of ["SECRET-ACCESS-TOKEN", "SIGNED-SECRET", "https://", "storage.example", "post-assets", "Synrapay", "Bearer"]) {
+  for (const forbidden of ["SECRET-ACCESS-TOKEN", "SIGNED-SECRET", "https://", "storage.example", "post-assets", "Demoshop", "Bearer"]) {
     assert.ok(!serialized.includes(forbidden), `timeline record leaked ${forbidden}: ${serialized}`);
   }
   const record = buildPublishTimelineRecord("marked_published", hostile, Date.parse(CLAIM_AT));

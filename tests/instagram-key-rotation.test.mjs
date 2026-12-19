@@ -20,9 +20,9 @@ const STAGED_RING = { primary: OLD_KEY, next: NEW_KEY, legacy: [] };
 const OLD_ONLY = { primary: OLD_KEY, legacy: [] };
 const NEW_ONLY = { primary: NEW_KEY, legacy: [] };
 
-const SYNRAPAY = "11111111-1111-4111-8111-111111111111";
-const VIBEBLING_A = "22222222-2222-4222-8222-222222222222";
-const VIBEBLING_B = "33333333-3333-4333-8333-333333333333";
+const DEMOSHOP = "11111111-1111-4111-8111-111111111111";
+const DEMOSTORE_A = "22222222-2222-4222-8222-222222222222";
+const DEMOSTORE_B = "33333333-3333-4333-8333-333333333333";
 
 /** Exact original v1 storage shape: bare base64 and key_version=1. */
 function legacyEncrypt(token, key) {
@@ -101,7 +101,7 @@ test("1. a token encrypted with the current old PRIMARY decrypts", () => {
 
 test("2. getInstagramServerCredentials decrypts a NEXT row while PRIMARY is still old", async () => {
   const blob = crypto.encryptInstagramTokenForStagedRotation("IGQV-next-before-cutover", NEW_KEY);
-  const credentials = await dataApi.getInstagramServerCredentials(credentialsDb(blob), SYNRAPAY, STAGED_RING);
+  const credentials = await dataApi.getInstagramServerCredentials(credentialsDb(blob), DEMOSHOP, STAGED_RING);
   assert.equal(credentials.accessToken, "IGQV-next-before-cutover");
   assert.equal(crypto.inspectStoredToken(blob, STAGED_RING).keySource, "next");
 });
@@ -157,10 +157,10 @@ test("3. normal saveInstagramConnection writes with PRIMARY, never NEXT", async 
   };
 
   await dataApi.saveInstagramConnection(db, {
-    ownerId: SYNRAPAY,
+    ownerId: DEMOSHOP,
     instagramUserId: "17841400000000000",
-    username: "synrapay.ai",
-    name: "Synra Pay",
+    username: "example.demo",
+    name: "Demo Shop",
     accountType: "BUSINESS",
     profilePictureUrl: null,
     accessToken: "IGQV-normal-write",
@@ -186,9 +186,9 @@ test("3. normal saveInstagramConnection writes with PRIMARY, never NEXT", async 
 
 test("4. staged dry run reports migratable/already/failed counts and writes nothing", async () => {
   const store = makeStore([
-    primaryRow(SYNRAPAY, "IGQV-old"),
-    stagedRow(VIBEBLING_A, "IGQV-next"),
-    { ownerUserId: VIBEBLING_B, ...crypto.encryptInstagramToken("IGQV-orphan", OTHER_KEY) },
+    primaryRow(DEMOSHOP, "IGQV-old"),
+    stagedRow(DEMOSTORE_A, "IGQV-next"),
+    { ownerUserId: DEMOSTORE_B, ...crypto.encryptInstagramToken("IGQV-orphan", OTHER_KEY) },
   ]);
   const before = structuredClone(store.state);
 
@@ -213,9 +213,9 @@ test("4. staged dry run reports migratable/already/failed counts and writes noth
 
 test("5. real migration re-encrypts all old PRIMARY rows specifically onto NEXT", async () => {
   const tokens = {
-    [SYNRAPAY]: "IGQV-synrapay-token",
-    [VIBEBLING_A]: "IGQV-vibebling-a-token",
-    [VIBEBLING_B]: "IGQV-vibebling-b-token",
+    [DEMOSHOP]: "IGQV-demoshop-token",
+    [DEMOSTORE_A]: "IGQV-demostore-a-token",
+    [DEMOSTORE_B]: "IGQV-demostore-b-token",
   };
   const store = makeStore(Object.entries(tokens).map(([owner, token]) => primaryRow(owner, token)));
 
@@ -238,7 +238,7 @@ test("5. real migration re-encrypts all old PRIMARY rows specifically onto NEXT"
 });
 
 test("6. each planned replacement is round-trip verified with NEXT alone", async () => {
-  const plan = rotation.planRowRotation(primaryRow(SYNRAPAY, "IGQV-verify-next"), STAGED_RING);
+  const plan = rotation.planRowRotation(primaryRow(DEMOSHOP, "IGQV-verify-next"), STAGED_RING);
   assert.equal(plan.result, "migratable");
   assert.equal(plan.next.keyVersion, crypto.STAGED_KEY_VERSION);
   assert.equal(crypto.decryptInstagramToken(plan.next, NEW_ONLY), "IGQV-verify-next");
@@ -249,24 +249,24 @@ test("6. each planned replacement is round-trip verified with NEXT alone", async
 });
 
 test("7. a migrated row remains readable through normal credentials before cutover", async () => {
-  const store = makeStore([primaryRow(SYNRAPAY, "IGQV-before-cutover")]);
+  const store = makeStore([primaryRow(DEMOSHOP, "IGQV-before-cutover")]);
   await rotation.rotateInstagramTokens(store, STAGED_RING);
 
   const credentials = await dataApi.getInstagramServerCredentials(
     credentialsDb(store.state[0]),
-    SYNRAPAY,
+    DEMOSHOP,
     STAGED_RING,
   );
   assert.equal(credentials.accessToken, "IGQV-before-cutover");
 });
 
 test("8. a migrated row remains readable after NEXT becomes PRIMARY and NEXT is absent", async () => {
-  const store = makeStore([primaryRow(SYNRAPAY, "IGQV-after-cutover")]);
+  const store = makeStore([primaryRow(DEMOSHOP, "IGQV-after-cutover")]);
   await rotation.rotateInstagramTokens(store, STAGED_RING);
 
   const credentials = await dataApi.getInstagramServerCredentials(
     credentialsDb(store.state[0]),
-    SYNRAPAY,
+    DEMOSHOP,
     NEW_ONLY,
   );
   assert.equal(credentials.accessToken, "IGQV-after-cutover");
@@ -274,8 +274,8 @@ test("8. a migrated row remains readable after NEXT becomes PRIMARY and NEXT is 
 
 test("9. a second migration run is idempotent and byte-for-byte unchanged", async () => {
   const store = makeStore([
-    primaryRow(SYNRAPAY, "IGQV-a"),
-    primaryRow(VIBEBLING_A, "IGQV-b"),
+    primaryRow(DEMOSHOP, "IGQV-a"),
+    primaryRow(DEMOSTORE_A, "IGQV-b"),
   ]);
 
   const first = await rotation.rotateInstagramTokens(store, STAGED_RING);
@@ -291,12 +291,12 @@ test("9. a second migration run is idempotent and byte-for-byte unchanged", asyn
     failed: 0,
   });
   assert.deepEqual(store.state, afterFirst);
-  assert.deepEqual(store.writes, [SYNRAPAY, VIBEBLING_A]);
+  assert.deepEqual(store.writes, [DEMOSHOP, DEMOSTORE_A]);
 });
 
 test("10. an undecryptable row is failed and left byte-for-byte untouched", async () => {
-  const good = primaryRow(SYNRAPAY, "IGQV-good");
-  const orphan = { ownerUserId: VIBEBLING_A, ...crypto.encryptInstagramToken("IGQV-orphan", OTHER_KEY) };
+  const good = primaryRow(DEMOSHOP, "IGQV-good");
+  const orphan = { ownerUserId: DEMOSTORE_A, ...crypto.encryptInstagramToken("IGQV-orphan", OTHER_KEY) };
   const store = makeStore([good, orphan]);
   const beforeOrphan = structuredClone(store.state[1]);
 
@@ -309,7 +309,7 @@ test("10. an undecryptable row is failed and left byte-for-byte untouched", asyn
 });
 
 test("a per-row RPC failure is counted failed and preserves the original row", async () => {
-  const store = makeStore([primaryRow(SYNRAPAY, "IGQV-atomic")]);
+  const store = makeStore([primaryRow(DEMOSHOP, "IGQV-atomic")]);
   const before = structuredClone(store.state);
   store.writeRow = async () => { throw new Error("database unavailable"); };
 
@@ -320,7 +320,7 @@ test("a per-row RPC failure is counted failed and preserves the original row", a
 });
 
 test("a v1 PRIMARY row is normalized directly to explicit staged v3", () => {
-  const row = { ownerUserId: SYNRAPAY, ...legacyEncrypt("IGQV-v1-primary", OLD_KEY) };
+  const row = { ownerUserId: DEMOSHOP, ...legacyEncrypt("IGQV-v1-primary", OLD_KEY) };
   const plan = rotation.planRowRotation(row, STAGED_RING);
   assert.equal(plan.result, "migratable");
   assert.equal(plan.next.keyVersion, crypto.STAGED_KEY_VERSION);
@@ -330,7 +330,7 @@ test("a v1 PRIMARY row is normalized directly to explicit staged v3", () => {
 
 test("a NEXT-encrypted row with an older marker is normalized to explicit staged v3", () => {
   const nextV2 = crypto.encryptInstagramToken("IGQV-next-v2", NEW_ONLY);
-  const plan = rotation.planRowRotation({ ownerUserId: SYNRAPAY, ...nextV2 }, STAGED_RING);
+  const plan = rotation.planRowRotation({ ownerUserId: DEMOSHOP, ...nextV2 }, STAGED_RING);
   assert.equal(plan.result, "migratable");
   assert.equal(plan.next.keyVersion, crypto.STAGED_KEY_VERSION);
   assert.match(plan.next.encryptedToken, /^v3:[A-Za-z0-9_-]{22}:/);
@@ -358,7 +358,7 @@ test("11. NEXT absent (or equal to PRIMARY) refuses before scanning rows", async
 
 test("12. outcomes, public responses, errors and logs never expose secrets or row bytes", async () => {
   const plaintext = "IGQV-super-secret-token";
-  const sourceRow = primaryRow(SYNRAPAY, plaintext);
+  const sourceRow = primaryRow(DEMOSHOP, plaintext);
   const store = makeStore([sourceRow]);
   const outcome = await rotation.rotateInstagramTokens(store, STAGED_RING, { dryRun: true });
   // Simulate accidental extra properties on an internal object: the public

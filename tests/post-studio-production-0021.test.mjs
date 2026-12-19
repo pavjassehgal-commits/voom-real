@@ -43,7 +43,7 @@ function write(input) {
 // ---------------------------------------------------------------------------
 
 test("existing Reel import writes origin='uploaded_existing'", () => {
-  const row = write({ origin: "existing_content", kind: "reel", displayName: "SYNRAPAY_REEL_FINAL.mp4" });
+  const row = write({ origin: "existing_content", kind: "reel", displayName: "DEMOSHOP_REEL_FINAL.mp4" });
   assert.equal(row.origin, "uploaded_existing");
   assert.equal(core.assetOriginFor("existing_content"), "uploaded_existing");
   assert.equal(core.assetOriginFor("own_asset", "reel"), "uploaded_existing");
@@ -101,12 +101,12 @@ test("draft channel remains the source of truth for format", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Synrapay detection (already fixed in PR #11; keep the regression)
+// Demoshop detection (already fixed in PR #11; keep the regression)
 // ---------------------------------------------------------------------------
 
-test("valid Synrapay qt-branded .mp4 passes detection", async () => {
+test("valid Demoshop qt-branded .mp4 passes detection", async () => {
   const bytes = ftyp("qt  ", ["isom", "mp42"]);
-  assert.deepEqual(detectReelAsset(bytes, { name: "SYNRAPAY_REEL_FINAL.mp4" }), {
+  assert.deepEqual(detectReelAsset(bytes, { name: "DEMOSHOP_REEL_FINAL.mp4" }), {
     mimeType: "video/mp4", extension: "mp4", kind: "video",
   });
   const asset = await read("lib/post/asset.ts");
@@ -120,7 +120,7 @@ test("valid Synrapay qt-branded .mp4 passes detection", async () => {
 test("storage upload + DB upsert succeeds with production 0021 shape", async () => {
   const objects = new Set();
   const rows = [];
-  const row = write({ origin: "existing_content", kind: "reel", displayName: "SYNRAPAY_REEL_FINAL.mp4" });
+  const row = write({ origin: "existing_content", kind: "reel", displayName: "DEMOSHOP_REEL_FINAL.mp4" });
 
   const result = await persistUploadedPostAsset({
     upload: async () => { objects.add(row.storage_path); },

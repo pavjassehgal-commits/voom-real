@@ -6,6 +6,7 @@ import { MediaError, type GeneratedMedia } from "@/lib/media/types";
 import type { MediaAspectRatio } from "@/lib/media/types";
 import { GENERATED_VIDEO_MAX_BYTES } from "@/lib/media/video-provider";
 import type { CreatedVideoJob, ReferenceImage, VideoJobPoll } from "@/lib/media/video-provider";
+import { AiError } from "@/lib/ai/types";
 import type { ProviderUsageAttempt } from "@/lib/ai/usage";
 import {
   VIDEO_JOB_POLL_INTERVAL_MS,
@@ -15,6 +16,7 @@ import {
   staleDecision,
   videoJobSafeError,
 } from "./video-job";
+import { logVideoPlanFailure } from "./video-poll-log";
 
 export const VIDEO_JOB_SELECT =
   "id,owner_user_id,draft_id,conversation_id,media_type,generation_mode,prompt,aspect_ratio,status,provider,provider_job_id,provider_polling_url,provider_status,provider_retry_after_at,provider_diagnostic,storage_path,mime_type,byte_size,duration_seconds,estimated_cost_usd,error_code,idempotency_key,source_asset_id,overlay,started_at,attempt_count,created_at,updated_at,completed_at";
@@ -84,7 +86,13 @@ export interface VideoGenerationPorts {
   insertGeneration(row: Record<string, unknown>): Promise<"inserted" | "idempotency_conflict" | "active_conflict" | "error">;
   updateGeneration(ownerId: string, id: string, patch: Record<string, unknown>, whereStatuses?: string[]): Promise<VideoJobRow | null>;
   claimGenerationForPoll?(ownerId: string, id: string, nowIso: string, eligibleBeforeIso: string): Promise<VideoJobRow | null>;
-  planMedia(input: { ownerId: string; draftId: string; concept: string; script: string; brief: string; contentType: "reel" | "instagram_story" | "tiktok_video" | "youtube_short"; hasSourceImage: boolean }): Promise<VideoPlanResult>;
+  /**
+   * Atomically fail a queued row that provably never reached the provider
+   * (no provider_job_id AND provider_status still null). Returns the row only
+   * to the single caller that won the transition; that caller alone refunds.
+   */
+  abandonQueuedGeneration?(ownerId: string, id: string, diagnostic: Record<string, unknown>): Promise<VideoJobRow | null>;
+  planMedia(input: { ownerId: string; draftId: string; generationId?: string; concept: string; script: string; brief: string; contentType: "reel" | "instagram_story" | "tiktok_video" | "youtube_short"; hasSourceImage: boolean }): Promise<VideoPlanResult>;
   generateBaseImage(input: { prompt: string; aspectRatio: MediaAspectRatio }): Promise<GeneratedMedia>;
   createVideoJob(input: { prompt: string; durationSeconds: number; referenceImage: ReferenceImage | null; name: string }): Promise<CreatedVideoJob>;
   pollVideoJob(providerJobId: string, pollingUrl?: string | null): Promise<VideoJobPoll>;
@@ -192,20 +200,33 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     }
   }
 
+  const planContentType = isNativeVideoKind(input.kind) ? input.kind : input.kind === "reel" ? "reel" : "instagram_story";
+  const planStartedAt = ports.now();
   let plan: VideoPlanResult;
   try {
     plan = await ports.planMedia({
       ownerId: input.ownerId,
       draftId: input.draftId,
+      generationId,
       concept: input.concept,
       script: input.script,
       brief: input.brief,
-      contentType: isNativeVideoKind(input.kind) ? input.kind : input.kind === "reel" ? "reel" : "instagram_story",
+      contentType: planContentType,
       hasSourceImage: input.sourceAsset !== null,
     });
   } catch (reason) {
     if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
     const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "plan_failed" : "plan_failed";
+    const failedAt = ports.now();
+    logVideoPlanFailure({
+      generationId,
+      contentType: planContentType,
+      hasSourceImage: input.sourceAsset !== null,
+      errorCode: code,
+      stage: reason instanceof AiError ? (reason.stage ?? null) : null,
+      transient: reason instanceof AiError ? reason.transient : null,
+      durationMs: Math.round(Math.max(0, failedAt - planStartedAt)),
+    }, failedAt);
     if (code === "not_configured") {
       return { ok: false, status: 503, code: "not_configured", errorCode: "not_configured", message: "MARA's AI provider is not configured yet, so no video was planned." };
     }
@@ -334,6 +355,18 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't start that generation safely. Nothing changed." };
   }
 
+  if (!isNativeVideoKind(input.kind)) {
+    // Persist intent before crossing the non-transactional provider boundary,
+    // so a later timeout can tell "never submitted" (safe to refund) from
+    // "submission may have been accepted" (credits held, never auto-refunded).
+    const marked = await ports.updateGeneration(input.ownerId, generationId, { provider_status: "submitting" }, ["queued"]).catch(() => null);
+    if (!marked) {
+      if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
+      if (baseImagePath) await ports.removeAbandonedObject(input.ownerId, baseImagePath).catch(() => undefined);
+      return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't start that generation safely. Nothing was generated." };
+    }
+  }
+
   let createdJob: CreatedVideoJob;
   try {
     createdJob = await ports.createVideoJob({
@@ -409,6 +442,20 @@ export type AdvanceResult =
   | { ok: true; generation: VideoJobRow; previewUrl: string | null; attached: boolean; safeError: string | null }
   | { ok: false; notFound: true };
 
+/** A queued row that never recorded a provider job nor a submission attempt. */
+export function isAbandonedBeforeSubmission(row: Pick<VideoJobRow, "status" | "provider_job_id" | "provider_status">): boolean {
+  return row.status === "queued" && !row.provider_job_id && (row.provider_status === null || row.provider_status === undefined);
+}
+
+export function abandonedDiagnostic(nowMs: number, createdAtMs: number): Record<string, unknown> {
+  return {
+    code: "provider_timeout",
+    reason: "abandoned_before_submission",
+    jobAgeMinutes: Math.round(Math.max(0, nowMs - createdAtMs) / 60_000),
+    enforcedAt: new Date(nowMs).toISOString(),
+  };
+}
+
 export async function advanceVideoGeneration(
   ports: VideoGenerationPorts,
   ownerId: string,
@@ -428,6 +475,17 @@ export async function advanceVideoGeneration(
     && storedProviderJobId !== null;
 
   const decision = staleDecision(row.status, clock);
+  if (decision === "timeout" && !reconciling && isAbandonedBeforeSubmission(row) && ports.abandonQueuedGeneration) {
+    const abandoned = await ports.abandonQueuedGeneration(ownerId, generationId, abandonedDiagnostic(now, clock.createdAtMs));
+    if (abandoned) {
+      if (ports.refundCredits) await ports.refundCredits(ownerId, generationId).catch(() => null);
+      return { ok: true, generation: abandoned, previewUrl: null, attached: false, safeError: videoJobSafeError("provider_timeout") };
+    }
+    const current = await ports.findGeneration(ownerId, generationId);
+    if (current && !isActiveVideoState(current.status)) {
+      return { ok: true, generation: current, previewUrl: null, attached: false, safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null };
+    }
+  }
   if (decision === "timeout" && !reconciling) {
     const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "provider_timeout" }, isActiveVideoState(row.status) ? [row.status] : undefined);
     const finalRow = failed ?? row;
@@ -451,9 +509,12 @@ export async function advanceVideoGeneration(
   }
 
   if (row.status === "queued" && !row.provider_job_id) {
-    // Native jobs reserve their active lease before prompt/base-image work.
-    // A concurrent UI poll must not kill that still-running start request.
-    if (isNativeVideoKind(kind) && decision !== "timeout") {
+    // The start request inserts the row as queued and only then submits to the
+    // provider (seconds for Veo). A concurrent UI poll must not fail that
+    // still-running start request for ANY kind, or the provider accepts a job
+    // whose id can no longer be recorded (refunded, provider charge orphaned).
+    // A start request that really died is failed by the stale-queued timeout.
+    if (decision !== "timeout") {
       return { ok: true, generation: row, previewUrl: null, attached: false, safeError: null };
     }
     const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "provider_timeout" }, ["queued"]);

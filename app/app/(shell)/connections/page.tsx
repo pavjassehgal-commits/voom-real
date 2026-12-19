@@ -17,6 +17,8 @@ import { readYouTubeConfig } from "@/lib/youtube/config";
 import { getYouTubeConnection } from "@/lib/youtube/data";
 import { readLinkedInConfig } from "@/lib/linkedin/config";
 import { getLinkedInConnection } from "@/lib/linkedin/data";
+import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+import { hasPostOnceTikTokRelease, readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 import { createAdminClient } from "@/utils/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -53,18 +55,26 @@ export default async function ConnectionsPage() {
   const youTubeConfig = readYouTubeConfig();
   const tikTokConfig = readTikTokConfig();
   const linkedInConfig = readLinkedInConfig();
+  const postOnceAvailable = isPostOnceTikTokAvailable();
   // Every card reads its REAL connection row (Instagram included, 2026-10-17
   // truthfulness fix). A failed read reports "not connected" rather than assuming.
-  const [instagram, youTube, tikTok, linkedIn] = await Promise.all([
+  const [instagram, youTube, tikTok, linkedIn, postOnce, postOnceEligible] = await Promise.all([
     getInstagramConnection(admin, user.id, Boolean(instagramConfig)).catch(() => null),
     getYouTubeConnection(admin, user.id, Boolean(youTubeConfig), youTubeConfig?.projectAudited === true).catch(() => null),
     getTikTokConnection(admin, user.id, Boolean(tikTokConfig), tikTokConfig?.appAudited === true).catch(() => null),
     getLinkedInConnection(admin, user.id, Boolean(linkedInConfig)).catch(() => null),
+    readPostOnceTikTokSummary(admin, user.id, postOnceAvailable, data.business.id),
+    hasPostOnceTikTokRelease(admin, user.id, postOnceAvailable, data.business.id),
   ]);
   const showYouTube = featureVisible("youtube", selected.has("youtube") || hasOwnedYouTubeHistory(youTube));
   const showEmail = featureVisible("email", data.business.preferred_channels.some(name => name.toLowerCase() === "email"));
   const youTubeConnected = Boolean(youTube?.connected) && Boolean(youTube?.scopes.includes(YOUTUBE_UPLOAD_SCOPE));
-  const tikTokConnected = Boolean(tikTok?.connected) && Boolean(tikTok?.scopes.includes("video.publish"));
+  const tikTokDirectConnected = Boolean(tikTok?.connected) && Boolean(tikTok?.scopes.includes("video.publish"));
+  const tikTokPostOnceConnected = postOnce.state === "connected";
+  const tikTokPostOnceReconnect = postOnce.state === "reconnect_required";
+  const tikTokPostOnceInactive = postOnce.state === "inactive";
+  const tikTokConnected = tikTokDirectConnected || tikTokPostOnceConnected;
+  const tikTokPostOnceOffered = postOnceAvailable && postOnceEligible;
   const igReadiness = instagramPublishReadiness(instagram);
   const instagramConnected = igReadiness === "ready";
   const igNotice = instagramConnectionNotice(instagram);
@@ -73,13 +83,15 @@ export default async function ConnectionsPage() {
   const eligible = data.coordinator?.state.emailState.eligibleContactsCount ?? null;
 
   const igExpiresInDays = daysUntil(instagram?.tokenExpiresAt);
-  const needsAttention = (status: string | undefined) => status === "expired" || status === "revoked" || status === "error";
+  const needsAttention = (status: string | undefined) => status === "expired" || status === "revoked" || status === "error" || status === "reauth_required";
   const igNeedsReconnect = igReadiness === "expired" || igReadiness === "permission_required" || needsAttention(instagram?.status);
+  const tikTokNeedsReconnect = !tikTokConnected && (needsAttention(tikTok?.status) || tikTokPostOnceReconnect);
   const attention = [
     igNeedsReconnect || (instagramConnected && igExpiresInDays !== null && igExpiresInDays <= 7),
-    needsAttention(tikTok?.status), showYouTube && needsAttention(youTube?.status), needsAttention(linkedIn?.status),
+    tikTokNeedsReconnect, showYouTube && needsAttention(youTube?.status), needsAttention(linkedIn?.status),
   ].filter(Boolean).length;
-  const unread = [instagram, tikTok, ...(showYouTube ? [youTube] : []), linkedIn].filter((account) => account === null).length;
+  const unread = [instagram, tikTok, ...(showYouTube ? [youTube] : []), linkedIn].filter((account) => account === null).length
+    + (postOnce.state === "unreadable" ? 1 : 0);
   const connectedCount = [instagramConnected, tikTokConnected, showYouTube && youTubeConnected, linkedIn?.connected].filter(Boolean).length;
 
   return (
@@ -130,30 +142,57 @@ export default async function ConnectionsPage() {
           warning={instagramConnected && igExpiresInDays !== null && igExpiresInDays <= 7
             ? `Access expires in ${Math.max(0, igExpiresInDays)} day${igExpiresInDays === 1 ? "" : "s"}. Reconnect to keep scheduled posts publishing.`
             : igNeedsReconnect ? igNotice?.message ?? "Reconnect Instagram to resume scheduled publishing." : null}
-          action={instagramConnected && !(igExpiresInDays !== null && igExpiresInDays <= 7)
-            ? { href: "/app/instagram", label: "Manage", primary: false }
-            : { href: "/app/instagram", label: instagramConnected || igNeedsReconnect ? "Reconnect Instagram" : "Connect Instagram", primary: true }}
+          action={instagram?.configured === false && !instagramConnected && !igNeedsReconnect
+            ? null
+            : instagramConnected && !(igExpiresInDays !== null && igExpiresInDays <= 7)
+              ? { href: "/app/instagram", label: "Manage", primary: false }
+              : { href: "/app/instagram", label: instagramConnected || igNeedsReconnect ? "Reconnect Instagram" : "Connect Instagram", primary: true }}
         />
         <ChannelCard
           channel="tiktok"
           name="TikTok"
           selected={selected.has("tiktok")}
-          {...(tikTokConnected ? { tone: "green", status: "Connected" }
-            : !tikTok ? { tone: "grey", status: "Status unavailable" }
-            : needsAttention(tikTok?.status) ? { tone: "amber", status: "Needs attention" }
-            : tikTok?.configured ? { tone: "grey", status: "Not connected" } : { tone: "grey", status: "Planning only" }) as { tone: Tone; status: string }}
-          identity={tikTok?.creatorUsername ? `@${tikTok.creatorUsername}` : tikTok?.displayName ?? null}
-          subline={tikTokConnected ? "Publishing scope granted (video.publish)" : null}
+          {...(tikTokDirectConnected ? { tone: "green", status: "Connected" }
+            : tikTokPostOnceConnected ? { tone: "green", status: "Connected via PostOnce" }
+            : !tikTok && postOnce.state !== "reconnect_required" ? { tone: "grey", status: "Status unavailable" }
+            : tikTokNeedsReconnect ? { tone: "amber", status: "Needs attention" }
+            : tikTok?.configured || tikTokPostOnceOffered ? { tone: "grey", status: "Not connected" }
+            : { tone: "grey", status: "Planning only" }) as { tone: Tone; status: string }}
+          identity={tikTokDirectConnected
+            ? (tikTok?.creatorUsername ? `@${tikTok.creatorUsername}` : tikTok?.displayName ?? null)
+            : tikTokPostOnceConnected
+              ? (postOnce.username ? `@${postOnce.username}` : "Connected through PostOnce")
+              : tikTokPostOnceReconnect
+                ? (postOnce.username ? `@${postOnce.username}` : "PostOnce TikTok account")
+                : (tikTok?.creatorUsername ? `@${tikTok.creatorUsername}` : tikTok?.displayName ?? null)}
+          subline={tikTokDirectConnected
+            ? "Publishing scope granted (video.publish)"
+            : tikTokPostOnceConnected
+              ? `Connected through PostOnce · ${tikTok?.configured ? "direct TikTok not connected" : "direct TikTok not configured"}`
+              : tikTokPostOnceOffered && !tikTok?.configured
+                ? "Available through PostOnce"
+                : null}
           facts={null}
-          description={tikTokConnected
+          description={tikTokDirectConnected
             ? `Approved, scheduled videos publish through the durable TikTok queue; Published appears only after TikTok's own post-status confirms.${tikTok && !tikTok.appAudited ? " TikTok currently restricts unaudited-app posts to private (Only me) viewership — Voom reports exactly what TikTok accepts." : ""}`
-            : tikTok?.configured
-              ? "Real TikTok publishing is available: connect your account to publish videos through Voom's durable queue. Until you connect, TikTok content can be planned, approved and scheduled inside Voom — nothing is published."
-              : "Planning connected: TikTok-native videos with caption, concept and script. The server-side TikTok integration is not configured yet, so nothing is published to TikTok."}
-          warning={needsAttention(tikTok?.status) ? "TikTok access stopped working. Reconnect to keep scheduled videos publishing." : null}
-          action={!tikTok?.configured ? null
+            : tikTokPostOnceConnected
+              ? `Approved, scheduled videos can publish to TikTok through PostOnce (up to 1/day Free, 3/day Pro, 10/day Max, within active workspace ceilings).${tikTok?.configured ? "" : " Voom's direct TikTok integration is not configured yet."}`
+              : tikTok?.configured
+                ? "Real TikTok publishing is available: connect your account to publish videos through Voom's durable queue. Until you connect, TikTok content can be planned, approved and scheduled inside Voom — nothing is published."
+                : tikTokPostOnceOffered
+                  ? "Connect your TikTok account through PostOnce to confirm and publish videos. Voom's direct TikTok integration is not configured yet, so publishing goes through PostOnce."
+                  : "Planning only: TikTok-native videos with caption, concept and script. The server-side TikTok integration is not configured yet, so nothing is published to TikTok."}
+          warning={tikTokNeedsReconnect
+            ? (tikTokPostOnceReconnect
+              ? "Your PostOnce TikTok connection needs attention. Reconnect to keep scheduled videos publishing."
+              : "TikTok access stopped working. Reconnect to keep scheduled videos publishing.")
+            : !tikTokDirectConnected && tikTokPostOnceInactive
+              ? "TikTok publishing through PostOnce is not currently active for this workspace. Scheduled PostOnce videos will not be sent."
+              : null}
+          action={!tikTok?.configured && !tikTokPostOnceOffered && !tikTokPostOnceInactive ? null
             : tikTokConnected ? { href: "/app/tiktok", label: "Manage", primary: false }
-            : { href: "/app/tiktok", label: needsAttention(tikTok?.status) ? "Reconnect TikTok" : "Connect TikTok", primary: true }}
+            : !tikTok?.configured && !tikTokPostOnceOffered && tikTokPostOnceInactive ? { href: "/app/tiktok", label: "View queue", primary: false }
+            : { href: "/app/tiktok", label: tikTokNeedsReconnect ? "Reconnect TikTok" : "Connect TikTok", primary: true }}
         />
         {showYouTube && <ChannelCard
           channel="youtube"
@@ -174,18 +213,26 @@ export default async function ConnectionsPage() {
             ? `Approved, scheduled Shorts and videos publish through the durable YouTube queue; Published appears only after YouTube confirms the video is processed.${youTube && !youTube.projectAudited ? " Uploads use YouTube's default daily quota until Voom's API project completes Google's compliance audit — Voom reports the privacy YouTube actually applied." : ""}`
             : youTube?.configured
               ? "Real YouTube publishing is available: connect your channel to publish Shorts and full videos through Voom's durable queue. Until you connect, YouTube content can be planned, approved and scheduled inside Voom — nothing is published."
-              : "Planning connected: Shorts and full videos with title, description, concept and outline. The server-side YouTube integration is not configured yet, so nothing is published to YouTube."}
+              : "Planning only: Shorts and full videos with title, description, concept and outline. The server-side YouTube integration is not configured yet, so nothing is published to YouTube."}
           warning={needsAttention(youTube?.status) ? "YouTube access stopped working. Reconnect to keep scheduled videos publishing." : null}
           action={!youTube?.configured ? null
             : youTubeConnected ? { href: "/app/youtube", label: "Manage", primary: false }
             : { href: "/app/youtube", label: needsAttention(youTube?.status) ? "Reconnect YouTube" : "Connect YouTube", primary: true }}
         />}
         <ChannelCard channel="linkedin" name="LinkedIn" selected={selected.has("linkedin")}
-          tone={linkedIn?.connected ? "green" : needsAttention(linkedIn?.status) ? "amber" : "grey"} status={!linkedIn ? "Status unavailable" : linkedIn.connected ? "Connected" : needsAttention(linkedIn.status) ? "Needs attention" : linkedInConfig ? "Not connected" : "Setup required"}
+          tone={linkedIn?.connected ? "green" : needsAttention(linkedIn?.status) ? "amber" : "grey"} status={!linkedIn ? "Status unavailable" : linkedIn.connected ? "Connected" : needsAttention(linkedIn.status) ? "Needs attention" : linkedInConfig ? "Not connected" : "Planning only"}
           identity={linkedIn?.displayName ?? null} subline="Personal profile · text posts" facts={null}
-          description="Connect your personal LinkedIn profile. Each text post requires your explicit review and approval. Company Pages, images and videos are not supported yet."
-          warning={linkedInConfig && !linkedIn ? "LinkedIn status could not be read. Refresh before publishing." : null}
-          action={{ href: "/app/linkedin", label: linkedIn?.connected ? "Manage" : "Connect LinkedIn", primary: !linkedIn?.connected }} />
+          description={linkedInConfig || linkedIn?.connected
+            ? "Connect your personal LinkedIn profile. Each text post requires your explicit review and approval. Company Pages, images and videos are not supported yet."
+            : "Planning only: personal-profile text posts drafted for your explicit review and approval. The server-side LinkedIn integration is not configured yet. Company Pages, images and videos are not supported yet."}
+          warning={linkedInConfig && !linkedIn
+            ? "LinkedIn status could not be read. Refresh before publishing."
+            : needsAttention(linkedIn?.status)
+              ? "LinkedIn access expired or was revoked. Reconnect your profile before publishing."
+              : null}
+          action={!linkedInConfig && !linkedIn?.connected && !needsAttention(linkedIn?.status)
+            ? null
+            : { href: "/app/linkedin", label: linkedIn?.connected ? "Manage" : needsAttention(linkedIn?.status) ? "Reconnect LinkedIn" : "Connect LinkedIn", primary: !linkedIn?.connected }} />
         {showEmail && <ChannelCard
           channel="email"
           name="Email"

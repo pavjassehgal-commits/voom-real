@@ -15,11 +15,13 @@ import { POSTONCE_CONSENT_PREFIX, isProviderOwnedPostOnceRow, type PostOnceDb } 
  * `postonce:<account id>`, which migration 0095 binds to the queue row and
  * re-checks at send time.
  *
- * Public posting through PostOnce is NOT confirmed (docs: compliance item 1),
- * so the sheet treats PostOnce like an unaudited app: private only, whatever
- * options creator-info returns.
+ * PostOnce confirmed in writing (2026-12-14) that its TikTok app is audited for
+ * public Direct Post, so the sheet uses TikTok's audited mode: the privacy
+ * levels creator-info offers, none preselected; interactions off by default and
+ * unavailable when creator-info says disabled (or does not say); the
+ * commercial-content disclosure, with branded content never private.
  */
-export const POSTONCE_PUBLIC_POSTING_CONFIRMED = false;
+export const POSTONCE_PUBLIC_POSTING_CONFIRMED = true;
 
 export const postOnceCreatorOpenId = (accountId: string) => `${POSTONCE_CONSENT_PREFIX}${accountId}`;
 

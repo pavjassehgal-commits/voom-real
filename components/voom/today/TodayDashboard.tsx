@@ -12,7 +12,7 @@ import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
 import type { TeachMaraChecklist } from "@/lib/voom/teach-mara";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
-import { DismissibleNotice, QuickCreate } from "./TodayClient";
+import { DismissibleNotice, QuickCreate, TodayOwnerProvider } from "./TodayClient";
 
 type View = {
   coverage: { state: "covered" | "gaps" | "active" | "empty"; title: string; detail: string };
@@ -28,7 +28,8 @@ export type TodayChannel = {
   id: "instagram" | "tiktok" | "youtube" | "linkedin" | "email";
   name: string;
   href: string;
-  state: "connected" | "not_connected" | "ready" | "not_set_up" | "unavailable";
+  state: "connected" | "not_connected" | "expired" | "ready" | "not_set_up" | "unavailable";
+  detail?: string;
 };
 
 export type TodayContentCard = {
@@ -77,7 +78,9 @@ export function TodayDashboard({
   automationPlan = "free",
   starterEligible = false,
   teachMara = null,
+  ownerId,
 }: {
+  ownerId?: string;
   firstName: string;
   greeting: string;
   dateLabel: string;
@@ -129,7 +132,7 @@ export function TodayDashboard({
       </header>
 
       {needsYou && <NeedsYouList needsYou={needsYou} />}
-      <Notices view={view} />
+      <TodayOwnerProvider ownerId={ownerId}><Notices view={view} /></TodayOwnerProvider>
       {teachMara && <TeachMaraCard checklist={teachMara} />}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[18px] md:grid-flow-row-dense md:grid-cols-2 wide:grid-flow-row wide:grid-cols-[minmax(0,0.88fr)_minmax(0,1.47fr)_minmax(0,1fr)] wide:items-start">
@@ -377,17 +380,32 @@ function CardHead({ icon, title, id, href, cta }: { icon: string; title: string;
   );
 }
 
+function isVideoPreview(item: TodayItem): boolean {
+  const label = `${item.channelLabel} ${item.contentTypeLabel}`.toLowerCase();
+  if (label.includes("reel") || label.includes("video") || label.includes("short")) return true;
+  if (!item.mediaPreviewUrl) return false;
+  try {
+    const path = new URL(item.mediaPreviewUrl, "https://voom.local").pathname.toLowerCase();
+    return /\.(mp4|mov|webm|m4v)$/.test(path);
+  } catch {
+    return false;
+  }
+}
+
 function NextUpCard({ item }: { item: TodayItem | null }) {
+  const showImage = Boolean(item?.mediaPreviewUrl) && item !== null && !isVideoPreview(item);
   return (
     <section className="voom-card p-5" aria-labelledby="today-next-up">
       <CardHead icon="cal" title="Next up" id="today-next-up" href={LIBRARY_CALENDAR_HREF} cta="View calendar" />
       {item ? (
-        <Link href={LIBRARY_CALENDAR_HREF} className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
+        <Link href={contentDetailHref(item.draftId)} className="mt-4 block rounded-[16px] border border-line p-3.5 transition hover:border-[var(--line-2)]">
           <div className="flex min-w-0 gap-4">
             <div className="relative h-[92px] w-[112px] shrink-0 overflow-hidden rounded-[12px] bg-surface-3">
-              {item.mediaPreviewUrl
+              {showImage && item.mediaPreviewUrl
                 ? <Image src={item.mediaPreviewUrl} alt="" fill unoptimized className="object-cover" />
-                : <div className="grid h-full place-items-center text-[11px] font-medium text-text-3">Visual not ready</div>}
+                : item.mediaPreviewUrl && isVideoPreview(item)
+                  ? <div className="grid h-full place-items-center text-[11px] font-medium text-text-2"><Icon name="video" size={22} /></div>
+                  : <div className="grid h-full place-items-center px-2 text-center text-[11px] font-medium text-text-3">Visual not ready</div>}
               <span className="absolute bottom-1.5 left-1.5"><ChannelGlyph channelLabel={item.channelLabel} size={22} /></span>
             </div>
             <div className="min-w-0 pt-0.5">
@@ -422,7 +440,8 @@ function WeekCard({ days }: { days: TodayCoverageDay[] }) {
               <span className="mt-2 text-[12.5px] font-semibold text-text sm:text-[13px]">{day.weekday}</span>
               <span className="text-[11px] text-text-3 sm:text-[12px]">{day.monthDay}</span>
               <span className={cx("mt-2.5 text-[17px] font-bold leading-none", count ? "text-text" : "text-text-3")}>{count}</span>
-              <span className="mt-0.5 text-[11px] text-text-3">scheduled</span>
+              <span className="mt-0.5 hidden max-w-full truncate text-[10.5px] text-text-3 sm:block">scheduled</span>
+              <span className="sr-only sm:hidden"> scheduled</span>
               <span className="mt-2 flex min-h-[22px] flex-wrap justify-center gap-1">
                 {count ? uniqueChannels(day.scheduledItems).map((label) => <ChannelGlyph key={label} channelLabel={label} size={18} />)
                   : <Link href="/app/plan" aria-label={`Plan content for ${day.weekday} ${day.monthDay}`} className="grid h-[22px] w-[22px] place-items-center rounded-full border border-dashed border-line-2 text-text-3 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]"><Icon name="plus" size={12} /></Link>}
@@ -463,9 +482,9 @@ function ChannelsCard({ channels }: { channels: TodayChannel[] }) {
               <ChannelGlyph channel={channel.id} size={24} />
               <span className="truncate text-[13.5px] font-semibold text-text">{channel.name}</span>
             </span>
-            <span className="mt-2 flex items-center gap-1.5 text-[12px] text-text-2">
-              <span className={cx("h-1.5 w-1.5 rounded-full", channel.state === "connected" || channel.state === "ready" ? "bg-[var(--green-dot)]" : "bg-text-3")} aria-hidden="true" />
-              {CHANNEL_STATE[channel.state]}
+            <span className="mt-2 flex min-w-0 items-center gap-1.5 text-[12px] text-text-2">
+              <span className={cx("h-1.5 w-1.5 shrink-0 rounded-full", channel.state === "connected" || channel.state === "ready" ? "bg-[var(--green-dot)]" : channel.state === "expired" ? "bg-[var(--amber)]" : "bg-text-3")} aria-hidden="true" />
+              <span className="truncate">{CHANNEL_STATE[channel.state]}{channel.detail ? ` · ${channel.detail}` : ""}</span>
             </span>
           </Link>
         ))}
@@ -477,6 +496,7 @@ function ChannelsCard({ channels }: { channels: TodayChannel[] }) {
 const CHANNEL_STATE: Record<TodayChannel["state"], string> = {
   connected: "Connected",
   not_connected: "Not connected",
+  expired: "Reconnect needed",
   ready: "Ready",
   not_set_up: "Not set up",
   unavailable: "Status unavailable",

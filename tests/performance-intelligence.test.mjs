@@ -800,7 +800,7 @@ test("MARA's planning request carries the measured context, and only reads it on
   let loads = 0;
   const ports = await service.buildWorkflowPorts(admin, {
     ownerId: OWNER_A, businessId: "biz-a",
-    business: { brand_name: "SynraPay", brand_description: "Payments", main_goal: "Get more enquiries" },
+    business: { brand_name: "DemoShop", brand_description: "Payments", main_goal: "Get more enquiries" },
     timeZone: TZ, cadence: "3x_week", goal: "Get more enquiries", now: NOW,
     mode: "assisted", trigger: "scheduled",
     planningDeps: { provider: stubMara(captured), performanceContext: async () => { loads += 1; return context; } },
@@ -826,7 +826,7 @@ test("MARA's planning request carries the measured context, and only reads it on
   // planning still works exactly as before.
   const quiet = [];
   const quietPorts = await service.buildWorkflowPorts(admin, {
-    ownerId: OWNER_A, businessId: "biz-a", business: { brand_name: "SynraPay" },
+    ownerId: OWNER_A, businessId: "biz-a", business: { brand_name: "DemoShop" },
     timeZone: TZ, cadence: "3x_week", goal: "Get more enquiries", now: NOW,
     mode: "assisted", trigger: "scheduled",
     planningDeps: { provider: stubMara(quiet), performanceContext: async () => null },
@@ -850,7 +850,7 @@ test("the next rolling 7-day plan changes when real performance evidence exists"
       async generateContent(slot) {
         // The production planning call, with the real payload builder.
         return service.generateWorkflowPlannedContent({
-          business: { brand_name: "SynraPay", main_goal: "Get more enquiries" },
+          business: { brand_name: "DemoShop", main_goal: "Get more enquiries" },
           goal: "Get more enquiries", cadence: "3x_week", timeZone: TZ, slot,
           plannedConcepts: [...store.drafts.values()].map((item) => item.concept),
           performance, provider,

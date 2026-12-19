@@ -19,6 +19,7 @@ import { validateTikTokVideoDuration } from "@/lib/tiktok/video-duration";
 import { inspectTikTokVideoDurationFromUrl } from "@/lib/tiktok/video-duration-server";
 import { isPostOnceRealSendingEnabled, isPostOnceTikTokAvailable } from "@/lib/postonce/config";
 import { loadPostOnceTikTokCreator, POSTONCE_PUBLIC_POSTING_CONFIRMED, type PostOnceSheetErrorCode } from "@/lib/postonce/post-sheet";
+import { isPostOnceAppStopReleased, isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
 import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -49,7 +50,10 @@ const ASSET_BUCKET = "mara-media";
  * provider=postonce (query on GET, body field on POST) reads creator info from
  * the owner's PostOnce-connected TikTok account instead, and records a consent
  * for `postonce:<account id>`. It exists only while PostOnce is configured and
- * is always private-only. Without it, this route is the unchanged direct path.
+ * uses TikTok's audited mode (PostOnce's app is audited for public Direct Post:
+ * the privacy levels creator-info offers, never preselected; interactions only
+ * where creator-info allows them; commercial disclosures). Without it, this
+ * route is the unchanged direct path.
  */
 
 type Provider = "direct" | "postonce";
@@ -102,7 +106,7 @@ async function loadAssetAndDraft(ownerId: string, draftId: string) {
 
 async function loadPostOnce(ownerId: string, draftId: string): Promise<Loaded> {
   const adapter = createPostOnceTikTokAdapterFromEnv();
-  if (!isPostOnceTikTokAvailable() || !adapter) {
+  if (!isPostOnceTikTokAvailable() || !adapter || !await isPostOncePilotOwnerAllowed(createAdminClient(), ownerId)) {
     return { ok: false, response: json({ error: "Posting to TikTok through PostOnce isn't available.", code: "postonce_unavailable" }, 503) };
   }
   const base = await loadAssetAndDraft(ownerId, draftId);
@@ -343,7 +347,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (loaded.provider === "postonce") {
       return json({
         draft,
-        message: isPostOnceRealSendingEnabled()
+        message: isPostOnceRealSendingEnabled() && isPostOnceAppStopReleased()
           ? "Confirmed. Voom will send this video to TikTok through PostOnce at the time you chose. It may take a few minutes to appear after TikTok processes it."
           : "Confirmed and queued for PostOnce. Posting through PostOnce isn't switched on yet, so nothing has been sent to TikTok.",
       });

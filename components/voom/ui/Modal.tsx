@@ -25,6 +25,14 @@ export function ModalHost() {
   const openerRef = useRef<HTMLElement | null>(null);
   const isOpen = Boolean(content);
 
+  // Lock background scroll while a dialog is open.
+  useEffect(() => {
+    if (!isOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [isOpen]);
+
   // Remember the opener before focus moves, and give it back on close.
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -90,7 +98,15 @@ export function ModalHost() {
       tabIndex={-1}
       className="voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 outline-none backdrop-blur-[6px] sm:p-5"
       onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (e.target !== e.currentTarget) return;
+        const dialog = dialogRef.current;
+        if (dialog?.querySelector("[data-escape-close='false']")) {
+          const closeButton = dialog.querySelector<HTMLButtonElement>("[data-modal-close]:not([disabled])");
+          if (closeButton) closeButton.click();
+          // Never force-close a guarded editor when its close button is disabled or absent (e.g. mid-save/upload).
+          return;
+        }
+        close();
       }}
     >
       <ModalTitleId.Provider value={titleId}>{content}</ModalTitleId.Provider>

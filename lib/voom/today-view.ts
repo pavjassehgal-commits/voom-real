@@ -167,6 +167,7 @@ function channelLabel(channel: string) {
   if (channel.startsWith("instagram_")) return "Instagram";
   if (channel.startsWith("tiktok_")) return "TikTok";
   if (channel.startsWith("youtube_")) return "YouTube";
+  if (channel.startsWith("linkedin_")) return "LinkedIn";
   return "Social";
 }
 
@@ -175,6 +176,7 @@ function formatLabel(channel: string) {
   if (channel === "instagram_reel") return "Reel";
   if (channel === "instagram_story") return "Story";
   if (channel === "youtube_short") return "Short";
+  if (channel === "linkedin_text") return "Post";
   return "Video";
 }
 

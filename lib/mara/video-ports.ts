@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createAiProvider } from "@/lib/ai";
+import { createAiProvider, type AiProvider } from "@/lib/ai";
 import { detectReelAsset } from "@/lib/media/reel-asset";
 import type { GeneratedMedia, MediaAspectRatio } from "@/lib/media/types";
 import type { MediaProvider } from "@/lib/media/types";
@@ -9,7 +9,9 @@ import {
   buildMediaPlanContext,
   REEL_VIDEO_SYSTEM_PROMPT,
   STORY_VIDEO_SYSTEM_PROMPT,
+  reelVideoPlanJsonSchema,
   reelVideoPlanSchema,
+  storyVideoPlanJsonSchema,
   storyVideoPlanSchema,
   nativeVideoSystemPrompt,
   type ReelVideoPlan,
@@ -48,6 +50,8 @@ export interface VideoPortDependencies {
     brandPersonality: string;
   };
   plan: { businessGoal: string; weeklyStrategy: string; topics: string[] } | null;
+  /** Test seam. Production omits this and uses `createAiProvider()`. */
+  aiProvider?: AiProvider;
 }
 
 type BusinessBillingRow = { plan?: string | null; allow_automatic_paid_media?: unknown; automation_level?: string | null } | null;
@@ -64,6 +68,31 @@ async function loadBillingForVideo(admin: SupabaseClient, ownerId: string) {
   } catch {
     return { planId: "free" as const, allowAutomatic: false, mode: "assisted" as const };
   }
+}
+
+/**
+ * The single atomic "abandoned before submission" transition. Every predicate
+ * is in the UPDATE itself, so of any number of concurrent callers at most one
+ * receives the row, and a row that recorded a provider job or a submission
+ * attempt (accepted or uncertain) can never match.
+ */
+export async function abandonQueuedVideoGenerationRow(
+  admin: SupabaseClient,
+  ownerId: string,
+  id: string,
+  diagnostic: Record<string, unknown>,
+): Promise<VideoJobRow | null> {
+  const { data, error } = await admin.from(MEDIA_GENERATIONS_TABLE)
+    .update({ status: "failed", error_code: "provider_timeout", provider_diagnostic: diagnostic })
+    .eq("owner_user_id", ownerId)
+    .eq("id", id)
+    .eq("status", "queued")
+    .is("provider_job_id", null)
+    .is("provider_status", null)
+    .select(VIDEO_JOB_SELECT)
+    .maybeSingle();
+  if (error) throw new Error("video_job_update_failed");
+  return (data as unknown as VideoJobRow | null) ?? null;
 }
 
 export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGenerationPorts {
@@ -154,6 +183,10 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       return readRow((data as Record<string, unknown> | null) ?? null);
     },
 
+    async abandonQueuedGeneration(ownerId, id, diagnostic) {
+      return abandonQueuedVideoGenerationRow(admin, ownerId, id, diagnostic);
+    },
+
     async claimGenerationForPoll(ownerId, id, _nowIso, eligibleBeforeIso) {
       const { data, error } = await admin.from(MEDIA_GENERATIONS_TABLE)
         .update({ status: "processing" })
@@ -210,16 +243,21 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         brief: input.brief,
         hasSourceImage: input.hasSourceImage,
       });
-      const parsed = await createAiProvider().structured({
+      const generationSegment = input.generationId ? `${input.generationId.slice(0, 48)}:` : "";
+      const operationKey = `video-plan:${input.draftId.slice(0, 48)}:${generationSegment}${randomUUID()}`;
+      const parsed = await (deps.aiProvider ?? createAiProvider()).structured({
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: JSON.stringify(context) },
         ],
         temperature: 0.6,
-        maxTokens: 900,
+        // Room for a reasoning model's thinking tokens, which count against
+        // max_tokens alongside the JSON payload (see lib/brand/voice.ts).
+        maxTokens: 1500,
+        jsonSchema: shortVideo ? reelVideoPlanJsonSchema : storyVideoPlanJsonSchema,
         usage: {
           ownerId: input.ownerId,
-          operationKey: `video-plan:${input.draftId}`,
+          operationKey,
           operationType: "video_generation_plan",
           category: "planning",
         },

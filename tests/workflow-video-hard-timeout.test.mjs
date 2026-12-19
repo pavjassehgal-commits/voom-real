@@ -1,11 +1,11 @@
 /**
  * Production incident fix: the stale Seedance recovery path for the Reel
- * "SynraPay Global Reach Showcase".
+ * "DemoShop Global Reach Showcase".
  *
  * The facts in production (13 Sep 2026, Asia/Dubai):
- *   generation aae4aaac-bd7a-47a8-868a-18aee5a44a11, created 7:17:21 AM,
+ *   generation 99999999-9999-4999-8999-999999999992, created 7:17:21 AM,
  *   updated 7:17:26 AM, status 'generating', provider OpenRouter, provider
- *   status 'pending', provider job j4McHGlLAPqr6PSmyqf8, NO asset, NO
+ *   status 'pending', provider job demoJob0000000000001, NO asset, NO
  *   post_draft_asset, queue 'waiting_for_media'. The user clicked
  *   "Retry generation" at 3:53 PM — 8.5 hours after the job started and 8
  *   hours past Voom's 30-minute hard timeout.
@@ -57,10 +57,10 @@ const tz = await import("../lib/voom/timezone.ts");
 // ---------------------------------------------------------------------------
 
 const TZ = "Asia/Dubai";
-const OWNER = "owner-synrapay";
-const DRAFT = "aae4aaac-0000-4000-8000-000000000001";
-const GENERATION_ID = "aae4aaac-bd7a-47a8-868a-18aee5a44a11";
-const PROVIDER_JOB_ID = "j4McHGlLAPqr6PSmyqf8";
+const OWNER = "owner-demoshop";
+const DRAFT = "99999999-0000-4000-8000-000000000001";
+const GENERATION_ID = "99999999-9999-4999-8999-999999999992";
+const PROVIDER_JOB_ID = "demoJob0000000000001";
 
 /** 7:17:21 AM Dubai — the durable Seedance job was submitted. */
 const CREATED_AT = "2026-09-13T03:17:21.000Z";
@@ -215,7 +215,7 @@ function seedIncident(options = {}) {
   }] : [];
   const queue = options.queue === null ? [] : [{
     id: "queue-1", owner_user_id: OWNER, draft_id: DRAFT, calendar_item_id: "cal-1",
-    media_kind: "reel", caption: "SynraPay Global Reach Showcase", scheduled_at: SCHEDULED,
+    media_kind: "reel", caption: "DemoShop Global Reach Showcase", scheduled_at: SCHEDULED,
     status: options.queue ?? "waiting_for_media", attempts: 0, instagram_media_id: null,
     failure_message: null,
   }];
@@ -223,7 +223,7 @@ function seedIncident(options = {}) {
     businesses: [{
       owner_user_id: OWNER, content_frequency: "Daily", timezone: TZ,
       automation_level: options.mode ?? "assisted",
-      // The SynraPay account is on Pro: Assisted is a Pro mode, and Pro is
+      // The DemoShop account is on Pro: Assisted is a Pro mode, and Pro is
       // what lets an explicit Create with MARA / Retry click spend credits.
       plan: options.plan ?? "pro",
     }],
@@ -233,7 +233,7 @@ function seedIncident(options = {}) {
     }],
     mara_drafts: [{
       id: DRAFT, owner_user_id: OWNER, source_plan_id: "plan-1", kind: "reel",
-      title: "SynraPay Global Reach Showcase", content: "Show the Global Reach milestone.",
+      title: "DemoShop Global Reach Showcase", content: "Show the Global Reach milestone.",
       status: options.draftStatus ?? "approved", source_plan_item_key: "2026-09-13",
       content_version: 1, approved_content_version: 1,
       proposed_publish_at: SCHEDULED, conversation_id: "conv-1",
@@ -255,7 +255,7 @@ function reelRequest(overrides = {}) {
     draftId: DRAFT,
     conversationId: "conv-1",
     contentType: "reel",
-    concept: "SynraPay Global Reach Showcase",
+    concept: "DemoShop Global Reach Showcase",
     visualBrief: "Clean 9:16 global reach visual.",
     ...overrides,
   };
@@ -471,7 +471,7 @@ test("1e. the shared read model derives the timed-out state from the real rows",
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
   assert.equal(snapshot.items.length, 1);
   const item = snapshot.items[0];
-  assert.equal(item.concept, "SynraPay Global Reach Showcase");
+  assert.equal(item.concept, "DemoShop Global Reach Showcase");
   assert.equal(item.status, "media_timed_out");
   assert.equal(item.statusLabel, "Generation timed out");
   assert.equal(item.hasMedia, false);

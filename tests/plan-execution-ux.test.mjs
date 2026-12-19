@@ -39,12 +39,12 @@ const IN_FUTURE = "2026-09-12T14:30:00.000Z"; // 6:30 PM Dubai today
 // ---------------------------------------------------------------------------
 
 test("1. a Reel recommended for filming still exposes Create with MARA with an adapted concept", () => {
-  // "Founder explains SynraPay on camera" — MARA cannot film the founder, but
+  // "Founder explains DemoShop on camera" — MARA cannot film the founder, but
   // a branded animated explainer covering the same message is a safe, valid
   // equivalent, so the option MUST stay visible and enabled.
   const capability = production.classifyReelProduction({
-    concept: "Founder explains SynraPay on camera",
-    script: "The founder introduces SynraPay and shows how it simplifies checkout.",
+    concept: "Founder explains DemoShop on camera",
+    script: "The founder introduces DemoShop and shows how it simplifies checkout.",
   });
   assert.equal(capability.recommendedMethod, "film_yourself");
   assert.ok(capability.availableMethods.includes("film_yourself"));

@@ -46,10 +46,10 @@ create table if not exists public.voom_email_identities (
   owner_user_id uuid not null references auth.users (id) on delete cascade,
   business_id uuid references public.businesses (id) on delete cascade,
 
-  -- What the recipient's inbox shows, e.g. "SynraPay".
+  -- What the recipient's inbox shows, e.g. "DemoShop".
   display_name text check (display_name is null or char_length(display_name) between 1 and 120),
 
-  -- The address the business wants to send from, e.g. hello@synrapay.com.
+  -- The address the business wants to send from, e.g. hello@demo.example.com.
   -- NEVER used for sending unless the provider confirms the domain; until
   -- then the safe Voom-managed sending identity is used with this display
   -- name. Validated here and again in the writer RPC.

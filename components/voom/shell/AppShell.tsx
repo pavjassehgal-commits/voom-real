@@ -21,10 +21,16 @@ import { NO_DISCOVERY_USAGE, type DiscoveryUsage } from "@/lib/voom/feature-visi
 export function AppShell({ children, discovery = NO_DISCOVERY_USAGE }: { children: ReactNode; discovery?: DiscoveryUsage }) {
   return (
     <div className="voom-shell relative isolate flex min-h-dvh bg-bg text-text antialiased">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-[10px] focus:bg-[var(--brand)] focus:px-4 focus:py-2 focus:text-[13.5px] focus:font-semibold focus:text-white focus:shadow-[var(--shadow-lg)] focus:outline-none"
+      >
+        Skip to main content
+      </a>
       <Sidebar discovery={discovery} />
       <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
         <Topbar discovery={discovery} />
-        <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pb-[96px] pt-6 sm:px-6 sm:pb-12 sm:pt-8 lg:px-10">
+        <main id="main-content" tabIndex={-1} className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pb-[96px] pt-6 outline-none sm:px-6 sm:pb-12 sm:pt-8 lg:px-10">
           {/* Only the page content animates, and only on in-app navigation. */}
           <div className="relative z-10 flex w-full flex-1 flex-col">
             <ContextNavigation />

@@ -29,6 +29,8 @@ export interface ContentItem {
   mediaName: string | null;
   mediaReady: boolean;
   failureMessage: string | null;
+  /** Verified external TikTok URL when PostOnce returned a published link. */
+  platformPostUrl?: string | null;
   /** Measured Instagram results, only where a stored measurement exists. */
   metrics: { views: number | null; likes: number | null; comments: number | null } | null;
   editor: "post" | "social" | "linkedin";
@@ -127,7 +129,15 @@ export function filterContent(items: ContentItem[], options: {
     && (options.channel === "all" || item.channel === options.channel)
     && (start === null || Date.parse(item.sortAt) >= start)
     && (!query || `${item.title} ${item.excerpt} ${item.typeLabel}`.toLowerCase().includes(query)));
-  return filtered.sort((a, b) => options.sort === "newest" ? b.sortAt.localeCompare(a.sortAt) : a.sortAt.localeCompare(b.sortAt));
+  return filtered.sort((a, b) => {
+    const ta = Date.parse(a.sortAt);
+    const tb = Date.parse(b.sortAt);
+    const va = Number.isFinite(ta) ? ta : 0;
+    const vb = Number.isFinite(tb) ? tb : 0;
+    const diff = options.sort === "newest" ? vb - va : va - vb;
+    if (diff !== 0) return diff;
+    return options.sort === "newest" ? b.sortAt.localeCompare(a.sortAt) : a.sortAt.localeCompare(b.sortAt);
+  });
 }
 
 /**

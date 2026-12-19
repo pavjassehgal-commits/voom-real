@@ -9,21 +9,21 @@ import test from 'node:test';
 import { editor } from './helpers/editor-harness.mjs';
 
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const data = (nickname, provider) => ({
+const data = (nickname, provider, interactionsAvailable = false) => ({
   ...(provider ? { provider } : {}),
   creator: { nickname, username: 'synthetic_creator', avatarUrl: null, privacyOptions: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'],
-    commentDisabled: false, duetDisabled: true, stitchDisabled: true, maxVideoPostDurationSec: 60 },
+    commentDisabled: false, duetDisabled: !interactionsAvailable, stitchDisabled: !interactionsAvailable, maxVideoPostDurationSec: 60 },
   appAudited: false, caption: 'Reviewed caption', scheduledAt: null, settings: null, contentVersion: 7,
   video: { previewUrl: 'https://example.invalid/private.mp4', mimeType: 'video/mp4', displayName: 'Private clip', publishable: true },
 });
 
-async function sheet(status) {
+async function sheet(status, interactionsAvailable = false) {
   const calls = [];
   const ui = editor('components/voom/modals/TikTokPostSheet.tsx', { draftId: 'video-1', onCancel() {}, onPosted() {} }, async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
     if (url === '/api/integrations/postonce/status') return response(status);
     if (init.body) return response({ message: 'Confirmed' });
-    return response(url.endsWith('?provider=postonce') ? data('Via PostOnce', 'postonce') : data('Direct account'));
+    return response(url.endsWith('?provider=postonce') ? data('Via PostOnce', 'postonce', interactionsAvailable) : data('Direct account'));
   });
   await ui.settle(); await ui.settle();
   const radios = () => { ui.render(); return ui.all().filter((n) => n.type === 'input' && n.props.name === 'tiktok-provider'); };
@@ -48,6 +48,28 @@ test('PostOnce unavailable: the direct sheet is unchanged (no switch, no provide
   s.ui.unmount();
 });
 
+test('PostOnce pilot: offered Duet and Stitch ON choices block confirmation until the owner turns both OFF', async () => {
+  const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' }, true);
+  s.radios()[1].props.onChange();
+  await s.ui.settle(); await s.ui.settle();
+  s.ready(); s.setPrivacy('SELF_ONLY'); s.confirm();
+  const interaction = (label) => { s.ui.render(); return s.ui.all().find((n) => n.type?.name === 'Check' && n.props.label === label); };
+  assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
+  for (const label of ['Duet', 'Stitch']) {
+    interaction(label).props.onChange(true);
+    s.confirm();
+    assert.equal(s.ui.button('Post to TikTok').props.disabled, true);
+    interaction(label).props.onChange(false);
+    s.confirm();
+    assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
+  }
+  assert.equal(s.calls.filter((c) => c.method === 'POST').length, 0);
+  await s.ui.click('Post to TikTok');
+  const [post] = s.calls.filter((c) => c.method === 'POST');
+  assert.deepEqual([post.body.allowDuet, post.body.allowStitch], [false, false]);
+  s.ui.unmount();
+});
+
 test('PostOnce connected: direct still loads first; PostOnce only by explicit choice, with no defaults', async () => {
   const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' });
   const [direct, postonce] = s.radios();
@@ -58,6 +80,7 @@ test('PostOnce connected: direct still loads first; PostOnce only by explicit ch
   assert.deepEqual(s.sheetGets(), ['/api/social-drafts/video-1/tiktok-post', '/api/social-drafts/video-1/tiktok-post?provider=postonce']);
   assert.match(s.ui.text(), /Posting to TikTok through PostOnce as/);
   assert.match(s.ui.text(), /Via PostOnce/);
+  assert.match(s.ui.text(), /Duet and Stitch apply to this post\. TikTok\u2019s broader|Duet and Stitch apply to this post\. TikTok's broader/);
   assert.equal(s.ui.button('Post to TikTok').props.disabled, true, 'no privacy, interaction or consent default');
   s.ready();
   assert.equal(s.ui.button('Post to TikTok').props.disabled, true);

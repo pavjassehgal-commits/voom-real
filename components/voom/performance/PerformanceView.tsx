@@ -303,7 +303,7 @@ function ChannelTable({ report, engagement, reach, follows, youTube, youTubeWith
               <td className="px-2 py-3 text-right sm:px-3 tabular-nums">{cell(engagement)}</td>
               <td className="hidden py-3 pl-3 text-right tabular-nums sm:table-cell">{cell(follows)}</td>
             </tr>
-            <tr>
+            {featureVisible("youtube", Boolean(youTube?.length)) && <tr>
               <td className="py-3 pr-2"><span className="flex min-w-0 items-center gap-2 truncate font-semibold text-text"><ChannelGlyph channel="youtube" size={22} />YouTube</span></td>
               {youTubeWithNumbers.length ? <>
                 <td className="px-2 py-3 text-right sm:px-3 tabular-nums">{youTubeWithNumbers.length}</td>
@@ -314,7 +314,7 @@ function ChannelTable({ report, engagement, reach, follows, youTube, youTubeWith
               </> : <td colSpan={5} className="py-3 pl-3 text-right text-[12.5px] text-text-3">
                 {youTube === null ? "YouTube performance could not be read right now. Nothing is estimated in its place." : "No published YouTube video has returned statistics yet."}
               </td>}
-            </tr>
+            </tr>}
             <tr>
               <td className="py-3 pr-2"><span className="flex min-w-0 items-center gap-2 truncate font-semibold text-text"><ChannelGlyph channel="tiktok" size={22} />TikTok</span></td>
               <td colSpan={5} className="py-3 pl-3 text-right text-[12.5px] text-text-3">Unavailable — <Link href="/app/tiktok" className="font-semibold text-[var(--brand-ink)] hover:underline">open TikTok</Link></td>
@@ -336,22 +336,35 @@ function BestContent({ report }: { report: PerformanceReport }) {
   return (
     <section className="voom-card min-w-0 p-5 sm:p-6" aria-labelledby="perf-best">
       <CardTitle icon="fire" id="perf-best" title="Best-performing recent content" hint={report.basis ? `Ranked on ${report.basis.label}.` : "Ranked once items share a comparable metric."}
-        action={<Link href="/app/content" className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">All content <Icon name="arrow" size={13} /></Link>} />
+        action={<Link href="/app/library" className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">All content <Icon name="arrow" size={13} /></Link>} />
       {ranked.length ? (
         <ul className="mt-4 flex flex-col gap-2.5">
-          {ranked.map((item) => (
-            <li key={item.instagramMediaId} className="flex min-w-0 items-center gap-3 rounded-[14px] border border-line px-3.5 py-3">
-              <ChannelGlyph channel="instagram" size={24} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-semibold text-text">{item.title}</span>
-                <span className="block text-[12px] text-text-2">{item.contentTypeLabel} · {formatLocalDate(item.publishedAt)}</span>
-              </span>
-              <span className="shrink-0 text-right">
-                <span className="block text-[16px] font-bold tabular-nums text-text">{formatNumber(item.basisValue as number)}</span>
-                <span className="block text-[11.5px] text-text-3">{report.basis?.key === "engagement" ? "engagements" : report.basis ? PERFORMANCE_METRIC_LABELS[report.basis.key].toLowerCase() : ""}</span>
-              </span>
-            </li>
-          ))}
+          {ranked.map((item) => {
+            const inner = (
+              <>
+                <ChannelGlyph channel="instagram" size={24} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-semibold text-text">{item.title}</span>
+                  <span className="block text-[12px] text-text-2">{item.contentTypeLabel} · {formatLocalDate(item.publishedAt)}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-[16px] font-bold tabular-nums text-text">{formatNumber(item.basisValue as number)}</span>
+                  <span className="block text-[11.5px] text-text-3">{report.basis?.key === "engagement" ? "engagements" : report.basis ? PERFORMANCE_METRIC_LABELS[report.basis.key].toLowerCase() : ""}</span>
+                </span>
+              </>
+            );
+            return (
+              <li key={item.instagramMediaId}>
+                {item.draftId ? (
+                  <Link href={`/app/content/${item.draftId}`} className="flex min-w-0 items-center gap-3 rounded-[14px] border border-line px-3.5 py-3 transition hover:border-[var(--line-2)] hover:bg-surface-2">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className="flex min-w-0 items-center gap-3 rounded-[14px] border border-line px-3.5 py-3">{inner}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : <p className="mt-4 text-[13.5px] leading-relaxed text-text-2">No measured content to rank in this window yet.</p>}
       {report.best && <p className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-text-3">Top item: <Multiple multiple={report.best.multiple} /></p>}
@@ -403,7 +416,11 @@ function RecentContent({ report }: { report: PerformanceReport }) {
         {items.map((item) => (
           <li key={item.instagramMediaId} className="min-w-0 py-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <b className="min-w-0 flex-1 truncate text-[14px] font-semibold text-text">{item.title}</b>
+              {item.draftId ? (
+                <Link href={`/app/content/${item.draftId}`} className="min-w-0 flex-1 truncate text-[14px] font-semibold text-text hover:underline">{item.title}</Link>
+              ) : (
+                <b className="min-w-0 flex-1 truncate text-[14px] font-semibold text-text">{item.title}</b>
+              )}
               <Multiple multiple={item.multiple} />
             </div>
             <div className="mt-0.5 text-[12px] text-text-3">

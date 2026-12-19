@@ -7,7 +7,7 @@
 --
 -- Why this exists:
 --   Voom needs to move to a new INSTAGRAM_TOKEN_ENCRYPTION_KEY without making
---   the three existing connections (synrapay.ai and two vibeblingmerch)
+--   the three existing connections (example.demo and two demostoremerch)
 --   unreadable. The application gains dual-key support (new primary key for all
 --   writes, legacy key accepted for decryption only) and a one-off re-encryption
 --   job. This migration provides the two server-only entry points that job

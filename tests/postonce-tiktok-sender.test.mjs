@@ -64,7 +64,7 @@ function postOnceHttp() {
   };
   return h;
 }
-function fakeAdapter({ owned = [ACCT], privacy = ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR'] } = {}) {
+function fakeAdapter({ owned = [ACCT], privacy = ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR'], interactions = {}, caps } = {}) {
   const a = { privacy, owned, capabilityError: null, reads: 0 };
   a.verifyTikTokOwnership = async ({ accountId }) => {
     if (!a.owned.includes(accountId)) throw new PostOnceAdapterError('account_not_owned');
@@ -74,7 +74,8 @@ function fakeAdapter({ owned = [ACCT], privacy = ['SELF_ONLY', 'MUTUAL_FOLLOW_FR
     a.reads++;
     if (a.capabilityError) throw a.capabilityError;
     if (!a.owned.includes(accountId)) throw new PostOnceAdapterError('account_not_owned');
-    return { accountId, privacyOptions: a.privacy };
+    // interactions: { commentDisabled, duetDisabled, stitchDisabled } as creator-info reports them (absent = unknown).
+    return caps !== undefined ? caps : { accountId, privacyOptions: a.privacy, ...interactions };
   };
   return a;
 }
@@ -135,8 +136,9 @@ test('CANONICAL REQUEST: one POST /v1/posts of exact bytes with external ids, th
   assert.equal(r.body, JSON.stringify({
     content: 'Launch day #voom', external_id: POST_KEY, external_user_id: postOnceExternalUserId(BUSINESS, SECRET),
     media: [{ type: 'video', url: boundFor(planned.media).url }],
-    targets: [{ account_id: ACCT, platform_options: { privacy: 'private', comments: false, duet: false, stitch: false, ai_generated: false } }],
-  }), 'exact bytes, fixed field order, no publish_at (VOOM sends at its own scheduled time)');
+    targets: [{ account_id: ACCT, platform_options: { privacy: 'private', comments: false, duet: false, stitch: false, ai_generated: false,
+      commercialContent: false, yourBrand: false, brandedContent: false, publish_mode: 'direct' } }],
+  }), 'exact bytes, fixed field order, every option explicit, no publish_at (VOOM sends at its own scheduled time)');
   assert.deepEqual(accepted, { postId: http.posts.get(POST_KEY).id, rawStatus: 'processing', replayed: null });
   // Every privacy maps one-to-one; it is never omitted or substituted.
   for (const [voom, po] of [['MUTUAL_FOLLOW_FRIENDS', 'friends'], ['FOLLOWER_OF_CREATOR', 'followers'], ['PUBLIC_TO_EVERYONE', 'public']]) {
@@ -144,6 +146,29 @@ test('CANONICAL REQUEST: one POST /v1/posts of exact bytes with external ids, th
     const h = postOnceHttp();
     await sender(h, fakeAdapter({ privacy: [voom] })).createPost(input(p).value);
     assert.equal(JSON.parse(h.requests[0].body).targets[0].platform_options.privacy, po);
+  }
+});
+
+test('AUDITED OPTIONS: public, interactions and commercial disclosure are sent explicitly, exactly as consented', async () => {
+  const KEYS = ['privacy', 'comments', 'duet', 'stitch', 'ai_generated', 'commercialContent', 'yourBrand', 'brandedContent', 'publish_mode'];
+  const open = { commentDisabled: false, duetDisabled: false, stitchDisabled: false };
+  const cases = [
+    [{ privacyLevel: 'PUBLIC_TO_EVERYONE', disableComment: false, disableDuet: false, disableStitch: false },
+      { privacy: 'public', comments: true, duet: true, stitch: true, ai_generated: false, commercialContent: false, yourBrand: false, brandedContent: false, publish_mode: 'direct' }],
+    [{ privacyLevel: 'FOLLOWER_OF_CREATOR', brandOrganicToggle: true, isAigc: true },
+      { privacy: 'followers', comments: false, duet: false, stitch: false, ai_generated: true, commercialContent: true, yourBrand: true, brandedContent: false, publish_mode: 'direct' }],
+    [{ privacyLevel: 'MUTUAL_FOLLOW_FRIENDS', brandContentToggle: true, brandOrganicToggle: true, disableComment: false },
+      { privacy: 'friends', comments: true, duet: false, stitch: false, ai_generated: false, commercialContent: true, yourBrand: true, brandedContent: true, publish_mode: 'direct' }],
+  ];
+  for (const [over, expected] of cases) {
+    const planned = baseRequest(over);
+    const h = postOnceHttp();
+    await sender(h, fakeAdapter({ privacy: ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'PUBLIC_TO_EVERYONE'], interactions: open }))
+      .createPost(input(planned).value);
+    assert.equal(h.requests.length, 1, JSON.stringify(over));
+    const options = JSON.parse(h.requests[0].body).targets[0].platform_options;
+    assert.deepEqual(options, expected);
+    assert.deepEqual(Object.keys(options), KEYS, 'every key, fixed order: nothing left to PostOnce defaults');
   }
 });
 
@@ -230,11 +255,22 @@ test('PRIVACY FAILS CLOSED and unsupported settings are refused before the gate'
     [baseRequest({ privacyLevel: 'PUBLIC_TO_EVERYONE' }), { privacy: ['SELF_ONLY'] }, 'privacy_not_offered', 'needs_declaration'],
     // A privacy VOOM cannot store never even parses as a consent: refused first, as missing consent.
     [baseRequest({ privacyLevel: 'SECRET' }), {}, 'consent_missing', 'needs_declaration'],
-    [baseRequest({ brandContentToggle: true }), {}, 'brand_disclosure_unsupported', 'needs_declaration'],
-    [baseRequest({ brandOrganicToggle: true }), {}, 'brand_disclosure_unsupported', 'needs_declaration'],
-    [baseRequest({ brandOrganicToggle: null }), {}, 'brand_disclosure_unsupported', 'needs_declaration'],
-    [baseRequest({ disableComment: false }), {}, 'interaction_setting_unconfirmed', 'needs_declaration'],
-    [baseRequest({ disableStitch: null }), {}, 'interaction_setting_unconfirmed', 'needs_declaration'],
+    // TikTok: branded content can never be private.
+    [baseRequest({ brandContentToggle: true }), {}, 'branded_content_private', 'needs_declaration'],
+    // Every setting must be explicit (PostOnce defaults to PUBLIC and interactions ON).
+    [baseRequest({ brandOrganicToggle: null }), {}, 'post_setting_missing', 'needs_declaration'],
+    [baseRequest({ disableStitch: null }), {}, 'post_setting_missing', 'needs_declaration'],
+    [baseRequest({ disableComment: undefined }), {}, 'post_setting_missing', 'needs_declaration'],
+    [baseRequest({ isAigc: null }), {}, 'post_setting_missing', 'needs_declaration'],
+    // An interaction ON needs creator-info to say it is NOT disabled; unknown counts as disabled.
+    [baseRequest({ disableComment: false }), {}, 'comment_not_offered', 'needs_declaration'],
+    [baseRequest({ disableComment: false }), { interactions: { commentDisabled: true } }, 'comment_not_offered', 'needs_declaration'],
+    [baseRequest({ disableDuet: false }), { interactions: { duetDisabled: null } }, 'duet_not_offered', 'needs_declaration'],
+    [baseRequest({ disableStitch: false }), { interactions: { stitchDisabled: true } }, 'stitch_not_offered', 'needs_declaration'],
+    // Creator-info that is missing or malformed: nothing is assumed.
+    [baseRequest(), { caps: null }, 'creator_info_unavailable', 'scheduled'],
+    [baseRequest(), { caps: { privacyOptions: 'SELF_ONLY' } }, 'creator_info_unavailable', 'scheduled'],
+    [baseRequest(), { privacy: [] }, 'privacy_not_offered', 'needs_declaration'],
     [baseRequest({ caption: 'x'.repeat(2201) }), {}, 'caption_over_limit', 'needs_declaration'],
     [baseRequest({ caption: '#a #b #c #d #e #f' }), {}, 'hashtags_over_limit', 'needs_declaration'],
     [baseRequest({ media: { storagePath: PATH, mimeType: 'image/gif', byteSize: 100 } }), {}, 'media_format_unsupported', 'waiting_for_media'],
@@ -245,8 +281,9 @@ test('PRIVACY FAILS CLOSED and unsupported settings are refused before the gate'
     await refused(sender(http, fakeAdapter(adapterOpts)).createPost(value), code, status);
     assert.deepEqual([st.authorized, http.requests.length], [0, 0], code);
   }
-  // The mapping itself never omits or substitutes privacy (defence in depth behind the queue's check constraint).
-  for (const privacyLevel of ['SECRET', null, '', 'self_only']) {
+  // The mapping itself never omits or substitutes privacy (defence in depth behind the queue's check constraint):
+  // PostOnce posts PUBLICLY when privacy is omitted, so a missing privacy can never reach a request.
+  for (const privacyLevel of ['SECRET', null, undefined, '', 'self_only', 'public', 'PUBLIC']) {
     assert.deepEqual(S.postOnceTikTokPlatformOptions(baseRequest({ privacyLevel })), { refusal: 'privacy_unmappable' });
   }
   // Boundaries that are allowed: exactly 2,200 characters (code points) and exactly 5 hashtags.

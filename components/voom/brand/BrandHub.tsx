@@ -159,10 +159,24 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
   const [draft, setDraft] = useState<BrandSectionValues[BrandSectionId] | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>(assetUrls ?? {});
   const [busy, setBusy] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [noticeSection, setNoticeSection] = useState<BrandSectionId | null>(null);
   const [versions, setVersions] = useState<BrandKitVersionView[]>(history);
   const [openVersion, setOpenVersion] = useState<number | null>(null);
+
+  const isDirty = Boolean(editing && draft && JSON.stringify(draft) !== JSON.stringify(values[editing]));
+
+  useEffect(() => {
+    if (!isDirty || typeof window === "undefined") return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
 
   const sections = useMemo(() => BRAND_SECTIONS.filter((section) => mode === "hub" || !section.hubOnly), [mode]);
 
@@ -189,8 +203,18 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
   function startEdit(id: BrandSectionId) {
     setEditing(id);
     setDraft(structuredClone(values[id]));
+    setConfirmDiscard(false);
     setError("");
     setNotice("");
+    setNoticeSection(null);
+  }
+
+  function requestCancelEdit() {
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    cancelEdit();
   }
 
   function cancelEdit() {
@@ -204,6 +228,7 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
     }
     setEditing(null);
     setDraft(null);
+    setConfirmDiscard(false);
     setError("");
   }
 
@@ -262,8 +287,11 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
         createdAt: new Date().toISOString(),
       }, ...prev]);
       setNotice(`${brandSectionMeta(editing).title} saved. MARA uses it from the next generation.`);
+      setNoticeSection(editing);
       setEditing(null);
       setDraft(null);
+      setConfirmDiscard(false);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("voom:data-changed"));
     } catch {
       setError("Voom couldn't save that. Please try again.");
     } finally {
@@ -292,9 +320,9 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
                 <p className="mt-0.5 text-[13px] text-text-2">{section.intro}</p>
               </div>
               {isEditing ? (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button type="button" className={FORM.smallPrimary} disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
-                  <button type="button" className={FORM.smallBtn} disabled={busy} onClick={cancelEdit}>Cancel</button>
+                  <button type="button" className={FORM.smallBtn} disabled={busy} onClick={requestCancelEdit}>Cancel</button>
                 </div>
               ) : (
                 <button type="button" className={FORM.smallBtn} disabled={busy || editing !== null} onClick={() => startEdit(section.id)}>
@@ -302,6 +330,21 @@ export function BrandHub({ mode, initialValues, history, plan, automation, start
                 </button>
               )}
             </div>
+            {isEditing && confirmDiscard && (
+              <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-3.5 py-2.5 text-[13px] text-text">
+                <span>Discard your unsaved changes to <b>{section.title}</b>?</span>
+                <div className="flex gap-2">
+                  <button type="button" className={FORM.smallBtn} onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+                  <button type="button" className={FORM.smallBtn} onClick={cancelEdit}>Discard changes</button>
+                </div>
+              </div>
+            )}
+            {isEditing && error && (
+              <div role="alert" className="mb-3.5 rounded-[12px] border border-[var(--red)]/25 bg-[var(--red-soft)] px-3.5 py-2.5 text-[13px] text-[var(--red)]">{error}</div>
+            )}
+            {!isEditing && noticeSection === section.id && notice && (
+              <div role="status" className="mb-3.5 rounded-[12px] border border-[var(--green)]/25 bg-[var(--green-soft)] px-3.5 py-2.5 text-[13px] text-[var(--green)]">{notice}</div>
+            )}
             {isEditing && draft ? (
               section.id === "assets" ? (
                 <AssetsSectionEditor

@@ -121,7 +121,11 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
     const previous = await supabase.from("brand_kits").select("assets").eq("owner_user_id", user.id).order("version", {ascending: false}).limit(1).maybeSingle();
     const existingAssets = cleanBrandAssets(previous.data?.assets ?? []);
     if (previous.error || !existingAssets) return {ok: false, error: "Your saved brand images could not be confirmed. Retry safely."};
-    for (const asset of existingAssets) if (!assets.some(item => item.path === asset.path)) assets.push(asset);
+    const hasIncomingLogo = assets.some(item => item.kind === "logo");
+    for (const asset of existingAssets) {
+      if (hasIncomingLogo && asset.kind === "logo") continue;
+      if (!assets.some(item => item.path === asset.path)) assets.push(asset);
+    }
     if (!cleanBrandAssets(assets)) return {ok: false, error: "Your saved and new images exceed the Brand Kit limits. Manage images on Brand before retrying."};
   }
   const appended = await appendBrandKitVersion(supabase, user.id, {

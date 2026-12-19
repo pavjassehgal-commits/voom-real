@@ -135,7 +135,7 @@ Return JSON only, with exactly these keys:
 
 Rules:
 - concept: a short internal name for the post (max 12 words).
-- caption: the complete Instagram caption. 30-150 words. Sound like this specific business. Never invent prices, discounts, offers, opening hours, store locations, links, awards, reviews, statistics, or claims that are not in the supplied context.
+- caption: the complete Instagram caption. 30-150 words. Sound like this specific business, grounded in its industry, offerings, and target audience. Open with a concrete hook rather than generic marketing clichés ("Elevate your…", "In today's fast-paced world…", "Ready to take it to the next level?"), and avoid repeating the same opening phrasing across posts. Respect any brandKit rules, banned words, and voice samples when supplied. Never invent prices, discounts, offers, opening hours, store locations, links, awards, reviews, statistics, or claims that are not in the supplied context.
 - cta: one short call to action, max 8 words.
 - hashtags: 3-12 relevant hashtags WITHOUT the leading # character.
 - visualPrompt: a precise text-to-image prompt for the post visual, 20-80 words. Describe a clean, brandable image that could honestly be produced for this business. Do not name real people, real customers, or the business's real premises unless the context describes them. Do not ask for readable text, logos, or watermarks inside the image.

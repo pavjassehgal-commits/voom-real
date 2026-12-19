@@ -2,14 +2,14 @@ import "server-only";
 
 /** Temporary, fixed-target diagnostic. Remove after the authorized verification. */
 export const REFRESH_DIAGNOSTIC = {
-  owner: "42162404-fef3-4c78-9f2d-7e777102dabf",
-  email: "aman@synrapay.com",
-  connection: "a848fe88-ec9e-4538-8b2c-57065953db8f",
-  channel: "UCu-w6MsEMDLWNn5Pkobg1Yw",
-  handle: "@pavjassinghsehgal8524",
-  connectedAt: Date.parse("2026-09-21T13:48:37.063174Z"),
+  owner: "11111111-1111-4111-8111-111111111111",
+  email: "diagnostic@example.invalid",
+  connection: "22222222-2222-4222-8222-222222222222",
+  channel: "UC0000000000000000000000",
+  handle: "@example_channel",
+  connectedAt: Date.parse("2026-09-21T00:00:00Z"),
   expiresAt: Date.parse("2026-10-29T00:00:00Z"),
-  project: "https://spqkkbznzxxkdtexyqzh.supabase.co",
+  project: "https://example.invalid",
   origin: "https://voom.today",
   confirmation: "refresh-existing-youtube-authorization-once",
 } as const;

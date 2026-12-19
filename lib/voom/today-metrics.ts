@@ -40,14 +40,17 @@ export function buildTodayMetrics(items: TodayMetricItem[], now: Date, timeZone:
     ? Math.round(((engagement - previousEngagement) / previousEngagement) * 100)
     : null;
 
-  const localDate = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  const localDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  const todayLocal = localDate(now);
+  const [ty, tm, td] = todayLocal.split("-").map(Number);
   const daily = Array.from({ length: 7 }, (_, index) => {
-    const at = new Date(end - (6 - index) * DAY);
-    const date = localDate(at.toISOString());
+    // Step by calendar days at UTC noon so DST transitions never skip or duplicate a day.
+    const noon = new Date(Date.UTC(ty, tm - 1, td - (6 - index), 12, 0, 0));
+    const date = noon.toISOString().slice(0, 10);
     const value = recent
-      .filter((item) => localDate(item.publishedAt) === date)
+      .filter((item) => localDate(new Date(item.publishedAt)) === date)
       .reduce((sum, item) => sum + (item.interactions ?? 0), 0);
-    return { date, weekday: new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(at), value };
+    return { date, weekday: new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(noon), value };
   });
 
   return {

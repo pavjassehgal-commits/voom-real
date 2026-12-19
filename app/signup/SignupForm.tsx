@@ -41,8 +41,10 @@ export default function SignupForm({ googleEnabled }: { googleEnabled: boolean }
   const [state, formAction] = useActionState(signup, initialState);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const strength = passwordStrength(password);
+  const confirmMismatch = confirmPassword.length > 0 && confirmPassword !== password;
 
   if (state.success) {
     return (
@@ -117,7 +119,7 @@ export default function SignupForm({ googleEnabled }: { googleEnabled: boolean }
           )}
         </div>
 
-        <AuthField label="Confirm password" icon="lock" error={state.fieldErrors?.confirmPassword} errorId="confirm-password-error">
+        <AuthField label="Confirm password" icon="lock" error={state.fieldErrors?.confirmPassword ?? (confirmMismatch ? "Passwords don't match yet." : undefined)} errorId="confirm-password-error">
           <input
             id="confirmPassword"
             name="confirmPassword"
@@ -126,8 +128,10 @@ export default function SignupForm({ googleEnabled }: { googleEnabled: boolean }
             minLength={8}
             autoComplete="new-password"
             placeholder="Re-enter your password"
-            aria-invalid={state.fieldErrors?.confirmPassword ? "true" : undefined}
-            aria-describedby={state.fieldErrors?.confirmPassword ? "confirm-password-error" : undefined}
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            aria-invalid={state.fieldErrors?.confirmPassword || confirmMismatch ? "true" : undefined}
+            aria-describedby={state.fieldErrors?.confirmPassword || confirmMismatch ? "confirm-password-error" : undefined}
             className={AUTH_INPUT}
           />
         </AuthField>

@@ -48,6 +48,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const [scheduleTouched, setScheduleTouched] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -64,6 +65,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     setJob((rows.queue as LinkedInQueue[] | undefined)?.find((row) => row.draft_id === draftId) ?? null);
     setConfirmed(false);
     if (!keepTyping) {
+      setConfirmDiscard(false);
       setScheduleTouched(false);
       setText(found.content);
       // A recommended time is not approval; only a future one is prefilled.
@@ -93,7 +95,32 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     }
   }
 
-  const head = <ModalHead title={editorRulesFor("linkedin_text")?.label ?? "LinkedIn Post"} sub="Text post · public on your personal LinkedIn profile" onClose={close} />;
+  const locked = Boolean(job && LOCKED.has(job.status));
+  const rejected = draft?.status === "rejected";
+  const saved = !draft || text.trim() === draft.content;
+  let saveSchedule: string | null = draft?.proposed_publish_at ?? null;
+  let scheduleError = "";
+  if (draft && scheduleTouched) {
+    try { saveSchedule = editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at); }
+    catch (reason) { scheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time."; }
+  }
+  const scheduleDirty = Boolean(draft) && scheduleTouched && (Boolean(scheduleError) || saveSchedule !== draft!.proposed_publish_at);
+  const isDirty = Boolean(draft) && (!saved || scheduleDirty);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  function requestClose() {
+    if (busy !== null) return;
+    if (isDirty) { setConfirmDiscard(true); return; }
+    close();
+  }
+
+  const head = <ModalHead title={editorRulesFor("linkedin_text")?.label ?? "LinkedIn Post"} sub="Text post · public on your personal LinkedIn profile" onClose={requestClose} />;
   if (!draft) {
     return (
       <ModalShell wide maxWidth={640} escapeToClose={false}>
@@ -105,38 +132,59 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
       </ModalShell>
     );
   }
-
-  const locked = Boolean(job && LOCKED.has(job.status));
-  const rejected = draft.status === "rejected";
-  const saved = text.trim() === draft.content;
-  // What a save sends for the time. A text-only save keeps the time this
-  // version was loaded with (including a past or not-prefilled one); only an
-  // explicit edit of "When" changes or clears it. The save is version-checked,
-  // so a time changed elsewhere is never overwritten by stale data.
-  let saveSchedule: string | null = draft.proposed_publish_at;
-  let scheduleError = "";
-  if (scheduleTouched) {
-    try { saveSchedule = editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at); }
-    catch (reason) { scheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time."; }
-  }
-  const scheduleDirty = scheduleTouched && !scheduleError && saveSchedule !== draft.proposed_publish_at;
   const blocker = !connection?.configured ? "LinkedIn isn't set up on this server yet."
     : !connection.connected ? "Connect or reconnect LinkedIn on the LinkedIn page before approving."
     : locked ? "This post is already claimed, submitting, published or awaiting LinkedIn. Voom will not resend it."
     : rejected ? "This draft was rejected. Save a revised draft before approving again."
     : !saved ? "Save your text first. LinkedIn approval covers the exact saved text."
     : !confirmed ? "Tick the confirmation to approve this exact saved text." : "";
-  const statusLabel = job ? job.status.replaceAll("_", " ") : draft.status === "approved" ? "approved" : rejected ? "rejected" : "draft";
+  const statusLabels: Record<string, string> = {
+    published: "Published",
+    scheduled: "Scheduled",
+    claimed: "Submitting",
+    submitting: "Submitting",
+    failed: "Failed",
+    permission_required: "Reconnect LinkedIn",
+    uncertain: "Not confirmed by LinkedIn",
+    cancelled: "Cancelled",
+  };
+  const statusLabel = job ? (statusLabels[job.status] ?? job.status.replaceAll("_", " ")) : draft.status === "approved" ? "Approved" : rejected ? "Rejected" : "Draft";
+  const statusTone = job?.status === "published" ? "t-green"
+    : job?.status === "failed" || job?.status === "permission_required" ? "t-red"
+    : job?.status === "uncertain" || job?.status === "claimed" || job?.status === "submitting" ? "t-amber"
+    : draft.status === "approved" || job?.status === "scheduled" ? "t-blue"
+    : rejected ? "t-grey" : "t-amber";
+  const failureLabels: Record<string, string> = {
+    permission_required: "LinkedIn revoked publishing permission. Reconnect LinkedIn before retrying.",
+    token_expired: "Your LinkedIn connection expired. Reconnect LinkedIn before retrying.",
+    rate_limited: "LinkedIn rate-limited this request. Wait a moment before retrying.",
+    uncertain: "LinkedIn didn't confirm the result. Check your LinkedIn profile before retrying so nothing posts twice.",
+    provider_error: "LinkedIn returned an error. Wait a moment and review before retrying.",
+  };
+  const failureDetail = job && (job.status === "failed" || job.status === "permission_required" || job.status === "uncertain")
+    ? (job.failure_code && failureLabels[job.failure_code]) || "LinkedIn didn't confirm this post. Check your profile and connection before trying again."
+    : null;
 
   return (
     <ModalShell wide maxWidth={640} escapeToClose={false}>
       {head}
       <ModalBody>
+        {confirmDiscard ? (
+          <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
+            <span>You have unsaved changes. Close and discard them?</span>
+            <div className="flex gap-2">
+              <Btn variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>Keep editing</Btn>
+              <Btn variant="danger" size="sm" onClick={close}>Discard changes</Btn>
+            </div>
+          </div>
+        ) : null}
+        {failureDetail ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{failureDetail}</div> : null}
         {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
         {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
         <div className="mb-3 flex flex-wrap gap-2">
           <Tag tone="t-grey">LinkedIn</Tag>
-          <Tag tone={draft.status === "approved" ? "t-blue" : "t-amber"}>{statusLabel}</Tag>
+          <Tag tone={statusTone}>{statusLabel}</Tag>
+          <Tag tone={isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag>
           {connection?.displayName ? <Tag tone="t-grey">{connection.displayName}</Tag> : null}
         </div>
         <Field label="Post text" hint={`${text.length}/${MAX.toLocaleString()} characters · text only · public`}>
@@ -157,7 +205,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
         {job?.provider_ref ? <p className="mt-2 break-all text-xs text-text-3">LinkedIn confirmed: {job.provider_ref}</p> : null}
       </ModalBody>
       <ModalFoot className="justify-between">
-        <Btn variant="ghost" onClick={close}>Close</Btn>
+        <Btn variant="ghost" onClick={requestClose}>Close</Btn>
         <div className="flex flex-wrap gap-2">
           {!locked && !rejected ? (
             <Btn variant="ghost" disabled={busy !== null} onClick={() => void act("reject", async () => {

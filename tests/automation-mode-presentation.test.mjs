@@ -1,7 +1,7 @@
 /**
  * Automations page: mode presentation + paid-media cost clarity.
  *
- * The production bug this suite locks down: SynraPay had `automation_level =
+ * The production bug this suite locks down: DemoShop had `automation_level =
  * "manual"` stored, the segmented control correctly highlighted Manual, but the
  * Assisted descriptive card was hard-coded `active` and labelled "Default" — so
  * the page told the user Assisted was running when Manual was saved.
@@ -57,7 +57,7 @@ test("1. exactly one descriptive card is active and it is the saved mode's card"
   }
 });
 
-test("1b. the SynraPay regression: a stored 'manual' highlights Manual, never Assisted", () => {
+test("1b. the DemoShop regression: a stored 'manual' highlights Manual, never Assisted", () => {
   // The raw DB value goes through the same normalizer the page uses.
   const saved = automation.normalizeAutomationMode("manual");
   assert.equal(saved, "manual");

@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (reason) {
     const code = reason instanceof Error ? reason.message : "";
-    if (code.endsWith("publish_queue_read_failed")) {
+    if (code.endsWith("queue_read_failed")) {
       const channel = code.startsWith("youtube_") ? "YouTube" : "TikTok";
       return Response.json({
         error: `Voom couldn't confirm the durable ${channel} queue state. Its items are not being assumed scheduled or published; refresh to retry.`,

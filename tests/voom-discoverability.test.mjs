@@ -58,7 +58,7 @@ test("Instagram OAuth has no hardcoded account selection or stored-account pick"
   assert.match(client, /instagram\.com\/oauth\/authorize/);
   assert.match(client, /INSTAGRAM_SCOPES/);
   assert.match(client, /authorizationUrl/);
-  assert.doesNotMatch(client, /account_id|ig_user_id|username\s*=|vibebling/i);
+  assert.doesNotMatch(client, /account_id|ig_user_id|username\s*=|demostore/i);
   assert.match(data, /createOAuthState/);
   assert.match(data, /randomBytes\(32\)/);
   assert.match(data, /save_instagram_connection/);

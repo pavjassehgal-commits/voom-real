@@ -7,6 +7,11 @@ function openSignOutChannel(): BoundaryChannel | null {
   catch { return null; } // Existing Supabase boundary detection remains available.
 }
 
+/** Full document navigation so signing out discards all client caches and open editors. */
+export function navigateAcrossAccountBoundary(href: string) {
+  if (typeof window !== "undefined") window.location.assign(href);
+}
+
 /** Notify other tabs only after server cookies/session have been signed out. */
 export async function signOutAcrossTabs(
   signOut: () => Promise<void>, ownerId: string | null, navigate: (href: string) => void,

@@ -37,6 +37,7 @@ export default function LoginForm({
   googleEnabled: boolean;
 }) {
   const [state, formAction] = useActionState(login, initialState);
+  const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const formError = state.formError ?? initialError;
   // A good-news notice (e.g. "password updated") stays until the form reports something.
@@ -65,6 +66,8 @@ export default function LoginForm({
             required
             autoComplete="email"
             placeholder="you@business.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             aria-invalid={state.fieldErrors?.email ? "true" : undefined}
             aria-describedby={state.fieldErrors?.email ? "email-error" : undefined}
             className={AUTH_INPUT}

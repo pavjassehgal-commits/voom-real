@@ -61,7 +61,7 @@ The CLI does **not** compare or return email template bodies. Install template b
    - set the subject to "Your Voom password was changed";
    - turn it on.
    Then run one reset with synthetic staging account A: check the email arrives from the staging sender, its button opens `http://localhost:3000/forgot-password`, and the reset still works.
-2. **Production.** Do the same with `supabase/templates/voom-auth/password-changed.html`. Optionally verify with one reset on the existing Production test account (`+voomprodtest1`).
+2. **Production.** Do the same with `supabase/templates/voom-auth/password-changed.html`. Optionally verify with one reset on the existing Production test account.
 3. **Rollback:** turn the notification off.
 
 ## Step 5: email-changed notification: blocked

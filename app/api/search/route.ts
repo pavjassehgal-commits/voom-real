@@ -1,7 +1,8 @@
 import { DEFERRED_FEATURES_VISIBLE, featureVisible } from "@/lib/voom/feature-visibility";
 import { readDiscoveryUsage } from "@/lib/voom/discovery-usage";
 import { getCurrentUser } from "@/lib/voom/server-data";
-import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
+import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH, contentDetailHref } from "@/lib/voom/library-view";
+import { accountTimezone } from "@/lib/voom/timezone";
 import { createClient } from "@/utils/supabase/server";
 
 export const runtime = "nodejs";
@@ -77,6 +78,16 @@ export async function GET(request: Request) {
         .order("updated_at", { ascending: false })
         .limit(MAX_PER_GROUP) : Promise.resolve({ data: [] }),
     ]);
+    let rawTimeZone: string | null = null;
+    if ((calendar.data ?? []).some((row) => Boolean(row.publish_at))) {
+      try {
+        const biz = await db.from("businesses").select("timezone").eq("owner_user_id", user.id).maybeSingle();
+        rawTimeZone = (biz as { data?: { timezone?: string | null } | null })?.data?.timezone ?? null;
+      } catch {
+        rawTimeZone = null;
+      }
+    }
+    const timeZone = accountTimezone(rawTimeZone);
 
     const groups: { label: string; href: string; items: SearchHit[] }[] = [];
     const trim = (value: unknown, max = 90): string => {
@@ -88,14 +99,14 @@ export async function GET(request: Request) {
       id: String(row.id),
       title: trim(row.title) || "Untitled content",
       subtitle: trim(row.content, 70) || "Content draft",
-      href: "/app/studio",
+      href: contentDetailHref(String(row.id)),
     }));
-    if (draftItems.length) groups.push({ label: "Content", href: "/app/studio", items: draftItems });
+    if (draftItems.length) groups.push({ label: "Content", href: LIBRARY_PATH, items: draftItems });
 
     const calendarItems = (calendar.data ?? []).filter((row) => UUID_RE.test(String(row.id))).map((row) => ({
       id: String(row.id),
       title: trim(row.title) || "Calendar item",
-      subtitle: `${row.status === "scheduled" ? "Scheduled" : "Planned"}${row.publish_at ? ` · ${new Date(String(row.publish_at)).toLocaleDateString("en-AE", { timeZone: "Asia/Dubai", day: "numeric", month: "short" })}` : ""}`,
+      subtitle: `${row.status === "scheduled" ? "Scheduled" : "Planned"}${row.publish_at ? ` · ${new Date(String(row.publish_at)).toLocaleDateString("en-GB", { timeZone, day: "numeric", month: "short" })}` : ""}`,
       href: LIBRARY_CALENDAR_HREF,
     }));
     if (calendarItems.length) groups.push({ label: "Calendar", href: LIBRARY_CALENDAR_HREF, items: calendarItems });

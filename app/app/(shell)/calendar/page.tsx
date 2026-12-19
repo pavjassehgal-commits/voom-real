@@ -127,6 +127,7 @@ export default function CalendarPage() {
   const [mode, setMode] = useState<CalendarMode>("month");
   // The week view is anchored on one real local date; the selected day starts as that date.
   const [weekDay, setWeekDay] = useState<string | null>(null);
+  const [showAllMobile, setShowAllMobile] = useState(false);
   const [showAllPending, setShowAllPending] = useState(false);
   // Direction of the last month/week move, so the grid slides the way you travelled.
   const [travel, setTravel] = useState<"next" | "prev" | null>(null);
@@ -252,16 +253,19 @@ export default function CalendarPage() {
           <p className="mt-1 text-[15px] text-text-2">
             {ready && snapshot
               ? mode === "month"
-                ? `${month.total} item${month.total === 1 ? "" : "s"} · ${month.scheduled} scheduled to publish · ${month.approval} awaiting approval · times in ${snapshot.timeZone.replace("_", " ")}`
-                : "Pick a day to see everything scheduled for it."
+                ? `${month.total} item${month.total === 1 ? "" : "s"} · ${month.scheduled} scheduled to publish · ${month.approval} awaiting approval · times in ${snapshot.timeZone.replaceAll("_", " ")}`
+                : (() => {
+                    const weekSummary = calendarSummary(week.flatMap((date) => byDate.get(date) ?? []));
+                    return `${weekSummary.total} item${weekSummary.total === 1 ? "" : "s"} this week · ${weekSummary.scheduled} scheduled to publish · times in ${snapshot.timeZone.replaceAll("_", " ")}`;
+                  })()
               : error ? "Calendar items and counts are unavailable for this period." : "Loading your real schedule…"}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {mode === "month" ? <>
-            <button type="button" aria-label="Previous month" data-haptic="light" className={ROUND} onClick={() => { setTravel("prev"); setCursor(shift(view, -1)); }}><Icon name="chevL" size={16} /></button>
-            <button type="button" aria-label="Next month" data-haptic="light" className={ROUND} onClick={() => { setTravel("next"); setCursor(shift(view, 1)); }}><Icon name="chevR" size={16} /></button>
-            <button type="button" className={cx(BTN.quiet, "rounded-full")} onClick={() => snapshot && setCursor(monthOf(snapshot.today))}>Today</button>
+            <button type="button" aria-label="Previous month" data-haptic="light" className={ROUND} onClick={() => { setTravel("prev"); setShowAllMobile(false); setCursor(shift(view, -1)); }}><Icon name="chevL" size={16} /></button>
+            <button type="button" aria-label="Next month" data-haptic="light" className={ROUND} onClick={() => { setTravel("next"); setShowAllMobile(false); setCursor(shift(view, 1)); }}><Icon name="chevR" size={16} /></button>
+            <button type="button" disabled={!snapshot} className={cx(BTN.quiet, "rounded-full disabled:opacity-50")} onClick={() => snapshot && setCursor(monthOf(snapshot.today))}>Today</button>
           </> : <>
             <button type="button" aria-label="Previous week" data-haptic="light" className={ROUND} onClick={() => { setTravel("prev"); setWeekDay(addDaysIso(week[0], -7)); }}><Icon name="chevL" size={16} /></button>
             <button type="button" aria-label="Next week" data-haptic="light" className={ROUND} onClick={() => { setTravel("next"); setWeekDay(addDaysIso(week[0], 7)); }}><Icon name="chevR" size={16} /></button>
@@ -341,10 +345,10 @@ export default function CalendarPage() {
                   )}
 
                   <span className="hidden min-w-0 flex-col gap-1 sm:flex">
-                    {events.slice(0, 3).map((event) => (
+                    {events.slice(0, 3).map((event, eventIndex) => (
                       <button
                         type="button"
-                        key={event.type === "workflow" ? event.item.draftId : `social-${event.item.draftId}`}
+                        key={`${event.type}:${event.item.draftId}:${eventIndex}`}
                         className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden border-l-[3px] pl-1.5 text-left text-[11.5px] leading-tight text-text hover:text-[var(--brand-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)] lg:text-[12.5px]"
                         style={{ borderColor: eventAccent(event) }}
                         aria-label={`Open ${event.item.concept} (${event.item.contentTypeLabel}, ${event.item.statusLabel})`}
@@ -356,6 +360,16 @@ export default function CalendarPage() {
                       </button>
                     ))}
                     {events.length > 3 && <button type="button" onClick={() => openWeek(date)} className="pl-2 text-left text-[11px] font-semibold text-text-3 hover:text-[var(--brand-ink)]">+{events.length - 3} more</button>}
+                    {!cell.out && events.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(oneOffCreateHref())}
+                        aria-label={`Create content for ${date}`}
+                        className="mt-auto inline-flex items-center gap-1 self-start rounded-full px-1.5 py-0.5 text-[11px] font-medium text-text-3 opacity-0 transition hover:bg-surface-2 hover:text-[var(--brand-ink)] focus-visible:opacity-100 group-hover:opacity-100"
+                      >
+                        <Icon name="plus" size={11} /> Add
+                      </button>
+                    )}
                   </span>
                 </div>
               );
@@ -364,22 +378,37 @@ export default function CalendarPage() {
           <p className="hidden px-4 py-3 text-right text-[13px] text-text-2 sm:block">Click any day to open it in the weekly view.</p>
 
           {/* Mobile keeps the day list explicit: dots alone never hide what is scheduled. */}
-          <ul className="min-w-0 space-y-1.5 p-2.5 sm:hidden">
-            {cells.flatMap((cell) => cell.out ? [] : (byDate.get(cell.date) ?? []).map((event) => ({ date: cell.date, event })))
-              .slice(0, 8)
-              .map(({ date, event }) => (
-                <li key={`mobile-${date}-${event.item.draftId}`}>
-                  <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-left" onClick={() => selectEvent(event)}>
-                    <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: eventAccent(event) }} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-semibold text-text">{event.item.dayLabel} {event.item.localTime} · {event.item.concept}</span>
-                      <span className="block truncate text-[11.5px] text-text-3">{channelIdentity(channelOf(event)).label} · {event.item.contentTypeLabel} · {event.item.statusLabel}</span>
-                    </span>
-                    {confirmedOf(event) && <Icon name="shield" size={12} className="flex-none text-[var(--green)]" />}
+          {(() => {
+            const mobileEntries = cells.flatMap((cell) => cell.out ? [] : (byDate.get(cell.date) ?? []).map((event) => ({ date: cell.date, event })));
+            const shownMobile = showAllMobile ? mobileEntries : mobileEntries.slice(0, 8);
+            return mobileEntries.length > 0 ? (
+              <div className="p-2.5 sm:hidden">
+                <ul className="min-w-0 space-y-1.5">
+                  {shownMobile.map(({ date, event }, mobileIndex) => (
+                    <li key={`mobile-${date}-${event.type}-${event.item.draftId}-${mobileIndex}`}>
+                      <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-left" onClick={() => selectEvent(event)}>
+                        <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full" style={{ background: eventAccent(event) }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[12.5px] font-semibold text-text">{event.item.dayLabel} {event.item.localTime} · {event.item.concept}</span>
+                          <span className="block truncate text-[11.5px] text-text-3">{channelIdentity(channelOf(event)).label} · {event.item.contentTypeLabel} · {event.item.statusLabel}</span>
+                        </span>
+                        {confirmedOf(event) && <Icon name="shield" size={12} className="flex-none text-[var(--green)]" />}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {mobileEntries.length > 8 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMobile((v) => !v)}
+                    className={cx(BTN.quiet, "mt-2 w-full justify-center")}
+                  >
+                    {showAllMobile ? "Show fewer" : `Show all ${mobileEntries.length} items this month`}
                   </button>
-                </li>
-              ))}
-          </ul>
+                )}
+              </div>
+            ) : null;
+          })()}
 
           {snapshot && month.total === 0 && <EmptyCalendar onCreate={() => router.push(oneOffCreateHref())} />}
         </section>
@@ -525,7 +554,7 @@ function WeekView({ week, selectedDay, today, byDate, onSelect, onOpen, onCreate
       </section>
 
       <WeekGroup icon="cal" title={selectedDay === today ? "Today" : weekdayOf(selectedDay)} hint={`${longDate(selectedDay)} · ${dayEvents.length} item${dayEvents.length === 1 ? "" : "s"}`}>
-        {dayEvents.map((event) => <EventCard key={`day-${event.item.draftId}`} event={event} onOpen={onOpen} />)}
+        {dayEvents.map((event, idx) => <EventCard key={`day-${event.type}-${event.item.draftId}-${idx}`} event={event} onOpen={onOpen} />)}
         <button type="button" onClick={onCreate} className="flex min-h-[132px] flex-col justify-center rounded-[18px] border border-dashed border-[var(--brand-line)] bg-[var(--brand-soft-2)] p-4 text-left transition hover:bg-[var(--brand-soft)]">
           <span className="grid h-9 w-9 place-items-center rounded-[10px] border border-[var(--brand-line)] bg-surface text-[var(--brand-ink)]"><Icon name="plus" size={16} /></span>
           <b className="mt-3 text-[15px] font-semibold text-[var(--brand-ink)]">Add content</b>
@@ -535,12 +564,12 @@ function WeekView({ week, selectedDay, today, byDate, onSelect, onOpen, onCreate
 
       {approvals.length > 0 && (
         <WeekGroup icon="sparkles" title="Needs your approval" hint={`${approvals.length} waiting on you`} action={<Link href="/app/approvals" className="text-[13.5px] font-semibold text-[var(--brand-ink)] hover:underline">Review all</Link>}>
-          {approvals.map(({ event }) => <EventCard key={`appr-${event.item.draftId}`} event={event} onOpen={onOpen} />)}
+          {approvals.map(({ event }, idx) => <EventCard key={`appr-${event.type}-${event.item.draftId}-${idx}`} event={event} onOpen={onOpen} />)}
         </WeekGroup>
       )}
 
       <WeekGroup icon="clock" title="Later this week" hint={later.length ? `${later.length} on the calendar` : "Nothing else this week"} action={<button type="button" onClick={onMonth} className="text-[13.5px] font-semibold text-[var(--brand-ink)] hover:underline">See the full month</button>}>
-        {later.length ? later.map(({ event }) => <EventCard key={`later-${event.item.draftId}`} event={event} onOpen={onOpen} />)
+        {later.length ? later.map(({ event }, idx) => <EventCard key={`later-${event.type}-${event.item.draftId}-${idx}`} event={event} onOpen={onOpen} />)
           : <p className="col-span-full text-[13.5px] text-text-2">{empty ? "Nothing is planned yet. Build your plan in Marketing Plan or create content directly." : "No more items after this day in the selected week."}</p>}
       </WeekGroup>
     </div>

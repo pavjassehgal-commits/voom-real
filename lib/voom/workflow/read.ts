@@ -19,7 +19,7 @@ import {
 } from "./channels";
 import { tikTokQueueLabel } from "@/lib/social/server-drafts";
 import { getTikTokQueueItemsForDrafts } from "@/lib/tiktok/publish-queue";
-import { postOnceTikTokDraftLocks } from "@/lib/postonce/in-flight";
+import { postOnceTikTokDraftDetails, postOnceFailureMessage } from "@/lib/postonce/in-flight";
 import { getYouTubeQueueItemsForDrafts } from "@/lib/youtube/publish-queue";
 import { youTubeQueueLabel } from "@/lib/social/server-drafts";
 import { normalizeSelectedSocialChannels, parseWorkflowSlotIdentity, type PlannedContentType } from "./channel-planner";
@@ -391,7 +391,7 @@ export async function loadWorkflowSnapshot(
   const youtubeIds = rows.filter((row) => pairForDraftRow(row)?.channel === "youtube").map((row) => String(row.id));
   const tiktokIds = rows.filter((row) => pairForDraftRow(row)?.channel === "tiktok").map((row) => String(row.id));
   const linkedinIds = rows.filter((row) => pairForDraftRow(row)?.channel === "linkedin").map((row) => String(row.id));
-  const [assets, generations, instagramQueue, calendar, approvals, productionActions, youtubeQueue, tiktokQueue, linkedinQueue, instagramConnection, postOnceLocks] = await Promise.all([
+  const [assets, generations, instagramQueue, calendar, approvals, productionActions, youtubeQueue, tiktokQueue, linkedinQueue, instagramConnection, postOnceStates] = await Promise.all([
     admin.from("post_draft_assets").select("draft_id,mime_type,origin,storage_path,display_name,status").eq("owner_user_id", ownerId).in("draft_id", ids),
     admin.from("mara_media_generations").select("draft_id,status,media_type,error_code,created_at,updated_at").eq("owner_user_id", ownerId).in("draft_id", ids).order("updated_at", { ascending: true }),
     admin.from("instagram_publish_queue").select("draft_id,status,instagram_media_id,failure_message,scheduled_at").eq("owner_user_id", ownerId).in("draft_id", ids),
@@ -406,12 +406,21 @@ export async function loadWorkflowSnapshot(
     linkedinIds.length ? admin.from("linkedin_publish_queue").select("draft_id,status,scheduled_at")
       .eq("owner_user_id", ownerId).in("draft_id", linkedinIds) : Promise.resolve({ data: [], error: null }),
     getInstagramConnection(admin, ownerId, true),
-    // PostOnce sends that may have reached TikTok (migration 0097): plan cards
-    // lock exactly like the draft editor. Throws on an uncertain read.
-    postOnceTikTokDraftLocks(admin, ownerId, tiktokIds),
+    // Display confirmed unsent rows too; provider-owned states still lock editing.
+    postOnceTikTokDraftDetails(admin, ownerId, tiktokIds),
   ]);
-  for (const [draftId, lock] of postOnceLocks) {
-    tiktokQueue.set(draftId, { ...(tiktokQueue.get(draftId) ?? {}), status: lock, failure_message: null } as NonNullable<ReturnType<typeof tiktokQueue.get>>);
+  for (const [draftId, detail] of postOnceStates) {
+    const existing = tiktokQueue.get(draftId);
+    tiktokQueue.set(draftId, {
+      ...(existing ?? {}),
+      status: detail.status,
+      failure_code: detail.failureCode,
+      failure_message: postOnceFailureMessage(detail.failureCode, detail.rawStatus),
+      provider_post_id: detail.platformPostRef ?? existing?.provider_post_id ?? null,
+      provider_status: detail.targetStatus ?? existing?.provider_status ?? null,
+      scheduled_at: detail.scheduledAt ?? existing?.scheduled_at ?? null,
+      published_at: detail.publishedAt ?? existing?.published_at ?? null,
+    } as NonNullable<ReturnType<typeof tiktokQueue.get>>);
   }
   if (assets.error || generations.error || instagramQueue.error || calendar.error || approvals.error || productionActions.error || linkedinQueue.error) {
     throw new Error("workflow_snapshot_read_failed");

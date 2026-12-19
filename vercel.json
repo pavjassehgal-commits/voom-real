@@ -30,7 +30,10 @@
       "feature/track-a-calendar-links": false,
       "feature/postonce-tiktok-adapter": false,
       "feature/postonce-prod-integration": false,
-      "integration/postonce-publishing-off": false
+      "integration/postonce-publishing-off": false,
+      "feature/postonce-pilot-safeguards": false,
+      "release/postonce-customer-activation": false,
+      "development/phase-4-customer-experience": false
     }
   },
   "crons": [

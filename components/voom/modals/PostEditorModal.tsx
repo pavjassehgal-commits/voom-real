@@ -92,6 +92,17 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const [videoJob, setVideoJob] = useState<{ preparing: boolean; generation: ClientGeneration | null } | null>(null);
   const [versions, setVersions] = useState<StripVersion[]>([]);
   const [viewingVersion, setViewingVersion] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const imageIdemRef = useRef<{ sig: string; key: string } | null>(null);
+  const videoIdemRef = useRef<{ sig: string; key: string } | null>(null);
+  const genInFlightRef = useRef(false);
+
+  function idempotencyKeyFor(ref: { current: { sig: string; key: string } | null }, sig: string): string {
+    if (ref.current?.sig === sig) return ref.current.key;
+    const key = crypto.randomUUID();
+    ref.current = { sig, key };
+    return key;
+  }
 
   const applyPost = useCallback((view: Post, preserveEditor = false) => {
     if (view.timeZone) setBusinessTimeZone(view.timeZone);
@@ -160,7 +171,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   }, [postId, versionKey]);
 
   async function startVideoJob() {
-    if (!post) return;
+    if (!post || busy !== null || videoJobActive || genInFlightRef.current) return;
+    genInFlightRef.current = true;
+    const sig = `${postId}|video|${post.kind}|${mediaBrief.trim()}`;
+    const idempotencyKey = idempotencyKeyFor(videoIdemRef, sig);
     setVideoJob({ preparing: true, generation: null });
     setError("");
     setNotice("");
@@ -168,30 +182,39 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       const response = await fetch(`${endpoint}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ media: "video", brief: mediaBrief, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ media: "video", brief: mediaBrief, idempotencyKey }),
       });
-      const body = (await response.json()) as {
+      const body = (await response.json().catch(() => ({}))) as {
         generation?: ClientGeneration | null;
         post?: Post;
         error?: string;
         code?: string;
         creditsNeeded?: number;
         message?: string;
+        idempotencyReset?: boolean;
       };
       if (!response.ok || !body.generation) {
+        // Keep the same idempotency key on network/5xx/408/409 so retrying doesn't double-charge; reset on terminal 4xx or explicit refunded failure.
+        if ((response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) || body.idempotencyReset) {
+          videoIdemRef.current = null;
+        }
         // Handle 402 insufficient credits with specific message
         if (response.status === 402) {
           throw new Error(body.error ?? `You need ${body.creditsNeeded ?? CREDIT_COSTS.video} credits.`);
         }
         throw new Error(body.error ?? "Voom couldn't start that video safely.");
       }
-      if (body.post) applyPost(body.post);
+      videoIdemRef.current = null;
+      if (body.post) applyPost(body.post, true);
       setVideoJob({ preparing: false, generation: body.generation });
       setNotice(body.message ?? "MARA started generating this video. This can take a few minutes.");
       onChanged?.();
+      window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't start that video safely.");
       setVideoJob(null);
+    } finally {
+      genInFlightRef.current = false;
     }
   }
 
@@ -200,6 +223,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   );
 
   async function generateImage() {
+    if (!post || busy !== null || videoJobActive || genInFlightRef.current) return;
+    genInFlightRef.current = true;
+    const sig = `${postId}|image|${post.kind}|${mediaBrief.trim()}`;
+    const idempotencyKey = idempotencyKeyFor(imageIdemRef, sig);
     setBusy("mara");
     setError("");
     setNotice("");
@@ -207,27 +234,34 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       const response = await fetch(`${endpoint}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief: mediaBrief, preserveCopy: true, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ brief: mediaBrief, preserveCopy: true, idempotencyKey }),
       });
-      const body = (await response.json()) as {
+      const body = (await response.json().catch(() => ({}))) as {
         post?: Post;
         error?: string;
         code?: string;
         creditsNeeded?: number;
         message?: string;
+        idempotencyReset?: boolean;
       };
       if (!response.ok) {
+        if (body.idempotencyReset !== false && ((response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) || body.idempotencyReset || (response.status === 503 && Boolean(body.post)) || (response.status === 502 && typeof body.error === "string" && body.error.includes("Your draft is unchanged.")))) {
+          imageIdemRef.current = null;
+        }
         if (response.status === 402) {
           throw new Error(body.error ?? `You need ${body.creditsNeeded ?? CREDIT_COSTS.image} credits.`);
         }
         throw new Error(body.error ?? "MARA couldn't create that visual.");
       }
+      imageIdemRef.current = null;
       if (body.post) applyPost(body.post, true);
       setNotice(body.message ?? "MARA created this visual. It is stored privately in Voom. Nothing was published.");
       onChanged?.();
+      window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "MARA couldn't create that visual.");
     } finally {
+      genInFlightRef.current = false;
       setBusy(null);
     }
   }
@@ -239,10 +273,11 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     setNotice("");
     try {
       const response = await fetch(endpoint, { method: "DELETE" });
-      const body = (await response.json()) as { deleted?: boolean; error?: string };
+      const body = (await response.json().catch(() => ({}))) as { deleted?: boolean; error?: string };
       if (!response.ok || !body.deleted) throw new Error(body.error ?? "Voom couldn't delete that post. Please retry.");
       onChanged?.();
       close();
+      window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
       setConfirmDelete(false);
       setError(reason instanceof Error ? reason.message : "Voom couldn't delete that post. Please retry.");
@@ -257,7 +292,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     setNotice("");
     try {
       const response = await fetch(url, init);
-      const body = (await response.json()) as { post?: Post; error?: string; code?: string; requestId?: string; message?: string; disclosure?: string };
+      const body = (await response.json().catch(() => ({}))) as { post?: Post; error?: string; code?: string; requestId?: string; message?: string; disclosure?: string };
       if (!response.ok) throw new Error(formatIngestionClientError({ error: body.error, code: body.code }, "That didn't work. Please retry."));
       if (body.post) {
         setPost(body.post);
@@ -267,6 +302,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         // the text or schedule the owner is still editing.
         if (action === "format") setFormat(body.post.format);
         if (action === "save" || action === "approve") {
+          setConfirmDiscard(false);
           setConcept(body.post.concept);
           setCaption(body.post.caption);
           setCta(body.post.cta);
@@ -463,6 +499,23 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const videoKind: "reel" | "story" | null = isReel ? "reel" : isStory ? "story" : null;
   const formatChoices = post?.kind === "story" ? (["9:16"] as PostFormat[]) : (POST_FORMATS as readonly PostFormat[]).filter((value) => value !== "9:16");
 
+  const isDirty = Boolean(post && hasUnsavedEdits());
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  function requestClose() {
+    if (busy !== null || videoJob?.preparing) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    close();
+  }
+
   return (
     <ModalShell wide maxWidth={760} escapeToClose={false}>
       <ModalHead
@@ -473,14 +526,24 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
               <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
               {post ? <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>{approvalCancelled ? "Approval cancelled" : post.internalStateLabel}</Tag> : null}
               {post ? <Tag tone="t-grey">{post.originLabel}</Tag> : null}
+              {post ? <Tag tone={isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag> : null}
             </span>
             <div>{concept || "Untitled"}</div>
           </>
         }
         sub="Saved inside Voom only. Nothing is published to Instagram."
-        onClose={close}
+        onClose={requestClose}
       />
       <ModalBody>
+        {confirmDiscard ? (
+          <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
+            <span>You have unsaved changes. Close and discard them?</span>
+            <div className="flex gap-2">
+              <Btn variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>Keep editing</Btn>
+              <Btn variant="danger" size="sm" onClick={close}>Discard changes</Btn>
+            </div>
+          </div>
+        ) : null}
         {approvalCancelled ? <p className="mb-3.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm text-text-2">{cancelledExplanation}</p> : null}
         {error ? (
           <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
@@ -578,7 +641,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {formatChoices.map((value) => (
-                    <Chip key={value} active={format === value} onClick={() => void chooseFormat(value)}>
+                    <Chip key={value} active={format === value} disabled={busy !== null} onClick={() => void chooseFormat(value)}>
                       {value}
                     </Chip>
                   ))}
@@ -587,7 +650,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
 
               <div className="mt-3.5 space-y-2">
                 {(isPost || isStory) && !post.visualReady ? (
-                  <Btn variant="primary" size="sm" block disabled={busy === "mara" || videoJobActive} onClick={() => void generateImage()}>
+                  <Btn variant="primary" size="sm" block disabled={busy !== null || videoJobActive} onClick={() => void generateImage()}>
                     <Icon name="spark" size={14} /> {busy === "mara" ? "MARA is working…" : `Generate image with MARA · ${CREDIT_COSTS.image} credits`}
                   </Btn>
                 ) : null}
@@ -762,7 +825,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         ) : null}
       </ModalBody>
       <ModalFoot>
-        <Btn variant="ghost" onClick={close}>
+        <Btn variant="ghost" onClick={requestClose}>
           Close
         </Btn>
         {post ? (

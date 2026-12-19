@@ -1,64 +1,97 @@
 "use client";
-
 import { useEffect, useRef, useState } from "react";
-import { TIKTOK_MANUAL_UPLOAD_MAX_BYTES } from "@/lib/post/asset";
+import type { Upload } from "tus-js-client";
+import { validTikTokUploadFile } from "@/lib/tiktok/upload-rules";
+import { uploadFingerprint, uploadRequest, uploadStatus, tusUploadOptions, type BrowserUpload } from "@/lib/tiktok/upload-client";
 
-/** Small manual MP4 upload only. No consent, approval, AI or publishing action. */
-export function TikTokVideoUpload({ draftId, disabled, onAttached, onBusy }: {
-  draftId: string; disabled: boolean; onAttached: (draft: unknown) => void; onBusy: (busy: boolean) => void;
+export function TikTokVideoUpload({draftId,disabled,onAttached,onBusy}:{
+  draftId:string;disabled:boolean;onAttached:(draft:unknown)=>void;onBusy:(busy:boolean)=>void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [uncertain, setUncertain] = useState(false);
-  const alive = useRef(true);
-  const inFlight = useRef(false);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, [draftId]);
-  async function upload(file: File) {
-    if (disabled || inFlight.current || uncertain) return;
-    if (!/\.mp4$/i.test(file.name) || file.size < 1 || file.size > TIKTOK_MANUAL_UPLOAD_MAX_BYTES) {
-      setMessage("Choose one MP4 up to 4 MB. Export a smaller H.264 MP4 if needed."); return;
-    }
-    inFlight.current = true; setBusy(true); onBusy(true); setMessage("");
-    const form = new FormData(); form.set("file", file); form.set("origin", "own_asset");
+  const [session,setSession]=useState<BrowserUpload|null>(null),[phase,setPhase]=useState("loading"),[progress,setProgress]=useState(0),[message,setMessage]=useState("");
+  const [hasFile,setHasFile]=useState(false),[maxBytes,setMaxBytes]=useState<number|null>(null);
+  const inFlight=useRef(false);
+  const alive=useRef(true),uploader=useRef<Upload|null>(null),fileRef=useRef<File|null>(null),requestKey=useRef({fingerprint:"",key:""});
+  const busy=["preparing","uploading","validating"].includes(phase);
+  useEffect(()=>{onBusy(busy);},[busy,onBusy]);
+  useEffect(()=>{
+    alive.current=true;
+    void uploadStatus(draftId).then(({upload:u,maxBytes:limit})=>{if(alive.current){setMaxBytes(limit);setSession(u);setPhase(u?"paused":"idle");if(u)setMessage("An unfinished upload is available. Choose the same original MP4 to resume.");}})
+      .catch(()=>{if(alive.current){setPhase("error");setMessage("Upload status is unavailable. Reload before starting another upload.");}});
+    return()=>{alive.current=false;void uploader.current?.abort(false);};
+  },[draftId]);
+  async function finish(u:BrowserUpload) {
+    if(!alive.current)return;setPhase("validating");
     try {
-      const response = await fetch(`/api/posts/${encodeURIComponent(draftId)}/asset`, { method: "POST", body: form });
-      const body = await response.json();
-      if (!alive.current) return;
-      if (!response.ok || body.draft?.id !== draftId) {
-        if (response.status >= 500 || response.ok) setUncertain(true);
-        setMessage(response.status === 413 ? "Choose a smaller MP4, up to 4 MB."
-          : response.status === 400 ? "That file is not a valid MP4 video. Export H.264 MP4 and try again."
-          : "Attachment could not be confirmed. Check the saved draft before retrying; it may already be stored. Nothing was published.");
-        return;
-      }
-      onAttached(body.draft);
-      setMessage("Video saved privately. Reopen this draft to preview it any time. Review and approve separately; nothing was published.");
-    } catch {
-      if (alive.current) { setUncertain(true); setMessage("Upload result is unknown. Check the saved draft before retrying. Nothing was published."); }
-    } finally {
-      inFlight.current = false;
-      if (alive.current) { setBusy(false); onBusy(false); }
+      const result=await uploadRequest(draftId,{action:"complete",uploadId:u.id});
+      if(!alive.current)return;
+      onAttached(result.draft);setSession(null);fileRef.current=null;setHasFile(false);setPhase("idle");setProgress(100);
+      setMessage("Video attached privately. Review and approve separately; nothing was scheduled or published.");
+    } catch(e) {
+      if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Attachment could not be confirmed. Check the same upload before retrying.");}
     }
   }
-  async function recover() {
-    if (inFlight.current) return;
-    inFlight.current = true; setBusy(true); onBusy(true);
+  async function start(file:File) {
+    if(disabled || busy || inFlight.current)return;
+    if(maxBytes===null)return;
+    // Refuse before hashing or uploading anything Storage would not accept.
+    if(!validTikTokUploadFile(file.name,file.size)){setMessage(`Choose one MP4 up to 50 MB (50,000,000 bytes). Larger videos can't be uploaded yet.`);return;}
+    inFlight.current=true;fileRef.current=file;setHasFile(true);setPhase("preparing");setMessage("");
     try {
-      const response = await fetch(`/api/social-drafts/${encodeURIComponent(draftId)}`, { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok || body.draft?.id !== draftId) throw Error();
-      if (!alive.current) return;
-      onAttached(body.draft); setUncertain(false);
-      setMessage(body.draft.asset ? "Saved video recovered. Review the private preview before approving." : "No video is attached. Choose the MP4 again to retry.");
-    } catch { if (alive.current) setMessage("The saved draft could not be checked. Retry this check before uploading again."); }
-    finally { inFlight.current = false; if (alive.current) { setBusy(false); onBusy(false); } }
+      const fingerprint=await uploadFingerprint(file);
+      if(!alive.current)return;
+      let u=session;
+      if(u && (u.fingerprint!==fingerprint || u.size!==file.size))throw Error("Choose the same original file to resume, or cancel this upload first.");
+      if(!u) {
+        if(requestKey.current.fingerprint!==fingerprint)requestKey.current={fingerprint,key:crypto.randomUUID()};
+        const result=await uploadRequest(draftId,{action:"start",key:requestKey.current.key,name:file.name,size:file.size,fingerprint});
+        u=result.upload as BrowserUpload;
+      }
+      if(!alive.current)return;setSession(u);
+      // Lost completion response / refreshed editor: validate the SAME stored
+      // object before attempting more bytes. No second object/job is allocated.
+      try {
+        const recovered=await uploadRequest(draftId,{action:"complete",uploadId:u.id});
+        if(alive.current){onAttached(recovered.draft);setSession(null);setPhase("idle");setMessage("Stored video recovered. Review and approve separately.");}return;
+      } catch(e) {
+        if(!(e instanceof Error) || !("code" in e) || e.code!=="upload_not_complete")throw e;
+      }
+      const grant=await uploadRequest(draftId,{action:"authorize",uploadId:u.id});
+      const {Upload}=await import("tus-js-client");
+      if(!alive.current)return;
+      const selected=u;
+      const upload=new Upload(file,tusUploadOptions({session:u,authorization:grant.authorization,publishableKey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY??"",
+        onProgress:(sent,total)=>{if(alive.current)setProgress(Math.floor(sent/total*100));},
+        onSuccess:()=>{void finish(selected);},
+        onError:()=>{if(alive.current){setPhase("paused");setMessage("Upload interrupted. Resume the same file, or check whether the stored upload completed. Your existing draft is unchanged until attachment succeeds.");}},
+      }));
+      uploader.current=upload;
+      const previous=await upload.findPreviousUploads();
+      if(previous.length)upload.resumeFromPreviousUpload(previous[0]);
+      if(!alive.current)return;setPhase("uploading");upload.start();
+    } catch(e) {if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Upload could not start. Check its status before retrying.");}}
+    finally {inFlight.current=false;}
+  }
+  async function pause() {await uploader.current?.abort(false);if(alive.current){setPhase("paused");setMessage("Upload paused. Resume here, or reselect the same original file after reopening the editor.");}}
+  async function cancel() {
+    if(!session)return;setPhase("preparing");await uploader.current?.abort(false);
+    try {
+      await uploadRequest(draftId,{action:"cancel",uploadId:session.id});
+      if(alive.current){setSession(null);fileRef.current=null;setHasFile(false);requestKey.current={fingerprint:"",key:""};setPhase("idle");setProgress(0);setMessage("Upload cancelled. Temporary private bytes will be cleaned up later. Existing attached media was not removed.");}
+    }catch(e){if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Cancellation is unconfirmed. Check the attachment before retrying.");}}
   }
   return <div className="space-y-2" aria-busy={busy}>
-    <input type="file" accept=".mp4,video/mp4" aria-label="Upload TikTok video" disabled={disabled || busy || uncertain}
-      onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void upload(file); }} />
-    <p className="text-xs text-text-3">MP4 up to 4 MB. No AI credits are used. A replacement needs fresh TikTok consent.</p>
-    {busy && <p role="status">Saving and checking your private video…</p>}
-    {message && <p role="status" className="text-sm text-text-2">{message}</p>}
-    {uncertain && <button type="button" className="underline" disabled={busy} onClick={() => void recover()}>Check saved draft</button>}
+    <input type="file" accept=".mp4,video/mp4" aria-label="Upload TikTok video" disabled={disabled || busy || phase==="loading" || phase==="error"}
+      className="block w-full min-w-0 rounded-xl border border-line bg-surface p-2 text-sm"
+      onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void start(file);}} />
+    {maxBytes!==null && <p className="text-xs text-text-2">MP4 up to 50 MB (50,000,000 bytes).</p>}
+    {session && <p className="break-all text-xs text-text-2">{session.name} · {(session.size/1024/1024).toFixed(1)} MiB</p>}
+    {busy && <><progress aria-label="Video upload progress" max={100} value={progress} className="w-full"/><p role="status" className="text-sm text-text-2">{phase==="validating"?"Checking the stored MP4 and attaching it safely…":phase==="preparing"?"Preparing secure resumable upload…":`Uploading: ${progress}%`}</p></>}
+    <div className="flex flex-wrap gap-3 text-sm">
+      {phase==="uploading" && <button type="button" onClick={()=>void pause()} className="underline">Pause upload</button>}
+      {session && phase==="paused" && hasFile && <button type="button" disabled={disabled} onClick={()=>void start(fileRef.current!)} className="underline">Resume upload</button>}
+      {session && !busy && <button type="button" disabled={disabled} onClick={()=>void finish(session)} className="underline">Check attachment</button>}
+      {session && phase!=="validating" && phase!=="preparing" && <button type="button" disabled={disabled} onClick={()=>void cancel()} className="underline">Cancel upload</button>}
+    </div>
+    {message && <p role="status" className="break-words text-sm text-text-2">{message}</p>}
   </div>;
 }

@@ -384,7 +384,7 @@ function makePorts(overrides = {}) {
   const calls = { containers: [], publishes: [], statuses: 0, published: [], failed: [], signed: [] };
   const ports = {
     calls,
-    async loadDraft() { return { status: "approved", content: "Synrapay caption" }; },
+    async loadDraft() { return { status: "approved", content: "Demoshop caption" }; },
     async loadConnection() {
       return { status: "connected", scopes: ["instagram_business_basic", "instagram_business_content_publish"], tokenExpiresAt: null };
     },
@@ -407,7 +407,7 @@ function makePorts(overrides = {}) {
 
 const imageItem = () => ({
   id: "queue-1", ownerUserId: OWNER, draftId: DRAFT, mediaKind: "image",
-  caption: "Synrapay caption", attempts: 1, containerId: null, instagramMediaId: null,
+  caption: "Demoshop caption", attempts: 1, containerId: null, instagramMediaId: null,
 });
 const reelItem = () => ({ ...imageItem(), mediaKind: "reel" });
 

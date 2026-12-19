@@ -10,10 +10,10 @@ import { PostOnceAdapterError, type PostOnceTikTokAdapter } from "./tiktok-adapt
 /**
  * The provider boundary the PostOnce TikTok worker and reconciler use.
  *
- * `createPostOnceTikTokSender` is the MOCKED-HTTP sender foundation
- * (owner-authorized 2026-12-11). No environment can construct it:
- * `createPostOnceTikTokSenderFromEnv` still refuses, and it must be told
- * explicitly that its TikTok option names are unconfirmed for the Partner API.
+ * `createPostOnceTikTokSender` is the real sender. Only the pilot runner
+ * (lib/postonce/pilot.ts, behind its fail-closed gates) constructs it;
+ * `createPostOnceTikTokSenderFromEnv` still refuses. It must be given the
+ * provider-confirmed options contract it was written against.
  * Media is the ONE signed URL the worker bound to the row (migration 0097);
  * without a valid binding nothing is sent.
  */
@@ -136,14 +136,18 @@ export interface PostOnceTikTokSender {
 // ---------------------------------------------------------------------------
 
 /**
- * TikTok option names for `targets[].platform_options`, as documented ONLY by
- * PostOnce's MCP materials (postonce.to/mcp/tiktok, github.com/postoncehq/
- * tiktok-mcp, read 2026-12-11). The Partner OpenAPI does not list `privacy`,
- * `comments`, `duet` or `stitch` and says unknown platform_options are "stored
- * but are not forwarded automatically". UNCONFIRMED for the Partner API: the
- * sender refuses to exist unless the caller acknowledges this (tests only).
+ * TikTok `targets[].platform_options`, as documented by PostOnce's Partner API
+ * (docs.postonce.to/guides/partner-integration and the Create Post reference)
+ * and confirmed in writing by PostOnce (2026-12-14): PostOnce's TikTok app is
+ * audited for public Direct Post and forwards privacy, comments, duet, stitch,
+ * ai_generated, commercialContent, yourBrand, brandedContent and publish_mode.
+ *
+ * PostOnce DEFAULTS: an omitted `privacy` posts PUBLICLY and omitted
+ * interactions stay ON. VOOM therefore never omits a key: every option is sent
+ * explicitly from the consented row, and anything missing is refused.
+ * PostOnce does not check settings against creator-info, so the sender does.
  */
-export const POSTONCE_TIKTOK_OPTIONS_CONTRACT = "unconfirmed_mcp_documented" as const;
+export const POSTONCE_TIKTOK_OPTIONS_CONTRACT = "partner_api_confirmed_2026_12_14" as const;
 const PRIVACY_TO_POSTONCE: Readonly<Record<string, string>> = {
   SELF_ONLY: "private",
   MUTUAL_FOLLOW_FRIENDS: "friends",
@@ -162,16 +166,33 @@ const VIDEO_TYPES = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
 type TikTokOptions = Record<string, string | boolean>;
 
-/** Maps the consented settings to the unconfirmed MCP names, or refuses. Never omits or substitutes privacy. */
+/**
+ * Maps the consented settings to PostOnce's documented keys, or refuses. EVERY
+ * key is explicit (PostOnce's defaults are public / interactions on), in a fixed
+ * order so a retry's body is byte-identical. Never omits or substitutes anything.
+ */
 export function postOnceTikTokPlatformOptions(r: PostOnceTikTokPostRequest): { options: TikTokOptions } | { refusal: string } {
-  const privacy = PRIVACY_TO_POSTONCE[r.privacyLevel];
+  const privacy = typeof r.privacyLevel === "string" ? PRIVACY_TO_POSTONCE[r.privacyLevel] : undefined;
   if (!privacy) return { refusal: "privacy_unmappable" };
-  if (r.brandContentToggle !== false || r.brandOrganicToggle !== false) return { refusal: "brand_disclosure_unsupported" };
-  // Only "turned off" is documented (`false`); allowing an interaction is unconfirmed.
-  if (r.disableComment !== true || r.disableDuet !== true || r.disableStitch !== true) return { refusal: "interaction_setting_unconfirmed" };
-  const options: TikTokOptions = { privacy, comments: false, duet: false, stitch: false };
-  if (typeof r.isAigc === "boolean") options.ai_generated = r.isAigc; // documented in the OpenAPI
-  return { options };
+  const flags = [r.disableComment, r.disableDuet, r.disableStitch, r.brandContentToggle, r.brandOrganicToggle, r.isAigc];
+  if (flags.some((flag) => typeof flag !== "boolean")) return { refusal: "post_setting_missing" };
+  const brandedContent = r.brandContentToggle === true;
+  const yourBrand = r.brandOrganicToggle === true;
+  // TikTok: branded content (paid partnership) can never be private.
+  if (brandedContent && r.privacyLevel === "SELF_ONLY") return { refusal: "branded_content_private" };
+  return {
+    options: {
+      privacy,
+      comments: r.disableComment === false,
+      duet: r.disableDuet === false,
+      stitch: r.disableStitch === false,
+      ai_generated: r.isAigc === true,
+      commercialContent: brandedContent || yourBrand,
+      yourBrand,
+      brandedContent,
+      publish_mode: "direct",
+    },
+  };
 }
 
 /** The canonical create-post body: fixed field order, built only from stable inputs. */
@@ -203,11 +224,13 @@ const sameRequest = (a: PostOnceTikTokPostRequest, b: PostOnceTikTokPostRequest)
  * equality check against the gate's answer, the synchronous dispatch-deadline
  * check, and exactly one POST of the pre-built bytes.
  */
+type PostOnceTikTokSenderAdapter = Pick<PostOnceTikTokAdapter, "verifyTikTokOwnership" | "getTikTokCreatorCapabilities">;
+
 export function createPostOnceTikTokSender(deps: {
   client: Pick<PostOnceClient, "createPost" | "getPost">;
-  adapter: Pick<PostOnceTikTokAdapter, "verifyTikTokOwnership" | "getTikTokCreatorCapabilities">;
+  adapter: PostOnceTikTokSenderAdapter;
   externalIdSecret: string;
-  /** Must be POSTONCE_TIKTOK_OPTIONS_CONTRACT: the caller accepts that the option names are unconfirmed. */
+  /** Must be POSTONCE_TIKTOK_OPTIONS_CONTRACT: the provider-confirmed option contract this sender implements. */
   tiktokOptionsContract: typeof POSTONCE_TIKTOK_OPTIONS_CONTRACT;
 }): PostOnceTikTokSender {
   if (deps.tiktokOptionsContract !== POSTONCE_TIKTOK_OPTIONS_CONTRACT) throw new Error("postonce_tiktok_options_unconfirmed");
@@ -258,15 +281,21 @@ export function createPostOnceTikTokSender(deps: {
       let externalUserId: string;
       try { externalUserId = postOnceExternalUserId(ctx.businessId, deps.externalIdSecret); } catch { return refuse("business_invalid", "scheduled"); }
 
-      // The creator's CURRENT options must still offer the consented privacy: never a fallback.
-      let privacyOptions: string[];
+      // The creator's CURRENT options must still offer every consented setting:
+      // PostOnce does not check them, and nothing ever falls back to a default.
+      let caps: Awaited<ReturnType<PostOnceTikTokSenderAdapter["getTikTokCreatorCapabilities"]>>;
       try {
-        privacyOptions = (await deps.adapter.getTikTokCreatorCapabilities({ businessId: ctx.businessId, accountId: planned.accountId })).privacyOptions;
+        caps = await deps.adapter.getTikTokCreatorCapabilities({ businessId: ctx.businessId, accountId: planned.accountId });
       } catch (err) {
         return refuse(err instanceof PostOnceAdapterError ? "account_not_verified" : "creator_info_unavailable",
           err instanceof PostOnceAdapterError ? "reconnect_required" : "scheduled");
       }
-      if (!privacyOptions.includes(planned.privacyLevel)) refuse("privacy_not_offered", "needs_declaration");
+      if (!caps || !Array.isArray(caps.privacyOptions)) return refuse("creator_info_unavailable", "scheduled");
+      if (!(caps.privacyOptions as readonly string[]).includes(planned.privacyLevel)) refuse("privacy_not_offered", "needs_declaration");
+      // An interaction turned ON needs creator-info to say it is NOT disabled; unknown counts as disabled.
+      if (planned.disableComment === false && caps.commentDisabled !== false) refuse("comment_not_offered", "needs_declaration");
+      if (planned.disableDuet === false && caps.duetDisabled !== false) refuse("duet_not_offered", "needs_declaration");
+      if (planned.disableStitch === false && caps.stitchDisabled !== false) refuse("stitch_not_offered", "needs_declaration");
 
       // Last before the gate (only a send that passed every check gets a URL):
       // the row's ONE reference for this attempt, for exactly this asset.

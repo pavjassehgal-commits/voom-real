@@ -45,7 +45,7 @@ const strategyReady = import("../lib/campaign/strategy.ts");
 
 const NOW = new Date("2026-09-20T12:00:00.000Z");
 const BRAND = {
-  brandName: "SynraPay",
+  brandName: "DemoShop",
   brandDescription: "Payments for small merchants.",
   industry: "Fintech",
   targetCustomer: ["Small merchants"],
@@ -529,7 +529,7 @@ test("the provider schema demands platform-native payloads and nulls elsewhere",
       purpose: "The depth piece of the sequence.",
       concept: "How payouts work now",
       hook: "Where the money actually lands",
-      title: "How SynraPay payouts work now",
+      title: "How DemoShop payouts work now",
       description: "Two to four sentences explaining the payoff and the chapters.",
       caption: "The full explanation, in one place.",
       cta: "Watch the walkthrough",
@@ -789,7 +789,7 @@ async function liteDb(options) {
       ('${OWNER_A}', 'owner.a@example.com'),
       ('${OWNER_B}', 'owner.b@example.com');
     insert into public.businesses (owner_user_id, brand_name, industry, automation_level) values
-      ('${OWNER_A}', 'SynraPay', 'Fintech', 'assisted'),
+      ('${OWNER_A}', 'DemoShop', 'Fintech', 'assisted'),
       ('${OWNER_B}', 'Other Studio', 'Fashion', 'manual');
   `);
   return {
@@ -854,7 +854,7 @@ test("migration 0046 backfills Instagram rows and keeps every channel on one cal
 
   const applied = await applyPending();
   assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-  assert.deepEqual(applied.slice(-11), ["0087_new_account_starter_images.sql", "0091_google_only_admission.sql", "0093_admin_plan_credit_grants.sql", "0094_google_self_service_connect.sql", "0095_postonce_tiktok_provider.sql", "0096_postonce_partner_contract.sql", "0097_postonce_durable_media.sql", "0098_postonce_single_send_authorization.sql", "0099_postonce_service_role_grants.sql", "0100_postonce_service_role_hardening.sql", "0102_instagram_granted_scopes.sql"], "0087 starter funding, Google admission (0091, 0094), 0093 admin grants, PostOnce TikTok (0095-0100) and 0102 Instagram granted scopes are the newest checked-in migrations, in order");
+  assert.deepEqual(applied.slice(-12), ["0087_new_account_starter_images.sql", "0091_google_only_admission.sql", "0093_admin_plan_credit_grants.sql", "0094_google_self_service_connect.sql", "0095_postonce_tiktok_provider.sql", "0096_postonce_partner_contract.sql", "0097_postonce_durable_media.sql", "0098_postonce_single_send_authorization.sql", "0099_postonce_service_role_grants.sql", "0100_postonce_service_role_hardening.sql", "0102_instagram_granted_scopes.sql", "0103_postonce_public_send_authorization.sql"], "0087 starter funding, Google admission (0091, 0094), 0093 admin grants, PostOnce TikTok (0095-0100) and 0102 Instagram granted scopes are the newest checked-in migrations, in order");
   assert.ok(applied.includes("0072_coordinator_email_flow_authorization.sql"), "the coordinator email-flow guard follows the automation mode guard without rewriting installed migrations");
   assert.ok(applied.includes("0071_automation_mode_entitlement_guard.sql"), "the automation mode guard is retained");
   assert.ok(applied.includes("0070_plan_slot_generation_leases.sql"), "plan slot leases are retained");

@@ -47,7 +47,7 @@ const UPDATED_EMAIL_AT = new Date(Date.parse(START_UTC) + 2 * DAY_MS + 7 * HOUR_
 const UPDATED_INSTAGRAM_AT = new Date(Date.parse(START_UTC) + 4 * DAY_MS + 15 * HOUR_MS).toISOString();
 
 const BRAND = {
-  brandName: "SynraPay",
+  brandName: "DemoShop",
   brandDescription: "Payments for small merchants.",
   industry: "Fintech",
   targetCustomer: ["Small merchants"],
@@ -55,12 +55,12 @@ const BRAND = {
   mainGoal: "Adopt the new dashboard",
 };
 const BRIEF = {
-  name: "SynraPay website is now LIVE",
+  name: "DemoShop website is now LIVE",
   goal: "announce",
   startAt: START_DATE,
   endAt: END_DATE,
   offerDetails: "",
-  targetAudience: "Existing SynraPay merchants",
+  targetAudience: "Existing DemoShop merchants",
   notes: "",
   audienceId: AUD_A,
 };
@@ -75,7 +75,7 @@ async function getDb() {
         ('${OWNER_A}', 'owner.a@example.com'),
         ('${OWNER_B}', 'owner.b@example.com');
       insert into public.businesses (owner_user_id, brand_name, industry, automation_level) values
-        ('${OWNER_A}', 'SynraPay', 'Fintech', 'assisted'),
+        ('${OWNER_A}', 'DemoShop', 'Fintech', 'assisted'),
         ('${OWNER_B}', 'Other Studio', 'Fashion', 'manual');
       insert into public.audiences (id, owner_id, name, type) values
         ('${AUD_A}', '${OWNER_A}', 'Merchants', 'manual');
@@ -111,7 +111,7 @@ function plan() {
  */
 function intelligence(skeleton) {
   const angles = [
-    ["The SynraPay website is live", "One dashboard for card and wallet payments.", "Your existing setup carries over unchanged and the payouts page now shows the exact date funds land.", "Open the dashboard"],
+    ["The DemoShop website is live", "One dashboard for card and wallet payments.", "Your existing setup carries over unchanged and the payouts page now shows the exact date funds land.", "Open the dashboard"],
     ["Where your payouts land now", "Every settlement shows its arrival date.", "Following the launch, the payouts page lists each settlement with the date it reaches your bank account.", "Check this week's payouts"],
     ["Last look at the new site", "Two minutes to invite your team.", "The dashboard is live and your payment methods are already connected; the only step left is inviting whoever reconciles.", "Invite your team"],
     ["Your account moved to the new site", "Same login, one clearer place.", "Your account now runs on the new website. Settlement history, payout dates and payment methods live on one page.", "Sign in to the new site"],
@@ -126,7 +126,7 @@ function intelligence(skeleton) {
   let igIndex = 0;
   return {
     strategy: {
-      objective: "Get existing merchants onto the newly launched SynraPay website.",
+      objective: "Get existing merchants onto the newly launched DemoShop website.",
       coreMessage: "The website is live and your setup already works with it.",
       audienceAngle: "Merchants want to know nothing breaks and where their payouts are.",
       narrative: "Announce the launch, prove what the site does, then ask for the visit.",
@@ -147,7 +147,7 @@ function intelligence(skeleton) {
             body: `Hi,\n\n${angle[2]}\n\nNothing else is required from you today.\n\nCTA: ${angle[3]}`,
             cta: angle[3],
             ctaUrl: null,
-            audienceNote: "Existing SynraPay merchants.",
+            audienceNote: "Existing DemoShop merchants.",
             sendTimeNote: "Mid-morning, when merchants reconcile.",
             proposedSendAt: null,
           },
@@ -292,7 +292,7 @@ test("a MARA build stores the strategy, per-action structured content and exactl
     assert.ok(action.mara_content && Object.keys(action.mara_content).length > 0, "structured content is stored");
     if (action.channel === "email") {
       assert.ok(action.mara_content.cta, "the email CTA is stored");
-      assert.equal(action.mara_content.audienceNote, "Existing SynraPay merchants.");
+      assert.equal(action.mara_content.audienceNote, "Existing DemoShop merchants.");
     } else {
       assert.ok(["post", "reel", "story"].includes(action.mara_content.format), "the Instagram format is stored");
       assert.ok(action.mara_content.concept, "the concept is stored");
@@ -429,7 +429,7 @@ test("editing one action rewrites only that action's draft", async () => {
     previewText: "Edited preview",
     body: "Hi,\n\nThis body was edited by the merchant before approval.\n\nCTA: Open the dashboard",
     scheduledFor: UPDATED_EMAIL_AT,
-    content: { cta: "Open the dashboard", ctaUrl: null, audienceNote: "Existing SynraPay merchants." },
+    content: { cta: "Open the dashboard", ctaUrl: null, audienceNote: "Existing DemoShop merchants." },
     contentSource: "edited",
   };
   const updated = await one(
@@ -589,7 +589,7 @@ test("regenerating one action rewrites it in place, resets review and never dupl
     previewText: "Rewritten preview",
     body: "Hi,\n\nMARA rewrote this email with a different angle.\n\nCTA: Open the dashboard",
     scheduledFor: target.scheduled_for instanceof Date ? target.scheduled_for.toISOString() : target.scheduled_for,
-    content: { cta: "Open the dashboard", audienceNote: "Existing SynraPay merchants." },
+    content: { cta: "Open the dashboard", audienceNote: "Existing DemoShop merchants." },
     contentSource: "mara",
     safetyBlockers: [],
   };

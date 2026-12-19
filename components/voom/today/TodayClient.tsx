@@ -1,20 +1,27 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "@/components/voom/icons";
 import Link from "next/link";
 import { oneOffCreateHref, type OneOffKind } from "@/lib/voom/create/one-off";
 import { cx } from "@/lib/voom/cx";
 
-const NOTICE_EVENT = "voom:today-notice-dismissed";
+const TodayOwnerContext = createContext<string>("anon");
 
-function noticeKey(id: string) {
-  return `voom:today-notice:${id}`;
+/** Scopes Today session-only UI dismissals to the signed-in owner without requiring VoomProvider during isolated SSR. */
+export function TodayOwnerProvider({ ownerId, children }: { ownerId?: string | null; children: ReactNode }) {
+  return <TodayOwnerContext.Provider value={ownerId || "anon"}>{children}</TodayOwnerContext.Provider>;
 }
 
-function readDismissed(id: string): boolean {
+const NOTICE_EVENT = "voom:today-notice-dismissed";
+
+function noticeKey(ownerId: string | null | undefined, id: string) {
+  return `voom:today-notice:${ownerId || "anon"}:${id}`;
+}
+
+function readDismissed(ownerId: string | null | undefined, id: string): boolean {
   try {
-    return window.sessionStorage.getItem(noticeKey(id)) === "1";
+    return window.sessionStorage.getItem(noticeKey(ownerId, id)) === "1";
   } catch {
     return false; // storage unavailable: the notice simply stays visible
   }
@@ -31,7 +38,8 @@ function subscribeNotices(listener: () => void) {
  * include the date, so a fact that still holds is shown again the next day.
  */
 export function DismissibleNotice({ id, children }: { id: string; children: ReactNode }) {
-  const hidden = useSyncExternalStore(subscribeNotices, () => readDismissed(id), () => false);
+  const ownerId = useContext(TodayOwnerContext);
+  const hidden = useSyncExternalStore(subscribeNotices, () => readDismissed(ownerId, id), () => false);
   if (hidden) return null;
   return (
     <div className="relative">
@@ -39,7 +47,7 @@ export function DismissibleNotice({ id, children }: { id: string; children: Reac
       <button
         type="button"
         onClick={() => {
-          try { window.sessionStorage.setItem(noticeKey(id), "1"); } catch { /* best effort */ }
+          try { window.sessionStorage.setItem(noticeKey(ownerId, id), "1"); } catch { /* best effort */ }
           window.dispatchEvent(new Event(NOTICE_EVENT));
         }}
         className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full text-[var(--coral)] transition hover:bg-[rgba(198,88,40,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--coral)] sm:right-4 sm:top-1/2 sm:-translate-y-1/2"

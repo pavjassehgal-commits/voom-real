@@ -43,11 +43,11 @@ function fakePostOnce({ accountsByExt = null, creatorInfo = null, failures = {} 
   const drafts = new Map(); // idempotency key -> { id, content }
   let nextDraft = 1;
   const accounts = accountsByExt ?? {
-    [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extA }],
+    [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "demostoremerch", status: "active", external_user_id: extA }],
     [extB]: [{ id: ACCOUNT_B, platform: "tiktok", username: "otherbrand", status: "active", external_user_id: extB }],
   };
   const infoFor = creatorInfo ?? {
-    [ACCOUNT_A]: { account_id: ACCOUNT_A, creator_nickname: "vibeblingmerch", creator_username: "vibeblingmerch", privacy_level_options: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"], comment_disabled: false, duet_disabled: true, stitch_disabled: true, max_video_post_duration_sec: 3600 },
+    [ACCOUNT_A]: { account_id: ACCOUNT_A, creator_nickname: "demostoremerch", creator_username: "demostoremerch", privacy_level_options: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"], comment_disabled: false, duet_disabled: true, stitch_disabled: true, max_video_post_duration_sec: 3600 },
     [ACCOUNT_B]: { account_id: ACCOUNT_B, creator_nickname: "Other", creator_username: "otherbrand", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY"], comment_disabled: false, duet_disabled: false, stitch_disabled: false, max_video_post_duration_sec: 600 },
   };
   async function fetchImpl(href, init) {
@@ -241,7 +241,7 @@ test("client: timeout, network failure and malformed responses are distinct", as
 // ---------------------------------------------------------------- adapter: ownership
 test("adapter: verifies ownership for the business's own account", async () => {
   const { adapter, fake } = build();
-  assert.deepEqual(await adapter.verifyTikTokOwnership({ businessId: BUSINESS_A, accountId: ACCOUNT_A }), { accountId: ACCOUNT_A, username: "vibeblingmerch" });
+  assert.deepEqual(await adapter.verifyTikTokOwnership({ businessId: BUSINESS_A, accountId: ACCOUNT_A }), { accountId: ACCOUNT_A, username: "demostoremerch" });
   assert.equal(fake.calls[0].query.external_user_id, extA);
 });
 
@@ -255,10 +255,10 @@ test("adapter: refuses another business's account and never calls creator-info f
 
 test("adapter: refuses foreign-tagged, non-TikTok and inactive accounts", async () => {
   const cases = [
-    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extB }] }, "foreign_account_returned"],
-    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "active", external_user_id: extA }, { id: ACCOUNT_B, platform: "tiktok", username: "x", status: "active", external_user_id: null }] }, "foreign_account_returned"],
-    [{ [extA]: [{ id: ACCOUNT_A, platform: "instagram", username: "vibeblingmerch", status: "active", external_user_id: extA }] }, "not_a_tiktok_account"],
-    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "vibeblingmerch", status: "reconnect_required", external_user_id: extA }] }, "account_inactive"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "demostoremerch", status: "active", external_user_id: extB }] }, "foreign_account_returned"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "demostoremerch", status: "active", external_user_id: extA }, { id: ACCOUNT_B, platform: "tiktok", username: "x", status: "active", external_user_id: null }] }, "foreign_account_returned"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "instagram", username: "demostoremerch", status: "active", external_user_id: extA }] }, "not_a_tiktok_account"],
+    [{ [extA]: [{ id: ACCOUNT_A, platform: "tiktok", username: "demostoremerch", status: "reconnect_required", external_user_id: extA }] }, "account_inactive"],
     [{ [extA]: [] }, "account_not_owned"],
   ];
   for (const [accountsByExt, code] of cases) {
@@ -279,8 +279,8 @@ test("adapter: creator capabilities for a private creator match the POC (no publ
   const caps = await adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_A });
   assert.deepEqual(caps, {
     accountId: ACCOUNT_A,
-    creatorNickname: "vibeblingmerch",
-    creatorUsername: "vibeblingmerch",
+    creatorNickname: "demostoremerch",
+    creatorUsername: "demostoremerch",
     privacyOptions: ["FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"],
     unrecognisedPrivacyOptions: [],
     publicPostingOffered: false,
@@ -293,7 +293,7 @@ test("adapter: creator capabilities for a private creator match the POC (no publ
 });
 
 test("adapter: public is offered only when TikTok returns it; unknown options are never offered", async () => {
-  const creatorInfo = { [ACCOUNT_A]: { creator_username: "@VibeBlingMerch", creator_nickname: "V", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY", "SOMETHING_NEW", 7], comment_disabled: true, duet_disabled: false, stitch_disabled: false, max_video_post_duration_sec: "60" } };
+  const creatorInfo = { [ACCOUNT_A]: { creator_username: "@DemoStoreMerch", creator_nickname: "V", privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY", "SOMETHING_NEW", 7], comment_disabled: true, duet_disabled: false, stitch_disabled: false, max_video_post_duration_sec: "60" } };
   const { adapter } = build({ creatorInfo });
   const caps = await adapter.getTikTokCreatorCapabilities({ businessId: BUSINESS_A, accountId: ACCOUNT_A });
   assert.deepEqual(caps.privacyOptions, ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]);
@@ -516,10 +516,22 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "tiktok-adapter"],
     "app/api/integrations/postonce/status/route.ts": ["config", "connect"],
     "app/api/social-drafts/[id]/tiktok-post/route.ts": ["config", "post-sheet", "tiktok-adapter"],
-    // Draft screens: a verified PostOnce connection replaces "TikTok isn't connected" (DB read only).
-    "app/app/(shell)/content/[id]/page.tsx": ["connect", "connection-notice"],
-    "lib/voom/create-draft.ts": ["connect", "connection-notice"],
+    // Draft screens: read-only PostOnce summary/release replaces "TikTok isn't connected" only when active.
+    "app/app/(shell)/content/[id]/page.tsx": ["config", "connection-notice", "failure-copy", "in-flight"],
+    "lib/voom/create-draft.ts": ["config", "connection-notice", "in-flight"],
     "components/voom/create/CreatePreview.tsx": ["connection-notice"],
+    // Phase 4: read-only PostOnce connection/queue summaries and client-safe failure/label copy (no sending, no secrets).
+    "app/app/(shell)/connections/page.tsx": ["config", "in-flight"],
+    "app/app/(shell)/today/page.tsx": ["config", "in-flight"],
+    "app/app/(shell)/plan/page.tsx": ["config", "in-flight"],
+    "app/app/(shell)/tiktok/page.tsx": ["failure-copy"],
+    "app/api/integrations/tiktok/queue/route.ts": ["config", "failure-copy", "in-flight"],
+    "lib/voom/today-schedule.ts": ["config", "in-flight"],
+    "components/voom/postonce/PostOnceConnectCard.tsx": ["failure-copy"],
+    "components/voom/content/ContentLibrary.tsx": ["failure-copy"],
+    // Single-account pilot: the ONE (unscheduled, CRON_SECRET) route that reaches
+    // the worker, only through lib/postonce/pilot's fail-closed gates.
+    "app/api/cron/postonce-tiktok-publish/route.ts": ["pilot"],
   };
   // The staging-only single private test send (route, runner, runbook and its
   // POSTONCE_SINGLE_SEND_* configuration) is not part of the Production candidate.
@@ -545,6 +557,6 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
   const { deploymentEnabled = {}, ...gitRest } = git;
   assert.ok(!/postonce/i.test(JSON.stringify({ ...rest, crons: undefined, git: gitRest })), "no other PostOnce config");
   const guarded = Object.entries(deploymentEnabled).filter(([branch]) => /postonce/i.test(branch));
-  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false]],
+  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false], ["feature/postonce-pilot-safeguards", false]],
     "the PostOnce branches are opted out of automatic deployments");
 });

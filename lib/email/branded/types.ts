@@ -16,7 +16,7 @@ export interface EmailIdentityRow {
   business_id: string | null;
   /** Sender display name the recipient's inbox shows. */
   display_name: string | null;
-  /** The business address it wants to send from, e.g. hello@synrapay.com. */
+  /** The business address it wants to send from, e.g. hello@demo.example.com. */
   from_address: string | null;
   /** Where customer replies should go. */
   reply_to: string | null;

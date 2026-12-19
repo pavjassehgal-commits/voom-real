@@ -16,6 +16,14 @@ decision reverses an earlier one, add a new entry and mark the old one "Replaced
 
 ---
 
+## 2026-12-16: Restrict the first Production PostOnce pilot to Duet and Stitch OFF
+- Decision: The first Production pilot may use a single allowlisted business and an explicitly consented video only when both Duet and Stitch are OFF in the saved choices and the queued send. Refuse mixed choices at confirmation and again before create-post. Hide and refuse the PostOnce connection and consent entry points outside the allowlist.
+- Before: The 0103 database gate accepted all explicit interaction combinations, and the deployed `b906f5ac` pilot runner could send mixed choices if its other stops were released.
+- Why: The S5 private OFF/OFF post was checked in the creator app. S6 proved public visibility but not each individual Duet/Stitch setting; the viewer Share menu groups content reuse. TikTok documents explicit disable flags, while PostOnce confirmed forwarding them, but a mixed public outcome has not been independently observed.
+- Prompted by: Owner's restricted-pilot direction after S6 and the publishing-disabled Production release.
+- Consequences: A local-only application correction; no migration, Production change or send. A later one-send Production pilot must verify the OFF/OFF result in the owner app before considering broader interaction settings. See `docs/postonce-restricted-production-pilot-20261216.md`.
+- Status: Prepared locally; not committed or deployed. Both Production stops remain engaged.
+
 ## 2026-12-03: Billing reflects the existing starter Assisted exception
 - Decision: Render the Billing mode list from the existing permission helper and the account's matching credit-summary eligibility. Eligible Free shows Manual and Assisted, with explicit limits on the one-time image gift; legacy Free and paid accounts retain their mode lists.
 - Before: Billing always used the generic plan mode list and contradicted the eligible Free account's effective Assisted mode.

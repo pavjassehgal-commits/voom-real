@@ -26,7 +26,7 @@ import {
   SOCIAL_PUBLISH_STATE_LABELS, TIKTOK_UNCONFIRMED_QUEUE_LABELS, isTikTokProviderOwnedQueueStatus, publishStateFromDraftStatus,
   publishStateFromTikTokQueue, publishStateFromYouTubeQueue,
 } from "@/lib/social/publish-state";
-import { postOnceTikTokDraftLocks } from "@/lib/postonce/in-flight";
+import { postOnceTikTokDraftLocks, postOnceTikTokDraftStates } from "@/lib/postonce/in-flight";
 import {
   cancelSocialDraftQueueBeforeContentMutation,
   getSocialDraft,
@@ -943,7 +943,7 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
   // PostOnce sends that may have reached TikTok (migration 0097) lock exactly like
   // the direct queue's provider-owned states. Read on the server client (the send
   // time is not browser-readable); an uncertain read fails the view, never unlocks.
-  const postOnceLocks = await postOnceTikTokDraftLocks(assetDb, ownerId, draftIds).catch(() => {
+  const postOnceStates = await postOnceTikTokDraftStates(assetDb, ownerId, draftIds).catch(() => {
     throw new Error("campaign_queue_state_read_failed");
   });
   await Promise.all(draftIds.map(async (draftId) => {
@@ -975,7 +975,7 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
       providerStatus: typeof row.provider_status === "string" ? row.provider_status : null,
     });
   }
-  for (const [draftId, lock] of postOnceLocks) {
+  for (const [draftId, lock] of postOnceStates) {
     tiktokQueueByDraft.set(draftId, { ...(tiktokQueueByDraft.get(draftId) ?? { postIds: [], providerStatus: null }), status: lock });
   }
 

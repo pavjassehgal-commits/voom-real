@@ -261,7 +261,7 @@ function createStorage() {
 }
 
 const businessTables = {
-  businesses: [{ id: "biz-1", owner_user_id: OWNER, brand_name: "SynraPay" }],
+  businesses: [{ id: "biz-1", owner_user_id: OWNER, brand_name: "DemoShop" }],
 };
 
 // ─── 1. Sender identity: never spoof, honest fallback ───────────────────────
@@ -285,7 +285,7 @@ test("1b. an unverified business address is NEVER used — even a verified-looki
         id: "identity-1",
         owner_user_id: OWNER,
         business_id: "biz-1",
-        display_name: "SynraPay",
+        display_name: "DemoShop",
         from_address: "ceo@nike.com",
         reply_to: null,
         // A tampered/stale display hint: the resolver must ignore it.
@@ -299,7 +299,7 @@ test("1b. an unverified business address is NEVER used — even a verified-looki
 
   assert.equal(read.verification.status, "unknown");
   // The managed ADDRESS with the business NAME — Voom's address, never Nike's.
-  assert.equal(read.sender?.from, `SynraPay <${ENV.EMAIL_FROM_ADDRESS}>`, "falls back to the managed identity with the business name");
+  assert.equal(read.sender?.from, `DemoShop <${ENV.EMAIL_FROM_ADDRESS}>`, "falls back to the managed identity with the business name");
   assert.equal(read.sender?.mode, "voom_fallback");
   assert.ok(!String(read.sender?.from).includes("nike.com"), "no spoofing");
 });
@@ -313,22 +313,22 @@ test("1c. a provider-verified domain → the business address is used, with the 
         id: "identity-1",
         owner_user_id: OWNER,
         business_id: "biz-1",
-        display_name: "SynraPay",
-        from_address: "hello@synrapay.com",
-        reply_to: "support@synrapay.com",
+        display_name: "DemoShop",
+        from_address: "hello@demo.example.com",
+        reply_to: "support@demo.example.com",
         verification_status: "pending",
         last_checked_at: null,
       },
     ],
   });
   const read = await readBusinessSender(admin, OWNER, {
-    providerDomains: new Map([["synrapay.com", "verified"]]),
+    providerDomains: new Map([["demo.example.com", "verified"]]),
   });
 
   assert.equal(read.verification.status, "verified");
-  assert.equal(read.sender?.from, "SynraPay <hello@synrapay.com>");
+  assert.equal(read.sender?.from, "DemoShop <hello@demo.example.com>");
   assert.equal(read.sender?.mode, "business_verified");
-  assert.equal(read.sender?.replyTo, "support@synrapay.com");
+  assert.equal(read.sender?.replyTo, "support@demo.example.com");
 });
 
 test("1d. reply-to is honoured separately from From; it never becomes the sender", async () => {
@@ -346,17 +346,17 @@ test("1d. reply-to is honoured separately from From; it never becomes the sender
       id: "i",
       owner_user_id: OWNER,
       business_id: null,
-      display_name: "SynraPay",
+      display_name: "DemoShop",
       from_address: null,
-      reply_to: "replies@synrapay.com",
+      reply_to: "replies@demo.example.com",
       verification_status: "not_configured",
       last_checked_at: null,
     },
-    brandName: "SynraPay",
+    brandName: "DemoShop",
     providerDomains: new Map(),
   });
-  assert.equal(resolved.from, `SynraPay <${ENV.EMAIL_FROM_ADDRESS}>`, "From stays the managed identity");
-  assert.equal(resolved.replyTo, "replies@synrapay.com");
+  assert.equal(resolved.from, `DemoShop <${ENV.EMAIL_FROM_ADDRESS}>`, "From stays the managed identity");
+  assert.equal(resolved.replyTo, "replies@demo.example.com");
   assert.ok(!resolved.from.includes("replies@"), "reply-to can never become From");
 });
 
@@ -374,14 +374,14 @@ test("1e. provider unreachable → fail-safe, and no network attempt is made", a
 
 const baseDesign = (overrides = {}) => ({
   layout: "welcome",
-  subject: "Welcome to SynraPay",
+  subject: "Welcome to DemoShop",
   preheader: "Your account is ready.",
   headline: "You're all set, {firstName}",
   sections: [
-    { kind: "text", text: "SynraPay is your business's home for payments." },
+    { kind: "text", text: "DemoShop is your business's home for payments." },
     { kind: "text", text: "Connect your account and you're ready to accept your first payment." },
   ],
-  cta: { label: "Open SynraPay", url: "https://synrapay.com/start" },
+  cta: { label: "Open DemoShop", url: "https://demo.example.com/start" },
   heroAssetId: null,
   tone: "Confident and helpful",
   visualEmphasis: "brand",
@@ -394,24 +394,24 @@ function render(design, brandOverrides = {}, identityOverrides = {}) {
   return renderEmail({
     design,
     brand: {
-      name: "SynraPay",
+      name: "DemoShop",
       logo: null,
       primaryColor: "#1A73E8",
       secondaryColor: "#F4F1EC",
-      footerLine: "SynraPay Ltd · 12 Marina Square, Dubai",
-      website: "https://synrapay.com",
+      footerLine: "DemoShop Ltd · 12 Marina Square, Dubai",
+      website: "https://demo.example.com",
       ...brandOverrides,
     },
     identity: {
-      fromName: "SynraPay",
-      fromAddress: "hello@synrapay.com",
-      replyTo: "support@synrapay.com",
+      fromName: "DemoShop",
+      fromAddress: "hello@demo.example.com",
+      replyTo: "support@demo.example.com",
       mode: "business_verified",
       ...identityOverrides,
     },
-    unsubscribe: { url: "https://app.voom.example/unsubscribe?token=tok123", reason: "You subscribed to SynraPay updates." },
+    unsubscribe: { url: "https://app.voom.example/unsubscribe?token=tok123", reason: "You subscribed to DemoShop updates." },
     assets: assetRefs,
-    personalization: { firstName: "Ada", businessName: "SynraPay" },
+    personalization: { firstName: "Ada", businessName: "DemoShop" },
   });
 }
 
@@ -430,13 +430,13 @@ test("2a. HTML is table-based, inline-CSS, 600px, with a hidden preheader and no
   assert.ok(!/<script/i.test(html), "no scripts");
   assert.ok(!/(?:^|[\s"'\/])on\w+\s*=/i.test(html), "no inline handlers");
   assert.ok(html.includes("@media only screen and (max-width: 620px)"), "mobile breakpoint");
-  assert.equal(rendered.subject, "Welcome to SynraPay");
+  assert.equal(rendered.subject, "Welcome to DemoShop");
   assert.equal(rendered.preheader, "Your account is ready.");
 });
 
 test("2b. personalization is applied and tokens never reach the output", async () => {
   rendererModule ??= await import("../lib/email/branded/renderer.ts");
-  const rendered = render(baseDesign(), {}, { fromName: "SynraPay" });
+  const rendered = render(baseDesign(), {}, { fromName: "DemoShop" });
   assert.ok(rendered.html.includes("Hi Ada,"), "first name personalised in HTML");
   assert.ok(rendered.html.includes("all set, Ada"), "headline personalised (apostrophe is HTML-escaped)");
   assert.ok(rendered.text.startsWith("Hi Ada,"), "plain text starts with the personalised greeting");
@@ -446,11 +446,11 @@ test("2b. personalization is applied and tokens never reach the output", async (
   // No first name → a neutral greeting, never a raw token.
   const noName = rendererModule.renderEmail({
     design: baseDesign(),
-    brand: { name: "SynraPay", logo: null, primaryColor: null, secondaryColor: null, footerLine: null, website: null },
-    identity: { fromName: "SynraPay", fromAddress: "hello@synrapay.com", replyTo: null, mode: "voom_fallback" },
+    brand: { name: "DemoShop", logo: null, primaryColor: null, secondaryColor: null, footerLine: null, website: null },
+    identity: { fromName: "DemoShop", fromAddress: "hello@demo.example.com", replyTo: null, mode: "voom_fallback" },
     unsubscribe: { url: "https://app.voom.example/unsubscribe?token=t", reason: "x" },
     assets: [],
-    personalization: { firstName: null, businessName: "SynraPay" },
+    personalization: { firstName: null, businessName: "DemoShop" },
   });
   assert.ok(noName.text.includes("Hi there,"), "graceful fallback greeting");
   assert.ok(!noName.text.includes("{firstName}"));
@@ -460,12 +460,12 @@ test("2c. a real CTA is a designed button; without a destination it is a reply a
   rendererModule ??= await import("../lib/email/branded/renderer.ts");
 
   const linked = render(baseDesign());
-  assert.ok(linked.html.includes("https://synrapay.com/start"), "CTA links to its destination");
-  assert.ok(/<a[^>]*href="https:\/\/synrapay\.com\/start"[^>]*>[^<]*Open SynraPay/i.test(linked.html), "designed button with the label");
+  assert.ok(linked.html.includes("https://demo.example.com/start"), "CTA links to its destination");
+  assert.ok(/<a[^>]*href="https:\/\/demo\.example\.com\/start"[^>]*>[^<]*Open DemoShop/i.test(linked.html), "designed button with the label");
 
   const unlinked = render(baseDesign({ cta: { label: "Talk to us", url: null } }));
   assert.ok(!/<a[^>]*href="javascript/i.test(unlinked.html));
-  assert.ok(!unlinked.html.includes("https://synrapay.com/start"), "no invented destination");
+  assert.ok(!unlinked.html.includes("https://demo.example.com/start"), "no invented destination");
   assert.ok(unlinked.html.includes("Talk to us"), "the label is still shown");
   assert.ok(unlinked.html.includes("Reply") || unlinked.html.includes("reply"), "reply-oriented action");
 });
@@ -473,11 +473,11 @@ test("2c. a real CTA is a designed button; without a destination it is a reply a
 test("2d. images carry alt text; no image means no <img> at all", async () => {
   rendererModule ??= await import("../lib/email/branded/renderer.ts");
   assetRefs = [
-    { assetId: "asset-1", url: "https://cdn.example/a.jpg", altText: "The SynraPay dashboard", mimeType: "image/jpeg", width: 1200, height: 800 },
+    { assetId: "asset-1", url: "https://cdn.example/a.jpg", altText: "The DemoShop dashboard", mimeType: "image/jpeg", width: 1200, height: 800 },
   ];
 
   const withImage = render(baseDesign({ heroAssetId: "asset-1", visualEmphasis: "image" }));
-  assert.ok(/<img[^>]*alt="The SynraPay dashboard"/i.test(withImage.html), "hero image with alt text");
+  assert.ok(/<img[^>]*alt="The DemoShop dashboard"/i.test(withImage.html), "hero image with alt text");
 
   const withoutImage = render(baseDesign(), {}, {});
   assetRefs = [];
@@ -509,14 +509,14 @@ test("2f. the unsubscribe link is present and real in both HTML and plain text",
   assert.ok(rendered.html.includes("https://app.voom.example/unsubscribe?token=tok123"), "real link in HTML");
   assert.ok(rendered.html.toLowerCase().includes("unsubscribe"), "an unsubscribe affordance in HTML");
   assert.ok(rendered.text.includes("https://app.voom.example/unsubscribe?token=tok123"), "real link in text");
-  assert.ok(rendered.text.includes("You subscribed to SynraPay updates."), "the reason line");
+  assert.ok(rendered.text.includes("You subscribed to DemoShop updates."), "the reason line");
 });
 
 test("2g. the footer carries the reply-to and a business line, never a Voom ops inbox", async () => {
   rendererModule ??= await import("../lib/email/branded/renderer.ts");
   const rendered = render(baseDesign());
-  assert.ok(rendered.html.includes("support@synrapay.com"), "reply-to shown in the footer");
-  assert.ok(rendered.html.includes("SynraPay Ltd · 12 Marina Square, Dubai"), "real footer line");
+  assert.ok(rendered.html.includes("support@demo.example.com"), "reply-to shown in the footer");
+  assert.ok(rendered.html.includes("DemoShop Ltd · 12 Marina Square, Dubai"), "real footer line");
   assert.ok(!rendered.html.toLowerCase().includes("voom ops"), "no Voom ops identity");
 });
 
@@ -530,26 +530,26 @@ test("3a. a valid design spec is accepted and rendered", async () => {
     preheader: "Something new",
     headline: "Now live",
     sections: [{ kind: "text", text: "The feature is here." }],
-    cta: { label: "See it", url: "https://synrapay.com/feature" },
+    cta: { label: "See it", url: "https://demo.example.com/feature" },
     heroAssetId: null,
     tone: "Excited",
     visualEmphasis: "brand",
   };
-  const check = validateEmailDesign(valid, { allowedUrls: ["https://synrapay.com/feature"] });
+  const check = validateEmailDesign(valid, { allowedUrls: ["https://demo.example.com/feature"] });
   assert.equal(check.ok, true, JSON.stringify(check));
 
   // A URL that is not explicitly allowed (even a subpath of the site) is refused.
-  const notAllowed = validateEmailDesign(valid, { allowedUrls: ["https://synrapay.com"] });
+  const notAllowed = validateEmailDesign(valid, { allowedUrls: ["https://demo.example.com"] });
   assert.equal(notAllowed.ok, false, JSON.stringify(notAllowed));
 
   const accepted = acceptProposedDesign(valid, {
     subject: "Now live",
     body: "Body copy",
     cta: "See it",
-    ctaUrl: "https://synrapay.com/feature",
-    allowedUrls: ["https://synrapay.com", "https://synrapay.com/feature"],
+    ctaUrl: "https://demo.example.com/feature",
+    allowedUrls: ["https://demo.example.com", "https://demo.example.com/feature"],
     assets: [],
-    brandName: "SynraPay",
+    brandName: "DemoShop",
   });
   assert.ok(accepted, "the validated proposal is used");
   assert.equal(accepted.layout, "announcement");
@@ -590,9 +590,9 @@ test("3c. an invented CTA URL is refused; the renderer falls back safely", async
     body: "Copy",
     cta: "Learn more",
     ctaUrl: null,
-    allowedUrls: ["https://synrapay.com"],
+    allowedUrls: ["https://demo.example.com"],
     assets: [],
-    brandName: "SynraPay",
+    brandName: "DemoShop",
   };
   const accepted = acceptProposedDesign(proposed, input);
   assert.equal(accepted, null, "the proposal with an invented URL is refused");
@@ -610,12 +610,12 @@ test("3d. a CTA URL on the allowlist is accepted", async () => {
       preheader: "",
       headline: "x",
       sections: [{ kind: "text", text: "Copy" }],
-      cta: { label: "Open", url: "https://synrapay.com" },
+      cta: { label: "Open", url: "https://demo.example.com" },
       heroAssetId: null,
       tone: "",
       visualEmphasis: "brand",
     },
-    { allowedUrls: ["https://synrapay.com"] },
+    { allowedUrls: ["https://demo.example.com"] },
   );
   assert.equal(result.ok, true, JSON.stringify(result));
 });
@@ -655,7 +655,7 @@ test("4. tokens: replaced, fell back, scrubbed", async () => {
 
   assert.equal(applyPersonalization("Hi {firstName},", { firstName: "Ada" }), "Hi Ada,");
   assert.equal(applyPersonalization("Hi {firstName},", { firstName: null }), "Hi there,");
-  assert.equal(applyPersonalization("{businessName} is here", { businessName: "SynraPay" }), "SynraPay is here");
+  assert.equal(applyPersonalization("{businessName} is here", { businessName: "DemoShop" }), "DemoShop is here");
 
   assert.deepEqual(findUnresolvedTokens("Hi {firstName}, welcome to {unknownToken}"), ["{firstName}", "{unknownToken}"]);
   assert.equal(findUnresolvedTokens("nothing to see here").length, 0);
@@ -681,7 +681,7 @@ test("5a. a minted token verifies and processes an idempotent unsubscribe", asyn
   const first = await processEmailUnsubscribe(admin, { ownerId: OWNER, email: "ada@example.com" });
   assert.equal(first.ok, true);
   assert.equal(first.reason, "unsubscribed");
-  assert.equal(first.businessName, "SynraPay");
+  assert.equal(first.businessName, "DemoShop");
 
   const second = await processEmailUnsubscribe(admin, { ownerId: OWNER, email: "ada@example.com" });
   assert.equal(second.ok, true);
@@ -889,7 +889,7 @@ test("7a. prepare → dispatch: accepted (never 'delivered'), idempotency key on
       ownerId: OWNER,
       to: "ada@example.com",
       idempotencyKey: "flow-attempt-1",
-      subject: "Welcome to SynraPay",
+      subject: "Welcome to DemoShop",
       body: "Hi {firstName},\n\nThanks for subscribing.",
       cta: "",
       ctaUrl: null,
@@ -951,7 +951,7 @@ test("7b. the quality guard fails closed: a bad email is never dispatched", asyn
 test("7c-0. the guard catches unresolved tokens and a missing unsubscribe directly", async () => {
   const { runEmailQualityChecks } = await import("../lib/email/branded/quality.ts");
   const baseInput = {
-    sender: { fromName: "SynraPay", fromAddress: "hello@synrapay.com", replyTo: null },
+    sender: { fromName: "DemoShop", fromAddress: "hello@demo.example.com", replyTo: null },
     subject: "Subject",
     design: {
       layout: "welcome",

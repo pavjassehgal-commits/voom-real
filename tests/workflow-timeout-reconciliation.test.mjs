@@ -37,7 +37,7 @@ const automation = await import("../lib/voom/automation.ts");
 
 const NOW = Date.parse("2026-09-13T12:00:00.000Z");
 const minutesAgo = (minutes) => NOW - minutes * 60_000;
-const HANDLE = "j4McHGlLAPqr6PSmyqf8";
+const HANDLE = "demoJob0000000000001";
 
 // ===========================================================================
 // 1. One final reconciliation before the 30-minute timeout

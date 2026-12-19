@@ -49,8 +49,8 @@ const mediaCalls = [];
  */
 const RESEND_ENV = {
   EMAIL_PROVIDER_API_KEY: "re_test_placeholder_not_a_real_key",
-  EMAIL_FROM_ADDRESS: "hello@synrapay.example",
-  EMAIL_FROM_NAME: "SynraPay",
+  EMAIL_FROM_ADDRESS: "hello@demoshop.example",
+  EMAIL_FROM_NAME: "DemoShop",
   EMAIL_WEBHOOK_SECRET: "whsec_test_placeholder",
   // The branded engine fails closed without a signed-unsubscribe secret.
   EMAIL_UNSUBSCRIBE_SECRET: "test_unsubscribe_secret_not_real",
@@ -184,7 +184,7 @@ function activeWelcomeFlow(overrides = {}) {
     flow_type: "welcome",
     trigger_type: "newly_eligible_contact",
     trigger_config: {},
-    name: "Welcome to SynraPay",
+    name: "Welcome to DemoShop",
     audience_id: null,
     status: "active",
     current_revision: 1,
@@ -216,12 +216,12 @@ function dueRun(overrides = {}) {
 
 function baseTables(overrides = {}) {
   return {
-    businesses: [{ id: BIZ, owner_user_id: OWNER, brand_name: "SynraPay", industry: "Fintech", automation_level: "assisted", timezone: "Asia/Dubai", plan: "pro", content_frequency: "3x_week", brand_description: "Payments for small merchants.", target_customer: ["Small merchants"], main_goal: "Adopt the dashboard", brand_personality: ["plain-spoken"], allow_automatic_paid_media: false }],
+    businesses: [{ id: BIZ, owner_user_id: OWNER, brand_name: "DemoShop", industry: "Fintech", automation_level: "assisted", timezone: "Asia/Dubai", plan: "pro", content_frequency: "3x_week", brand_description: "Payments for small merchants.", target_customer: ["Small merchants"], main_goal: "Adopt the dashboard", brand_personality: ["plain-spoken"], allow_automatic_paid_media: false }],
     contacts: [{ id: CONTACT_ID, owner_id: OWNER, email: "ada@example.com", email_status: "subscribed", first_name: "Ada", created_at: "2026-09-01T09:00:00Z" }],
     voom_email_flows: [activeWelcomeFlow()],
     voom_email_flow_steps: [
-      { id: "step-0", owner_user_id: OWNER, flow_id: FLOW_ID, revision: 1, position: 0, wait_minutes: 0, subject: "Welcome to SynraPay", preview_text: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing.", cta: "Reply", cta_url: null, content_source: "deterministic" },
-      { id: "step-1", owner_user_id: OWNER, flow_id: FLOW_ID, revision: 1, position: 1, wait_minutes: 2880, subject: "What SynraPay does", preview_text: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement.", cta: "Open it", cta_url: null, content_source: "deterministic" },
+      { id: "step-0", owner_user_id: OWNER, flow_id: FLOW_ID, revision: 1, position: 0, wait_minutes: 0, subject: "Welcome to DemoShop", preview_text: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing.", cta: "Reply", cta_url: null, content_source: "deterministic" },
+      { id: "step-1", owner_user_id: OWNER, flow_id: FLOW_ID, revision: 1, position: 1, wait_minutes: 2880, subject: "What DemoShop does", preview_text: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement.", cta: "Open it", cta_url: null, content_source: "deterministic" },
     ],
     voom_email_flow_enrollments: [{ id: ENROLLMENT_ID, owner_user_id: OWNER, flow_id: FLOW_ID, contact_id: CONTACT_ID, revision: 1, status: "active", current_position: 0, next_eligible_at: "2026-09-20T07:00:00.000Z" }],
     voom_email_flow_step_runs: [dueRun()],
@@ -242,7 +242,7 @@ function createProvider({ ok = true, status = 200, throws = false } = {}) {
   return {
     calls,
     client: {
-      config: { fromName: "SynraPay", fromAddress: "hello@synrapay.example" },
+      config: { fromName: "DemoShop", fromAddress: "hello@demoshop.example" },
       async post(path, body, init) {
         if (throws) throw new Error("connection_lost_after_submit");
         calls.push({ path, body, headers: init?.headers ?? {} });
@@ -278,7 +278,7 @@ function createRpc({ claimKeyMatches = true, advanceOutcome = "advanced", claimE
         run.status = "sending";
         run.claim_token = claimKeyMatches ? args.p_claim_token : "another-worker-owns-this";
         run.idempotency_key = args.p_provider_idempotency_key;
-        run.content_snapshot = { subject: "Welcome to SynraPay", body: "Hi {firstName},\n\nThanks for subscribing.", revision: 1 };
+        run.content_snapshot = { subject: "Welcome to DemoShop", body: "Hi {firstName},\n\nThanks for subscribing.", revision: 1 };
         return { data: { ...run }, error: null };
       }
       case "abandon_stale_email_flow_step_run": {
@@ -375,8 +375,8 @@ const VALID_INTELLIGENCE = {
     tone: "Plain and direct.",
   },
   steps: [
-    { position: 0, title: "Welcome", purpose: "Say hello", subject: "Welcome to SynraPay", previewText: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing to SynraPay. Here is what happens next.", cta: "Reply and say hello", ctaUrl: null, waitMinutes: 0 },
-    { position: 1, title: "Value", purpose: "Explain", subject: "What SynraPay does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: null, waitMinutes: 2880 },
+    { position: 0, title: "Welcome", purpose: "Say hello", subject: "Welcome to DemoShop", previewText: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing to DemoShop. Here is what happens next.", cta: "Reply and say hello", ctaUrl: null, waitMinutes: 0 },
+    { position: 1, title: "Value", purpose: "Explain", subject: "What DemoShop does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: null, waitMinutes: 2880 },
     { position: 2, title: "Next step", purpose: "Ask", subject: "One thing worth doing", previewText: "A single next step.", body: "Hi {firstName},\n\nTell us what you are trying to get done and we will point you at it.", cta: "Tell us what you need", ctaUrl: null, waitMinutes: 4320 },
   ],
   note: null,
@@ -648,7 +648,7 @@ function coordinatorAdmin({ flows = [], runs = [], contactsCount = 0 }) {
 
 test("6a. the Coordinator sees live flows and the work they have scheduled", async () => {
   const admin = coordinatorAdmin({
-    flows: [activeWelcomeFlow({ name: "Welcome to SynraPay" })],
+    flows: [activeWelcomeFlow({ name: "Welcome to DemoShop" })],
     runs: [
       dueRun({ status: "scheduled", scheduled_for: "2026-09-21T09:00:00.000Z" }),
       dueRun({ id: "run-2", status: "delivered", delivered_at: "2026-09-19T09:00:00.000Z", scheduled_for: "2026-09-19T09:00:00.000Z" }),

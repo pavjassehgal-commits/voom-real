@@ -83,6 +83,8 @@ export function fromPost(post: PostView, queue: PublishQueueRow | null, metrics:
     if (fromQueue && fromQueue !== "draft") {
       state = fromQueue;
       label = queue?.status === "waiting_for_media" ? "Waiting for media" : SOCIAL_PUBLISH_STATE_LABELS[fromQueue];
+    } else if (queue?.status === "cancelled") {
+      state = "approved"; label = "Approved · not queued";
     } else if (post.scheduledAt) {
       state = "scheduled"; label = post.internalStateLabel;
     } else {
@@ -137,6 +139,7 @@ export function fromSocial(draft: SocialDraftView): MediaContentItem {
     mediaName: draft.asset?.displayName ?? null,
     mediaReady: Boolean(draft.asset),
     failureMessage: draft.queueFailureMessage,
+    platformPostUrl: draft.platformPostUrl ?? null,
     metrics: null,
     editor: "social",
   };

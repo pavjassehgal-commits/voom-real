@@ -16,6 +16,8 @@ import { brandHubValues } from "@/lib/brand/sections";
 import { teachMaraChecklist, type TeachMaraChecklist } from "@/lib/voom/teach-mara";
 import { greetingName } from "@/lib/voom/greeting-name";
 import { getProfileRecord } from "@/lib/voom/server-data";
+import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
+import { readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,7 @@ export default async function TodayPage() {
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
   const [performance, channels, scheduledItems, teachMara, profile] = await Promise.all([
-    data.performance, readChannels(data.user.id),
+    data.performance, readChannels(data.user.id, data.business.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
     getProfileRecord().catch(() => null),
@@ -46,6 +48,7 @@ export default async function TodayPage() {
   const metrics = buildTodayMetrics(performance.items, now, timeZone);
 
   return <TodayDashboard
+    ownerId={data.user.id}
     firstName={displayName}
     greeting={greetingFor(now, timeZone)}
     dateLabel={new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "short", year: "numeric" }).format(now).replace(/^(\w+) /, "$1, ")}
@@ -80,11 +83,23 @@ async function readTeachMara(userId: string): Promise<TeachMaraChecklist | null>
   }
 }
 
-/** Real connection state, read exactly as the Channels screen reads it. */
-async function readChannels(userId: string): Promise<TodayChannel[]> {
-  const readiness = await readSocialChannelReadiness(createAdminClient(), userId);
+/** Real connection state, read alongside PostOnce TikTok status (without mutating direct readiness). */
+async function readChannels(userId: string, businessId?: string): Promise<TodayChannel[]> {
+  const admin = createAdminClient();
+  const [readiness, postOnce] = await Promise.all([
+    readSocialChannelReadiness(admin, userId),
+    readPostOnceTikTokSummary(admin, userId, isPostOnceTikTokAvailable(), businessId),
+  ]);
   const social = SOCIAL_CHANNEL_READINESS_ORDER.map((id): TodayChannel => {
     const entry = readiness.find((row) => row.channel === id);
+    if (id === "tiktok" && (!entry || !entry.connected)) {
+      if (postOnce.state === "connected") {
+        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "connected", detail: "via PostOnce" };
+      }
+      if (postOnce.state === "reconnect_required") {
+        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "expired", detail: "PostOnce" };
+      }
+    }
     return {
       id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`,
       state: !entry ? "unavailable" : entry.connected ? "connected" : "not_connected",
@@ -92,7 +107,7 @@ async function readChannels(userId: string): Promise<TodayChannel[]> {
   });
   return [
     ...social,
-    { id: "email", name: "Email", href: "/app/connections", state: getResendAvailability().configured ? "ready" : "not_set_up" },
+    { id: "email", name: "Email", href: "/app/settings#email", state: getResendAvailability().configured ? "ready" : "not_set_up" },
   ];
 }
 
@@ -127,7 +142,8 @@ function recentContent(
 }
 
 function greetingFor(now: Date, timeZone: string) {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hour12: false }).format(now));
+  const raw = Number(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hour12: false }).format(now));
+  const hour = Number.isFinite(raw) ? ((raw % 24) + 24) % 24 : 12;
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";

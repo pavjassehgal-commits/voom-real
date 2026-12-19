@@ -7,7 +7,9 @@ import type { VideoConfig } from "@/lib/media/video-config";
 import type { VideoGenerationProvider } from "@/lib/media/video-provider";
 import { loadPostBrandContext, loadPostPlanContext, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
 import { advanceVideoGeneration, startVideoGeneration, type StartInput, type StartResult, type AdvanceResult, type VideoGenerationPorts, type VideoJobRow } from "./video-generation";
-import { buildVideoGenerationPorts } from "./video-ports";
+import { abandonQueuedVideoGenerationRow, buildVideoGenerationPorts } from "./video-ports";
+import { abandonedDiagnostic, isAbandonedBeforeSubmission } from "./video-generation";
+import { releaseReservationOnFailure } from "@/lib/billing/entitlement-guard";
 import { VIDEO_JOB_SELECT } from "./video-generation";
 import {
   ACTIVE_VIDEO_STATES,
@@ -140,6 +142,16 @@ export async function enforceVideoJobHardTimeout(
     updatedAtMs: Date.parse(row.updated_at) || nowMs,
   };
   if (staleDecision(row.status, clock) !== "timeout") return { enforced: false, row };
+
+  if (isAbandonedBeforeSubmission(row)) {
+    // Never reached the provider: release the reservation exactly once (only
+    // the transition winner refunds; the ledger RPC is idempotent as well).
+    const abandoned = await abandonQueuedVideoGenerationRow(admin, ownerId, generationId, abandonedDiagnostic(nowMs, clock.createdAtMs));
+    if (abandoned) {
+      await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
+      return { enforced: true, row: abandoned };
+    }
+  }
 
   const { data, error } = await admin.from("mara_media_generations")
     .update({

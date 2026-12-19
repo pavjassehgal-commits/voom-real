@@ -70,6 +70,7 @@ Rules:
 - script: short-video beat list or a substantial long-form outline, as appropriate; empty for non-video Instagram Posts/Stories.
 - visualBrief: empty for LinkedIn text; otherwise production direction suitable for the assigned native format. For videos, describe footage and sound direction; for static content, describe the single visual. No readable text, logos or watermarks.
 - Ground everything ONLY in the supplied business context and marketing goal. Never invent prices, discounts, offers, opening hours, links, awards, reviews, guarantees or statistics.
+- Vary angle, opening hook, and phrasing from already-planned concepts so the week reads naturally rather than repeating one template. Avoid generic marketing filler clichés ("Elevate your…", "In today's fast-paced world…", "Game-changer", "Unlock the power of…"); speak directly to this business's industry, offerings, and audience.
 - Never claim the content was generated, scheduled, sent or published. This is a plan for the user's workflow.
 - Plain text only. No markdown.
 

@@ -26,12 +26,12 @@ import { VoomLogo } from "./VoomLogo";
  */
 export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: DiscoveryUsage } = {}) {
   const { sideOpen, plan, automationMode, displayName, email } = useVoomState();
-  const { brand } = useVoomState();
+  const { brand, ownerId } = useVoomState();
   const { goTo, toggleSidebar } = useVoomActions();
   const pathname = usePathname();
   const active = primaryNavId(pathname);
   const { attention } = useWorkflowCounts();
-  const statuses = useConnectedChannels();
+  const statuses = useConnectedChannels(ownerId);
   const youTubeSelected = (brand.channels ?? []).some((channel) => channel.trim().toLowerCase() === "youtube");
   const channels = statuses ? sidebarChannelCount(statuses, youTubeSelected) : null;
   const nav = navFor(discovery);
@@ -126,7 +126,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
                             className={cx(
                               "grid h-[30px] w-[30px] place-items-center rounded-[9px] transition-colors",
                               isActive
-                                ? "border border-[#cfc4ff] bg-[#e3dcff] text-[var(--sidebar-text-active)]"
+                                ? "border border-[var(--brand-line)] bg-[var(--brand-soft)] text-[var(--sidebar-text-active)]"
                                 : "text-[var(--sidebar-text-2)]",
                             )}
                           >
@@ -134,7 +134,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
                           </span>
                           <span className="min-w-0 flex-1 truncate tracking-[-0.01em]">{item.n}</span>
                           {isActive && !badge && (
-                            <span className="ml-auto mr-1 h-2 w-2 rounded-full bg-[#b464f6] shadow-[0_0_0_3px_rgba(180,100,246,0.18)]" aria-hidden="true" />
+                            <span className="ml-auto mr-1 h-2 w-2 rounded-full bg-[var(--brand)] shadow-[0_0_0_3px_var(--brand-soft)]" aria-hidden="true" />
                           )}
                           {badge && (
                             <span
@@ -155,7 +155,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
 
           {/* Workspace context */}
           <div className="shrink-0 space-y-2.5 p-3">
-            <div className="rounded-[16px] border border-[var(--sidebar-line)] bg-[#f6f7fb] px-3 pb-3 pt-3">
+            <div className="rounded-[16px] border border-[var(--sidebar-line)] bg-[var(--sidebar-bg-2,var(--surface-2))] px-3 pb-3 pt-3">
               <div className="flex items-center gap-2.5">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#7c3aed,#d946ef)] text-[13px] font-bold text-white">
                   {initial}
@@ -200,7 +200,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
             <button
               type="button"
               onClick={() => { toggleSidebar(false); goTo("pricing"); }}
-              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[14px] bg-[#e4e6ec] text-[14px] font-medium text-[var(--sidebar-text)] transition hover:bg-[#dcdee6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]"
+              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[14px] bg-[var(--sidebar-bg-3)] text-[14px] font-medium text-[var(--sidebar-text)] transition hover:bg-[var(--sidebar-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-line)]"
             >
               <Icon name="card" size={18} strokeWidth={1.75} /> Plans & billing
             </button>
@@ -223,6 +223,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
  * counts only publish-ready accounts (its status route has no readiness).
  * Returns null until known, so nothing is shown rather than a guess.
  */
+let channelOwner: string | null = null;
 let channelStatuses: ChannelStatuses | null = null;
 let channelInFlight: Promise<void> | null = null;
 const channelListeners = new Set<() => void>();
@@ -242,36 +243,71 @@ async function readStatus(path: string, scope?: string): Promise<{ connected: bo
   }
 }
 
+async function readPostOnceConnected(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/integrations/postonce/status", { cache: "no-store" });
+    if (!response.ok) return false;
+    const body = (await response.json().catch(() => ({}))) as { connected?: boolean };
+    return body.connected === true;
+  } catch {
+    return false;
+  }
+}
+
 function refreshChannels() {
-  if (channelInFlight) return;
-  channelInFlight = (async () => {
-    const [instagram, tiktok, youtube, linkedin] = await Promise.all([
+  if (channelInFlight || !channelOwner) return;
+  const targetOwner = channelOwner;
+  let run: Promise<void> | null = null;
+  run = (async () => {
+    const [instagram, tiktok, youtube, linkedin, postOnceTikTok] = await Promise.all([
       readStatus("/api/integrations/instagram/status"),
       readStatus("/api/integrations/tiktok/status", "video.publish"),
       readStatus("/api/integrations/youtube/status", "https://www.googleapis.com/auth/youtube.upload"),
       readStatus("/api/integrations/linkedin/status"),
+      readPostOnceConnected(),
     ]);
-    channelStatuses = {
-      instagram: instagram.connected, tiktok: tiktok.connected, youtube: youtube.connected, linkedin: linkedin.connected,
-      youTubeConnection: youtube.connection,
-    };
-    channelListeners.forEach((listener) => listener());
-    channelInFlight = null;
+    // Ignore stale responses that finished after switching accounts.
+    if (channelOwner === targetOwner) {
+      channelStatuses = {
+        instagram: instagram.connected, tiktok: tiktok.connected || postOnceTikTok, youtube: youtube.connected, linkedin: linkedin.connected,
+        youTubeConnection: youtube.connection,
+      };
+      channelListeners.forEach((listener) => listener());
+    }
+    if (channelInFlight === run) channelInFlight = null;
   })();
+  channelInFlight = run;
 }
 
 function subscribeChannels(listener: () => void) {
   channelListeners.add(listener);
-  if (channelListeners.size === 1) window.addEventListener("voom:instagram-changed", refreshChannels);
-  if (!channelStatuses) refreshChannels();
+  if (channelListeners.size === 1) {
+    window.addEventListener("voom:instagram-changed", refreshChannels);
+    window.addEventListener("voom:data-changed", refreshChannels);
+  }
+  if (channelOwner && !channelStatuses) refreshChannels();
   return () => {
     channelListeners.delete(listener);
-    if (channelListeners.size === 0) window.removeEventListener("voom:instagram-changed", refreshChannels);
+    if (channelListeners.size === 0) {
+      window.removeEventListener("voom:instagram-changed", refreshChannels);
+      window.removeEventListener("voom:data-changed", refreshChannels);
+    }
   };
 }
 
-function useConnectedChannels(): ChannelStatuses | null {
-  return useSyncExternalStore(subscribeChannels, () => channelStatuses, () => null);
+function useConnectedChannels(ownerId: string | null | undefined): ChannelStatuses | null {
+  const normalized = ownerId ?? null;
+  useEffect(() => {
+    if (channelOwner !== normalized) {
+      channelOwner = normalized;
+      channelStatuses = null;
+      channelInFlight = null;
+      channelListeners.forEach((listener) => listener());
+      if (normalized) refreshChannels();
+    }
+  }, [normalized]);
+  const snapshot = useSyncExternalStore(subscribeChannels, () => (channelOwner === normalized ? channelStatuses : null), () => null);
+  return snapshot;
 }
 
 /** True from the md breakpoint (768px), where the sidebar is a sticky card rather than a drawer. */

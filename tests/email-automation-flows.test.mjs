@@ -18,7 +18,7 @@ const timing = await import("../lib/email-flows/timing.ts");
 const send = await import("../lib/email-flows/send.ts");
 
 const BRAND = {
-  brandName: "SynraPay",
+  brandName: "DemoShop",
   brandDescription: "Payments for small merchants.",
   industry: "Fintech",
   targetCustomer: ["Small merchants"],
@@ -38,7 +38,7 @@ test("1a. a Welcome flow is built with the deterministic sequence and delays", (
   assert.equal(skeleton.reentryPolicy, "once_per_contact");
   assert.equal(skeleton.cooldownDays, null, "Welcome has no cooldown");
   for (const step of skeleton.steps) {
-    assert.ok(step.subject.includes("SynraPay"), "the fallback copy names the real business");
+    assert.ok(step.subject.includes("DemoShop"), "the fallback copy names the real business");
     assert.ok(step.body.startsWith("Hi {firstName},"), "the greeting token is preserved for the send layer");
     assert.equal(step.contentSource, "deterministic");
   }
@@ -108,8 +108,8 @@ function intelligence(overrides = {}) {
       tone: "Plain and direct.",
     },
     steps: [
-      { position: 0, title: "Welcome", purpose: "Say hello", subject: "Welcome to SynraPay", previewText: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing to SynraPay. Here is what happens next.", cta: "Reply and say hello", ctaUrl: null, waitMinutes: 0 },
-      { position: 1, title: "Value", purpose: "Explain", subject: "What SynraPay does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: "https://synrapay.example/dashboard", waitMinutes: 2880 },
+      { position: 0, title: "Welcome", purpose: "Say hello", subject: "Welcome to DemoShop", previewText: "What to expect.", body: "Hi {firstName},\n\nThanks for subscribing to DemoShop. Here is what happens next.", cta: "Reply and say hello", ctaUrl: null, waitMinutes: 0 },
+      { position: 1, title: "Value", purpose: "Explain", subject: "What DemoShop does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: "https://demoshop.example/dashboard", waitMinutes: 2880 },
       { position: 2, title: "Next step", purpose: "Ask", subject: "One thing worth doing", previewText: "A single next step.", body: "Hi {firstName},\n\nTell us what you are trying to get done and we will point you at it.", cta: "Tell us what you need", ctaUrl: null, waitMinutes: 4320 },
     ],
     note: null,
@@ -117,7 +117,7 @@ function intelligence(overrides = {}) {
   };
 }
 
-const ALLOWED_URLS = ["https://synrapay.example/dashboard"];
+const ALLOWED_URLS = ["https://demoshop.example/dashboard"];
 
 test("2a. valid MARA output is accepted inside the skeleton", () => {
   const skeleton = skeletonMod.buildFlowSkeleton({ flowType: "welcome", brand: BRAND });
@@ -131,7 +131,7 @@ test("2a. valid MARA output is accepted inside the skeleton", () => {
   assert.equal(applied.steps.length, 3, "MARA cannot add or drop steps");
   assert.deepEqual(applied.fallbackPositions, []);
   assert.equal(applied.steps[1].contentSource, "mara");
-  assert.equal(applied.steps[1].ctaUrl, "https://synrapay.example/dashboard");
+  assert.equal(applied.steps[1].ctaUrl, "https://demoshop.example/dashboard");
   assert.match(applied.steps[0].body, /unsubscribe/i, "the opt-out line is always present");
   assert.ok(applied.strategySummary.length > 0);
 });
@@ -153,7 +153,7 @@ test("2c. invalid MARA output is refused per step, not for the whole flow", () =
   const bad = intelligence({
     steps: [
       // Unsupported price: refused by the existing safety vocabulary.
-      { position: 0, title: "Welcome", purpose: "Say hello", subject: "Save 20% today", previewText: "A discount.", body: "Hi {firstName},\n\nGet 20% off your first month at SynraPay.", cta: "Claim it", ctaUrl: null, waitMinutes: 0 },
+      { position: 0, title: "Welcome", purpose: "Say hello", subject: "Save 20% today", previewText: "A discount.", body: "Hi {firstName},\n\nGet 20% off your first month at DemoShop.", cta: "Claim it", ctaUrl: null, waitMinutes: 0 },
       // Same subject as step 0 → repetition guard.
       { position: 1, title: "Value", purpose: "Explain", subject: "Save 20% today", previewText: "Again.", body: "Hi {firstName},\n\nThe dashboard shows every settlement date.", cta: "Open it", ctaUrl: null, waitMinutes: 2880 },
       // Fine.

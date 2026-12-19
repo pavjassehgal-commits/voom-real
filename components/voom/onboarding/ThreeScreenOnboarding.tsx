@@ -35,13 +35,15 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const savedAt = useRef(initial.updatedAt);
   const finished = useRef(false);
   const signingOut = useRef(false);
+  const inFlightRef = useRef(false);
+  const [offeringsText, setOfferingsText] = useState(initial.offerings.join(', '));
 
   useEffect(() => {
     if (completedAtMount) { router.replace('/app/plan'); return; }
     const timer = window.setTimeout(() => {
       let next = initialAtMount.current;
       try { next = localSetupDraft(localStorage.getItem(setupCacheKey(ownerId)), ownerId, initialAtMount.current); } catch { /* Durable server snapshot remains available. */ }
-      setDraft(next); setResumedYouTube(next.channels.includes('YouTube')); setHydrated(true);
+      setDraft(next); setOfferingsText(next.offerings.join(', ')); setResumedYouTube(next.channels.includes('YouTube')); setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [completedAtMount, ownerId, router]);
@@ -76,6 +78,17 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, hydrated, ownerId, completedAtMount]);
 
+  useEffect(() => {
+    if (!busy && !assetBusy) return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener?.('beforeunload', onBeforeUnload);
+  }, [busy, assetBusy]);
+
   async function signOut() {
     if (busy || assetBusy || !hydrated || signingOut.current) return;
     signingOut.current = true; setBusy(true); setError('');
@@ -98,9 +111,10 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     }
   }
   async function readBusiness() {
+    if (inFlightRef.current) return;
     const blocker = setupBlocker(draft, 0);
     if (blocker) { setError(blocker); return; }
-    setBusy(true); setError(''); setNotice('');
+    inFlightRef.current = true; setBusy(true); setError(''); setNotice('');
     try {
       let next = {...draft};
       let website: {url: string; text: string} | null = null;
@@ -127,23 +141,29 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       }
       next = {...next, step: 1, updatedAt: Date.now()};
       setDraft(next);
+      setOfferingsText(next.offerings.join(', '));
       if (!await persist(next)) setError('Progress is not confirmed yet. Keep this page open and retry saving.');
     } catch { setError('MARA could not read your business. Your answers are kept. Retry, or continue with your description.'); }
-    finally { setBusy(false); }
+    finally { inFlightRef.current = false; setBusy(false); }
   }
   async function confirmBusiness() {
-    const blocker = setupBlocker(draft, 1);
+    if (inFlightRef.current) return;
+    const cleanedOfferings = offeringsText.split(',').map(item => item.trim()).filter(Boolean).slice(0, 20);
+    const candidate = {...draft, offerings: cleanedOfferings};
+    const blocker = setupBlocker(candidate, 1);
     if (blocker) { setError(blocker); return; }
-    setBusy(true); setError('');
-    const next = {...draft, step: 2, updatedAt: Date.now()};
+    inFlightRef.current = true; setBusy(true); setError('');
+    const next = {...candidate, step: 2, updatedAt: Date.now()};
     setDraft(next);
+    setOfferingsText(cleanedOfferings.join(', '));
     try { if (!await persist(next)) setError('Progress is not confirmed yet. Retry saving before leaving.'); }
-    finally { setBusy(false); }
+    finally { inFlightRef.current = false; setBusy(false); }
   }
   async function buildWeek() {
+    if (inFlightRef.current) return;
     const blocker = setupBlocker(draft, 2);
     if (blocker) { setError(blocker); return; }
-    setBusy(true); setError(''); setNotice('');
+    inFlightRef.current = true; setBusy(true); setError(''); setNotice('');
     try {
       if (!await persist(draft)) throw new Error('Save your setup progress before building the week.');
       const saved = await prepareSetupWeek(ownerId, draft);
@@ -151,7 +171,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       if (saved.notice) setNotice(saved.notice);
       // Explicit click only. The existing server policy and rate/entitlement guards remain authoritative.
       const response = await fetch('/api/plan', firstWeekRequest(ownerId, draft));
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok || !firstWeekReady(body)) throw new Error(firstWeekFailureMessage(body, response.status));
       const done = await completeSetupWeek(ownerId);
       if (!done.ok) throw new Error(done.error);
@@ -162,7 +182,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Remount the root provider from freshly saved owner/business data.
       window.location.assign('/app/plan');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Your first week could not be built. Your setup is saved; retry safely.'); }
-    finally { setBusy(false); }
+    finally { inFlightRef.current = false; setBusy(false); }
   }
   function toggle(key: 'channels' | 'audience' | 'tone', value: string) {
     const values = draft[key];
@@ -173,7 +193,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const input = FORM.field;
   return (
     <div className="voom-public min-h-dvh bg-bg text-text">
-      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-3"><VoomLogo /><button type="button" disabled={disabled || assetBusy} onClick={() => void signOut()} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Sign out</button></div><p className="mt-3 text-sm text-text-2">Step {draft.step + 1} of 3</p></header>
+      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-3"><VoomLogo /><button type="button" disabled={disabled || assetBusy} onClick={() => void signOut()} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Sign out</button></div><p className="mt-3 text-sm text-text-2">Step {draft.step + 1} of 3</p><div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={3} aria-valuenow={draft.step + 1} aria-valuetext={`Step ${draft.step + 1} of 3`}><div className="h-full rounded-full bg-[var(--brand)] transition-[width] duration-300" style={{ width: `${((draft.step + 1) / 3) * 100}%` }} /></div></header>
       <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-12">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{SETUP_STEPS[draft.step]}</h1>
         <p className="mt-2 text-sm text-text-2">Your progress is saved as you go. You can sign out and return to finish.</p>
@@ -192,7 +212,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
                   if (url) setPreviews(current => ({...current, [asset.path]: url}));
                 }}
                 onText={(path, text, by) => setDraft(current => ({...current, assets: withAssetText(current.assets, path, text, by), updatedAt: Date.now()}))}
-                onRemove={path => change('assets', withoutAsset(draft.assets, path))}
+                onRemove={path => setDraft(current => ({...current, assets: withoutAsset(current.assets, path), updatedAt: Date.now()}))}
                 onColours={colours => change('colours', colours)} />
             </section>
           </>}
@@ -203,7 +223,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
               <label className="text-sm font-semibold">Type of business<select className={input} value={draft.industry} onChange={event => change('industry', event.target.value)}><option value="">Choose a type</option>{Q_INDUSTRY.map(([, label]) => <option key={label}>{label}</option>)}</select></label>
             </div>
             <label className="block text-sm font-semibold">About your business<textarea className={FORM.area} maxLength={4000} rows={3} value={draft.description} onChange={event => change('description', event.target.value)} /></label>
-            <label className="block text-sm font-semibold">Sells<input className={input} value={draft.offerings.join(', ')} maxLength={2000} onChange={event => change('offerings', event.target.value.split(',').map(item => item.trim()).slice(0,20))} /></label>
+            <label className="block text-sm font-semibold">Sells<input className={input} value={offeringsText} maxLength={2000} placeholder="Espresso, sourdough pastries, catering" onChange={event => { const raw = event.target.value; setOfferingsText(raw); change('offerings', raw.split(',').map(item => item.trim()).filter(Boolean).slice(0, 20)); }} /></label>
             <fieldset><legend className="text-sm font-semibold">For</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{Q_CUSTOMER.map(value => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.audience.includes(value)} onChange={() => toggle('audience', value)} />{value}</label>)}</div></fieldset>
             <label className="block text-sm font-semibold">Goal<select className={input} value={draft.goal} onChange={event => change('goal', event.target.value)}><option value="">Choose a goal</option>{Q_GOAL.map(([,label]) => <option key={label}>{label}</option>)}</select></label>
             <fieldset><legend className="text-sm font-semibold">Sounds</legend><div className="mt-2 flex flex-wrap gap-3">{OB_TONE.map(value => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.tone.includes(value)} onChange={() => toggle('tone', value)} />{value}</label>)}</div></fieldset>

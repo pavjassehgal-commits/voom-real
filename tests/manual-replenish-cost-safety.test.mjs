@@ -1,5 +1,5 @@
 /**
- * Manual + Replenish plan is planning-only — the SynraPay cost-control incident.
+ * Manual + Replenish plan is planning-only — the DemoShop cost-control incident.
  *
  * Production facts reproduced here: automation_level = "manual", the owner
  * clicked "Replenish plan" (POST /api/plan without stage), the route coerced
@@ -57,7 +57,7 @@ const tz = await import("../lib/voom/timezone.ts");
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-const OWNER = "owner-synrapay";
+const OWNER = "owner-demoshop";
 const TZ = "Asia/Dubai";
 // 2026-09-12 09:00 Dubai (05:00 UTC): a deterministic "today".
 const NOW = new Date("2026-09-12T05:00:00.000Z");
@@ -98,9 +98,9 @@ globalThis.fetch = async (url, init = {}) => {
     return jsonResponse({
       choices: [{ message: { content: JSON.stringify({
         concept: `Premium Payment Pulse ${contentType} ${slotDate}`,
-        caption: "A calm look at how SynraPay keeps checkout moving. Visit us this week.",
+        caption: "A calm look at how DemoShop keeps checkout moving. Visit us this week.",
         cta: "Visit us this week",
-        hashtags: contentType === "story" ? [] : ["#synrapay", "#payments"],
+        hashtags: contentType === "story" ? [] : ["#demoshop", "#payments"],
         visualBrief: "Warm natural light, clean composition, no text.",
       }) } }],
     });
@@ -278,7 +278,7 @@ function createFakeAdmin(tables) {
 }
 
 /**
- * The SynraPay account: a Manual (by default) business, no marketing plan yet.
+ * The DemoShop account: a Manual (by default) business, no marketing plan yet.
  * `plan` is the billing plan column (free / pro / max); it defaults to the
  * production default for an account that never chose one — Free — so the
  * tests that need explicit generation opt into Pro deliberately.
@@ -286,13 +286,13 @@ function createFakeAdmin(tables) {
 function seedAccount(options = {}) {
   return createFakeAdmin(new Map(Object.entries({
     businesses: [{
-      id: "biz-synrapay", owner_user_id: OWNER, brand_name: "SynraPay", brand_description: "Payments for growing teams.",
+      id: "biz-demoshop", owner_user_id: OWNER, brand_name: "DemoShop", brand_description: "Payments for growing teams.",
       industry: "Fintech", target_customer: ["SMB founders"], main_goal: "Grow awareness", brand_personality: ["Confident"],
       preferred_channels: ["Instagram"], content_frequency: options.cadence ?? "3x per week",
       automation_level: options.mode ?? "manual", timezone: TZ, onboarding_completed: true,
       ...(options.plan ? { plan: options.plan } : {}),
     }],
-    profiles: [{ user_id: OWNER, display_name: "SynraPay" }],
+    profiles: [{ user_id: OWNER, display_name: "DemoShop" }],
     marketing_plans: [], mara_drafts: [], mara_conversations: [], mara_media_generations: [],
     post_draft_assets: [], mara_pending_actions: [], mara_tool_runs: [], content_calendar_items: [],
     instagram_publish_queue: [],
@@ -462,12 +462,12 @@ test("3a. the Manual+Replenish ports refuse media and auto-approval even when ca
   });
   db.rows("mara_drafts").push({
     id: "draft-forged", owner_user_id: OWNER, conversation_id: db.rows("mara_conversations")[0].id, source_plan_id: "plan-x",
-    source_plan_item_key: "2026-09-12", kind: "instagram_post", channel: "Instagram", title: "Premium Payment Pulse: SynraPay Live Demo",
+    source_plan_item_key: "2026-09-12", kind: "instagram_post", channel: "Instagram", title: "Premium Payment Pulse: DemoShop Live Demo",
     content: "Caption", proposed_publish_at: tz.localToUtcIso("2026-09-12", 18 * 60 + 30, TZ), status: "draft",
     media_brief: "A premium payments visual.", created_at: NOW.toISOString(),
   });
   const item = {
-    draftId: "draft-forged", slotKey: "2026-09-12", channel: "instagram", format: "post", contentType: "post", concept: "Premium Payment Pulse: SynraPay Live Demo",
+    draftId: "draft-forged", slotKey: "2026-09-12", channel: "instagram", format: "post", contentType: "post", concept: "Premium Payment Pulse: DemoShop Live Demo",
     caption: "Caption", publishAt: tz.localToUtcIso("2026-09-12", 18 * 60 + 30, TZ), status: "draft",
   };
 

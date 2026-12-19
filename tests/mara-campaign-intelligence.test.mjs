@@ -41,7 +41,7 @@ const stripComments = (source) => source
 
 const NOW = new Date("2026-09-20T12:00:00.000Z");
 const BRAND = {
-  brandName: "SynraPay",
+  brandName: "DemoShop",
   brandDescription: "A payments startup that lets small merchants take card and wallet payments from a single dashboard.",
   industry: "Fintech",
   targetCustomer: ["Small merchants", "Online sellers"],
@@ -49,12 +49,12 @@ const BRAND = {
   mainGoal: "Get merchants onto the new dashboard",
 };
 const BRIEF = {
-  name: "SynraPay website is now LIVE",
+  name: "DemoShop website is now LIVE",
   goal: "announce",
   startAt: "2026-09-22",
   endAt: "2026-10-01",
   offerDetails: "",
-  targetAudience: "Existing SynraPay merchants",
+  targetAudience: "Existing DemoShop merchants",
   notes: "Point people at the new site.",
 };
 
@@ -83,9 +83,9 @@ function intelligenceFor(plan, mutate) {
   const igSlots = plan.actions.filter((a) => a.channel !== "email");
   const EMAIL_ANGLES = [
     {
-      subject: "The SynraPay website is live — here is what changed for you",
+      subject: "The DemoShop website is live — here is what changed for you",
       previewText: "One dashboard for card and wallet payments, now public.",
-      body: "Hi,\n\nThe SynraPay website is now live. Your existing payment setup carries over unchanged, and the new dashboard puts settlement history and payout dates in one place.\n\nNothing is required from you today. When you next log in, take a look at the payouts page — it now shows the exact date funds land.\n\nIf something looks wrong, reply to this email and a human will pick it up.\n\nCTA: Open the new dashboard",
+      body: "Hi,\n\nThe DemoShop website is now live. Your existing payment setup carries over unchanged, and the new dashboard puts settlement history and payout dates in one place.\n\nNothing is required from you today. When you next log in, take a look at the payouts page — it now shows the exact date funds land.\n\nIf something looks wrong, reply to this email and a human will pick it up.\n\nCTA: Open the new dashboard",
       cta: "Open the new dashboard",
       purpose: "Announces the launch to existing merchants and states plainly that nothing breaks.",
     },
@@ -94,28 +94,28 @@ function intelligenceFor(plan, mutate) {
       previewText: "The payouts page shows the exact date funds arrive.",
       body: "Hi,\n\nFollowing the launch, the question we hear most is: when does the money actually arrive?\n\nThe payouts page now lists every settlement with the date it lands in your bank account, so you no longer have to work it out from a statement. Exporting a month of settlements takes one click.\n\nHave a look at last week's settlements and tell us if anything is unclear.\n\nCTA: Check this week's payouts",
       cta: "Check this week's payouts",
-      purpose: "Explains the concrete benefit of the new site for merchants who already process with SynraPay.",
+      purpose: "Explains the concrete benefit of the new site for merchants who already process with DemoShop.",
     },
     {
-      subject: "Last look: the SynraPay dashboard is ready for you",
+      subject: "Last look: the DemoShop dashboard is ready for you",
       previewText: "Two minutes to set up your team's access.",
       body: "Hi,\n\nThis is the last note about the launch. The dashboard is live, your payment methods are already connected, and the only thing left is to invite anyone on your team who reconciles the accounts.\n\nIf you would rather we walked you through it, reply with a time and we will set up fifteen minutes.\n\nCTA: Invite your team",
       cta: "Invite your team",
       purpose: "Final, direct next step for merchants who have not opened the dashboard yet.",
     },
     {
-      subject: "Your SynraPay account moved to the new site",
+      subject: "Your DemoShop account moved to the new site",
       previewText: "Same login, one clearer place for everything.",
-      body: "Hi,\n\nYour account now runs on the new SynraPay website. Your login is unchanged.\n\nWhat is different: settlement history, payout dates and payment methods live on one page instead of three.\n\nCTA: Sign in to the new site",
+      body: "Hi,\n\nYour account now runs on the new DemoShop website. Your login is unchanged.\n\nWhat is different: settlement history, payout dates and payment methods live on one page instead of three.\n\nCTA: Sign in to the new site",
       cta: "Sign in to the new site",
       purpose: "Reassures merchants that the move needs no action from them.",
     },
   ];
   const IG_ANGLES = [
-    { concept: "Launch announcement", hook: "The SynraPay site is finally live", caption: "The SynraPay website is live. Settlement history, payout dates and your payment methods now sit in one dashboard. Built with merchants who asked for fewer tabs.", cta: "See the new site", direction: "Clean product screenshot on a dark desk, single light source." },
+    { concept: "Launch announcement", hook: "The DemoShop site is finally live", caption: "The DemoShop website is live. Settlement history, payout dates and your payment methods now sit in one dashboard. Built with merchants who asked for fewer tabs.", cta: "See the new site", direction: "Clean product screenshot on a dark desk, single light source." },
     { concept: "Payouts explained", hook: "Where your money actually lands", caption: "Every settlement now shows the exact date it reaches your bank account. No more working it out from a statement at the end of the month.", cta: "Read the payout guide", direction: "Screen recording of the payouts page scrolling to a highlighted date." },
     { concept: "Behind the build", hook: "We rebuilt this around one question", caption: "Merchants kept asking the same thing: when does the money land. The new site was built to answer that in one screen, with the export button next to it.", cta: "Follow for the build notes", direction: "Handheld desk shot of the dashboard on a laptop, ending on the brand mark." },
-    { concept: "Closing reminder", hook: "Still on the old bookmarks?", caption: "The new SynraPay site has been live for a week. Update your bookmark — the old links redirect, but the dashboard is faster.", cta: "Update your bookmark", direction: "Split frame of the old and new navigation, ending on the new one." },
+    { concept: "Closing reminder", hook: "Still on the old bookmarks?", caption: "The new DemoShop site has been live for a week. Update your bookmark — the old links redirect, but the dashboard is faster.", cta: "Update your bookmark", direction: "Split frame of the old and new navigation, ending on the new one." },
   ];
 
   const actions = plan.actions.map((action) => {
@@ -133,7 +133,7 @@ function intelligenceFor(plan, mutate) {
           body: angle.body,
           cta: angle.cta,
           ctaUrl: null,
-          audienceNote: "Existing merchants who already process with SynraPay.",
+          audienceNote: "Existing merchants who already process with DemoShop.",
           sendTimeNote: "Mid-morning, when merchants are reconciling.",
           proposedSendAt: null,
         },
@@ -170,8 +170,8 @@ function intelligenceFor(plan, mutate) {
   });
   const payload = {
     strategy: {
-      objective: "Get existing merchants onto the newly launched SynraPay website.",
-      coreMessage: "The SynraPay website is live and your setup already works with it.",
+      objective: "Get existing merchants onto the newly launched DemoShop website.",
+      coreMessage: "The DemoShop website is live and your setup already works with it.",
       audienceAngle: "Merchants want to know nothing breaks and where their payouts are.",
       narrative: "Announce the launch, prove what the site actually does, then ask for the visit.",
       ctaStrategy: "Open with a look, then a direct visit to the dashboard.",
@@ -281,13 +281,13 @@ test("MARA receives the real business, campaign, audience, mode and skeleton con
     now: NOW,
   });
 
-  assert.equal(context.business.name, "SynraPay");
+  assert.equal(context.business.name, "DemoShop");
   assert.match(context.business.description, /payments startup/);
   assert.deepEqual(context.brandVoice, ["plain-spoken", "confident"]);
   assert.equal(context.campaign.idea, BRIEF.name);
   assert.equal(context.campaign.goal, "announce");
   assert.equal(context.campaign.goalLabel, "Announce something");
-  assert.equal(context.campaign.targetAudience, "Existing SynraPay merchants");
+  assert.equal(context.campaign.targetAudience, "Existing DemoShop merchants");
   assert.equal(context.campaign.notes, "Point people at the new site.");
   assert.equal(context.campaign.startsOn, "2026-09-22");
   assert.equal(context.campaign.endsOn, "2026-10-01");

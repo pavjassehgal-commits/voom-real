@@ -27,10 +27,10 @@ const ftyp = (major, compat = [], sizeOverride = null) => {
 // The real user case: a small Apple-exported MP4 with a `qt` major brand
 // ---------------------------------------------------------------------------
 
-test("SYNRAPAY_REEL_FINAL.mp4 (qt major brand) is stored as video/mp4 by Post Studio", () => {
+test("DEMOSHOP_REEL_FINAL.mp4 (qt major brand) is stored as video/mp4 by Post Studio", () => {
   const bytes = ftyp("qt  ", ["isom", "mp42"]);
   // Post Studio delegates to the same shared detector, forwarding the filename.
-  const detected = detectReelAsset(bytes, { name: "SYNRAPAY_REEL_FINAL.mp4" });
+  const detected = detectReelAsset(bytes, { name: "DEMOSHOP_REEL_FINAL.mp4" });
   assert.deepEqual(detected, { mimeType: "video/mp4", extension: "mp4", kind: "video" });
 });
 
@@ -42,7 +42,7 @@ test("Post Studio forwards the filename into the shared detector", async () => {
 
 test("the SAME qt-branded shape is accepted by the legacy Reel upload detection", () => {
   const bytes = ftyp("qt  ", ["isom", "mp42"]);
-  const detected = detectReelAsset(bytes, { name: "SYNRAPAY_REEL_FINAL.mp4" });
+  const detected = detectReelAsset(bytes, { name: "DEMOSHOP_REEL_FINAL.mp4" });
   assert.deepEqual(detected, { mimeType: "video/mp4", extension: "mp4", kind: "video" });
 });
 

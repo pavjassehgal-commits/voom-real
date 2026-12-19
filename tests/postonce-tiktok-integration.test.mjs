@@ -821,11 +821,18 @@ async function sourceFiles(dir) {
   return out;
 }
 
-test('boundary: nothing reaches the worker; only the (unregistered) webhook route reaches the reconciler, and only via its reader factory', async () => {
+test('boundary: only the unscheduled pilot route reaches the worker (via lib/postonce/pilot); only the (unregistered) webhook route reaches the reconciler via its reader factory', async () => {
   const WEBHOOK_ROUTE = 'app/api/integrations/postonce/webhook/route.ts';
+  const PILOT_ROUTE = 'app/api/cron/postonce-tiktok-publish/route.ts';
+  const pilotImporters = [];
   for (const file of [...await sourceFiles('app/'), ...await sourceFiles('components/'), ...await sourceFiles('lib/')]) {
     if (file.startsWith('lib/postonce/')) continue;
     const text = await read(file);
+    if (/postonce\/pilot/.test(text)) pilotImporters.push(file);
+    if (file === PILOT_ROUTE) {
+      assert.deepEqual([...text.matchAll(/from "@\/lib\/postonce\/([a-z-]+)"/g)].map((m) => m[1]), ['pilot']);
+      continue;
+    }
     if (file === WEBHOOK_ROUTE) {
       assert.deepEqual([...text.matchAll(/from "@\/lib\/postonce\/([a-z-]+)"/g)].map((m) => m[1]).sort(), ['tiktok-adapter', 'tiktok-sender', 'webhook']);
       assert.match(text, /import \{ createPostOnceTikTokPostReaderFromEnv \} from "@\/lib\/postonce\/tiktok-sender"/);
@@ -834,6 +841,7 @@ test('boundary: nothing reaches the worker; only the (unregistered) webhook rout
     }
     assert.ok(!/postonce\/(tiktok-(publish-worker|reconcile|sender)|webhook)/.test(text), `${file} must not reach the PostOnce worker`);
   }
+  assert.deepEqual(pilotImporters, [PILOT_ROUTE], 'the pilot route is the one application entry point to sending');
   const webhook = await read('lib/postonce/webhook.ts');
   assert.ok(!/publish-worker|createPost\b|begin_postonce_tiktok_send/.test(webhook), 'the webhook module never sends');
   // The real reader is read-only and gated on adapter + routing configuration (none is set anywhere).

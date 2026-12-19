@@ -57,7 +57,7 @@ test.after(() => {
 // ─── Fakes ───────────────────────────────────────────────────────────────────
 
 const PUBLIC_BUCKET_PATH = "/storage/v1/object/public/voom-email-assets/";
-const CDN = "https://synrapay.supabase.co";
+const CDN = "https://demoshop.supabase.co";
 
 /**
  * In-memory storage boundary that keeps the PUBLIC email bucket and the
@@ -231,11 +231,11 @@ async function getDb() {
   return db;
 }
 
-/** A brand-new owner + SynraPay-style business, isolated from every other test. */
-async function seedOwner(name = "SynraPay") {
+/** A brand-new owner + DemoShop-style business, isolated from every other test. */
+async function seedOwner(name = "DemoShop") {
   const database = await getDb();
   const ownerId = nextUuid("11111111");
-  await database.query(`insert into auth.users (id, email) values ($1, $2)`, [ownerId, `owner${seq}@synrapay.test`]);
+  await database.query(`insert into auth.users (id, email) values ($1, $2)`, [ownerId, `owner${seq}@demoshop.test`]);
   await database.query(`insert into public.businesses (owner_user_id, brand_name) values ($1, $2)`, [ownerId, name]);
   return { db: database, ownerId };
 }
@@ -295,7 +295,7 @@ async function publish(admin, storage, ownerId, bytes, extra = {}) {
   return publishEmailAsset(admin, storage, {
     ownerId,
     bytes,
-    altText: extra.altText ?? "SynraPay dashboard",
+    altText: extra.altText ?? "DemoShop dashboard",
     sourceKind: extra.sourceKind ?? "uploaded",
     sourceDraftId: extra.sourceDraftId ?? null,
   });
@@ -353,7 +353,7 @@ test("1b. create_email_asset now accepts the exact payload publishEmailAsset sen
         publicUrl: `${CDN}${PUBLIC_BUCKET_PATH}${ownerId}/0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f.png`,
         mimeType: "image/png",
         byteSize: 4242,
-        altText: "SynraPay dashboard",
+        altText: "DemoShop dashboard",
         width: 800,
         height: 600,
         sourceKind: "uploaded",
@@ -495,11 +495,11 @@ test("2d. the published asset reaches the branded renderer and MARA design selec
   // MARA may select this asset — and only the business's own published assets.
   const design = {
     layout: "announcement",
-    subject: "Your SynraPay dashboard is ready",
+    subject: "Your DemoShop dashboard is ready",
     preheader: "",
     headline: "Faster payouts, same price",
     sections: [{ kind: "text", text: "Your new dashboard is live today." }],
-    cta: { label: "Open SynraPay", url: null },
+    cta: { label: "Open DemoShop", url: null },
     heroAssetId: asset.id,
   };
   const accepted = validateEmailDesign(design, { allowedAssetIds: profile.assets.map((a) => a.assetId) });
@@ -684,7 +684,7 @@ test("5a. when the row cannot be registered, the object is rolled back and nothi
   // An owner with no business row: the RPC refuses (`business_not_found`)
   // AFTER the object has been written to the public bucket.
   const orphanOwner = nextUuid("99999999");
-  await database.query(`insert into auth.users (id, email) values ($1, $2)`, [orphanOwner, "nobusiness@synrapay.test"]);
+  await database.query(`insert into auth.users (id, email) values ($1, $2)`, [orphanOwner, "nobusiness@demoshop.test"]);
 
   await assert.rejects(
     publish(admin, storage, orphanOwner, await imageBytes("png")),
@@ -729,10 +729,10 @@ test("6a. saving an email brand with a website now works (and is still validated
 
   const saved = await admin.rpc("upsert_email_brand", {
     p_owner_user_id: ownerId,
-    p_payload: { website: "https://synrapay.com", footerLine: "Dubai · support@synrapay.com" },
+    p_payload: { website: "https://demo.example.com", footerLine: "Dubai · support@demo.example.com" },
   });
   assert.equal(saved.error, null, `upsert_email_brand must not raise: ${saved.error?.message}`);
-  assert.equal(saved.data.website, "https://synrapay.com");
+  assert.equal(saved.data.website, "https://demo.example.com");
 
   const rejected = await admin.rpc("upsert_email_brand", {
     p_owner_user_id: ownerId,

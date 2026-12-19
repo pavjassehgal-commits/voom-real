@@ -40,6 +40,7 @@ interface SocialDraft {
   script: string[];
   status: "draft" | "approved" | "rejected";
   scheduledAt: string | null;
+  publishState?: string;
   publishStateLabel: string;
   madeForKids: boolean | null;
   privacy: "public" | "private" | "unlisted" | null;
@@ -71,13 +72,15 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const response = await fetch(`/api/social-drafts/${draftId}`, { cache: "no-store" });
-      const body = await response.json() as { draft?: SocialDraft; error?: string };
+      const body = (await response.json().catch(() => ({}))) as { draft?: SocialDraft; error?: string };
       if (!response.ok || !body.draft) throw new Error(body.error ?? "Voom couldn't load that content.");
       setDraft(body.draft);
+      setConfirmDiscard(false);
       setTitle(body.draft.title);
       setCaption(body.draft.caption);
       setDescription(body.draft.description ?? "");
@@ -123,9 +126,10 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
           ...(decision ? { decision } : {}),
         }),
       });
-      const body = await response.json() as { draft?: SocialDraft; error?: string };
+      const body = (await response.json().catch(() => ({}))) as { draft?: SocialDraft; error?: string };
       if (!response.ok || !body.draft) throw new Error(body.error ?? "Voom couldn't save that content.");
       setDraft(body.draft);
+      setConfirmDiscard(false);
       setMadeForKids(body.draft.madeForKids === null || body.draft.madeForKids === undefined ? "" : String(body.draft.madeForKids));
       setPrivacy(body.draft.privacy ?? "");
       onChanged?.();
@@ -191,13 +195,28 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   async function refreshVideoPreview() {
     try {
       const response=await fetch(`/api/social-drafts/${draftId}`,{cache:"no-store"});
-      const body=await response.json() as {draft?:SocialDraft};
+      const body=(await response.json().catch(()=>({}))) as {draft?:SocialDraft};
       if(!response.ok || body.draft?.id!==draftId || !body.draft.asset?.previewUrl)throw Error();
       const asset=body.draft.asset;
       // Refresh only the signed link. Never discard unsaved copy/settings.
       setDraft(current=>current?.id===draftId?{...current,asset}:current);
       setError("");
     }catch{setError("Voom couldn't renew this private preview. Your stored video is unchanged.");}
+  }
+
+  // Keep hooks above early returns so hook order never changes.
+  const dirty = Boolean(draft) && !editorMatches(draft!);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  function requestClose() {
+    if (busy || uploading) return;
+    if (dirty) { setConfirmDiscard(true); return; }
+    close();
   }
 
   if (!draft) {
@@ -214,9 +233,14 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   }
 
   const isYouTubeVideo = draft.kind === "youtube_video";
-  // Wave 2.3: same "Approve saves first" wording as every other channel. Here
-  // the typed fields and the decision travel in ONE version-checked request.
-  const dirty = !editorMatches(draft);
+  const effectiveState = draft.publishState ?? draft.queueStatus ?? "";
+  const locked = effectiveState === "published"
+    || effectiveState === "submitting"
+    || effectiveState === "posting"
+    || effectiveState === "uploading"
+    || effectiveState === "provider_processing"
+    || effectiveState === "send_uncertain"
+    || effectiveState === "unresolved";
 
   if (posting && draft.channel === "tiktok") {
     return (
@@ -241,17 +265,33 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
     ? TIKTOK_PRIVACY_LABELS[draft.tiktokPost.settings.privacy]
     : null;
 
+  const stateTone = effectiveState === "published" ? "t-green"
+    : effectiveState === "failed" || effectiveState === "blocked" || effectiveState === "connection_required" || effectiveState === "reconnect_required" || effectiveState === "permission_required" ? "t-red"
+    : effectiveState === "submitting" || effectiveState === "posting" || effectiveState === "uploading" || effectiveState === "provider_processing" || effectiveState === "send_uncertain" || effectiveState === "unresolved" ? "t-amber"
+    : draft.status === "approved" || effectiveState === "scheduled" ? "t-blue"
+    : "t-amber";
+
   return (
     <ModalShell wide maxWidth={640} escapeToClose={false}>
       <ModalHead
         title={draft.typeLabel}
         sub="Planned inside Voom · approval is never publication"
-        onClose={close}
+        onClose={requestClose}
       />
       <ModalBody>
+        {confirmDiscard ? (
+          <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
+            <span>You have unsaved changes. Close and discard them?</span>
+            <div className="flex gap-2">
+              <Btn variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>Keep editing</Btn>
+              <Btn variant="danger" size="sm" onClick={close}>Discard changes</Btn>
+            </div>
+          </div>
+        ) : null}
+
         <div role="status" className="mb-3.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber">
           {draft.channel === "tiktok"
-            ? "Use Post to TikTok to review the account, who can view the video, interaction settings and disclosures, then confirm. Voom sends nothing to TikTok without that confirmation, and reports Published only after TikTok's own post status confirms it — approval is never publication. Until Voom's app passes TikTok's review, TikTok only allows private (Only me) posts."
+            ? "Use Post to TikTok to review the account, who can view the video, interaction settings and disclosures, then confirm. Voom sends nothing to TikTok without that confirmation, and reports Published only after TikTok's own post status confirms it — approval is never publication. Visibility follows the account and posting path you select (direct unaudited TikTok apps allow private Only me posts; PostOnce offers the options TikTok allows for your account)."
             : "Approving with a schedule puts this video on Voom's durable YouTube publish queue. The worker uploads at the scheduled time and Voom reports Published only after YouTube confirms the video is processed — approval is never publication."}
         </div>
 
@@ -266,12 +306,13 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Tag tone="t-grey">{draft.typeLabel}</Tag>
-          <Tag tone={draft.status === "approved" ? "t-blue" : "t-amber"}>{draft.publishStateLabel}</Tag>
+          <Tag tone={stateTone}>{draft.publishStateLabel}</Tag>
+          <Tag tone={dirty ? "t-amber" : "t-grey"}>{busy ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}</Tag>
           {draft.asset ? <Tag tone="t-green">Video attached: {draft.asset.displayName}</Tag> : <Tag tone="t-grey">No video attached yet</Tag>}
         </div>
 
         {draft.channel === "tiktok" && <Field label="Upload TikTok video" hint="Your private video is saved independently of unsaved text. Nothing is approved or published by uploading.">
-          <TikTokVideoUpload key={draftId} draftId={draftId} disabled={busy} onBusy={setUploading} onAttached={value => {
+          <TikTokVideoUpload key={draftId} draftId={draftId} disabled={busy || locked} onBusy={setUploading} onAttached={value => {
             const updated = value as SocialDraft;
             if (updated.id !== draftId) return;
             setDraft(updated); setError(""); setNotice("Video saved privately. Review and confirm separately.");
@@ -374,9 +415,12 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
         </Field>}
       </ModalBody>
       <ModalFoot className="justify-between">
-        <Btn variant="outline" disabled={busy || uploading} onClick={() => void save()}>Save draft</Btn>
         <div className="flex gap-2">
-          {draft.status === "approved"
+          <Btn variant="ghost" disabled={busy || uploading} onClick={requestClose}>Close</Btn>
+          <Btn variant="outline" disabled={busy || uploading || locked} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
+        </div>
+        <div className="flex gap-2">
+          {draft.status === "approved" && !locked
             ? <Btn variant="ghost" disabled={busy || uploading} onClick={() => void save("draft")}>Move back to draft</Btn>
             : null}
           {draft.channel === "tiktok"
@@ -384,7 +428,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
                 {draft.tiktokPost ? "Review TikTok post" : "Post to TikTok…"}
               </Btn>
             : draft.status !== "approved"
-              ? <Btn variant="primary" disabled={busy || uploading} onClick={() => void save("approved")}>{primaryApproveLabel({ dirty })}</Btn>
+              ? <Btn variant="primary" disabled={busy || uploading || locked} onClick={() => void save("approved")}>{primaryApproveLabel({ dirty })}</Btn>
               : null}
         </div>
       </ModalFoot>

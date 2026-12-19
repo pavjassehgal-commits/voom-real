@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useVoomActions, useVoomState } from "@/lib/voom/store";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 import type { InstagramConnectionView } from "@/lib/instagram/types";
 import { useModal } from "@/lib/voom/modal";
 import { Icon } from "@/components/voom/icons";
@@ -37,7 +38,9 @@ export default function InstagramPage() {
 }
 
 function InstagramPageContent() {
-  const { igConnected, brand } = useVoomState();
+  const voom = useVoomState();
+  const { igConnected, brand } = voom;
+  const timeZone = voom.timeZone || DEFAULT_TIMEZONE;
   const { goTo } = useVoomActions();
   const { open } = useModal();
   const searchParams = useSearchParams();
@@ -101,7 +104,7 @@ function InstagramPageContent() {
                   </Tag>
                 </div>
                 <div className="text-[13px] text-text-3">@{connection.username} · {formatAccountType(connection.accountType)}</div>
-                <div className="mt-0.5 text-xs text-text-3">Connected {connection.connectedAt ? formatConnectedAt(connection.connectedAt) : "recently"}</div>
+                <div className="mt-0.5 text-xs text-text-3">Connected {connection.connectedAt ? formatConnectedAt(connection.connectedAt, timeZone) : "recently"}</div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -172,7 +175,11 @@ function InstagramPageContent() {
           {missingGrants.includes("publish") ? " Scheduled posts can't publish until you reconnect and allow publishing content." : " Reconnect and allow it to use every Voom feature."}
         </div>
       ) : null}
-      {connectionError ? <div role="alert" className="mb-3.5 rounded-xl border border-red/30 bg-red/10 p-3 text-sm text-red">Instagram could not be connected. No account changes were made. Please try again.</div> : null}
+      {connectionError ? (
+        <div role="alert" className="mb-3.5 rounded-xl border border-red/30 bg-red/10 p-3 text-sm text-red">
+          {instagramConnectionErrorMessage(searchParams.get("instagram_error"))}
+        </div>
+      ) : null}
       <div
         className="relative overflow-hidden rounded-[var(--r-lg)] p-[30px] text-white"
         style={{ background: "linear-gradient(120deg,#f9ce34,#ee2a7b 48%,#6228d7)" }}
@@ -229,8 +236,38 @@ function InstagramPageContent() {
   );
 }
 
-function formatConnectedAt(value: string) {
-  return new Date(value).toLocaleString("en-AE", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function instagramConnectionErrorMessage(code: string | null): string {
+  switch (code) {
+    case "access_denied":
+    case "cancelled":
+      return "Instagram connection was cancelled before it finished. No account changes were made.";
+    case "state_mismatch":
+    case "invalid_state":
+    case "expired_state":
+      return "That Instagram sign-in link expired or didn't match this session. Start the connection again from here.";
+    case "no_business_account":
+    case "not_professional":
+    case "account_type":
+      return "Instagram requires a Business or Creator (professional) account to connect to Voom. Switch the account type in Instagram settings and try again.";
+    case "not_configured":
+    case "unavailable":
+      return "Instagram connection isn't configured on this environment yet. No account changes were made.";
+    case "account_in_use":
+    case "already_connected":
+      return "That Instagram account is already linked to another Voom workspace. Disconnect it there first, or choose a different account.";
+    default:
+      return "Instagram could not be connected. No account changes were made. Please try again.";
+  }
+}
+
+function formatConnectedAt(value: string, timeZone: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "recently";
+  try {
+    return date.toLocaleString("en-GB", { timeZone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch {
+    return date.toUTCString();
+  }
 }
 
 function formatAccountType(value: string | null) {

@@ -192,7 +192,7 @@ test("Reel production capability is conservative and requests exact real-world a
   assert.doesNotMatch(String(storefront.maraOption.concept), /storefront and entrance/i);
   assert.match(storefront.missingAssetRequest, /storefront and entrance/);
 
-  const founder = classifyReelProduction({ concept: "Founder explains SynraPay on camera", script: "The founder introduces the product." });
+  const founder = classifyReelProduction({ concept: "Founder explains DemoShop on camera", script: "The founder introduces the product." });
   assert.equal(founder.recommendedMethod, "film_yourself");
   assert.ok(founder.availableMethods.includes("create_with_mara"));
   assert.equal(founder.maraOption.state, "adapted");
@@ -245,7 +245,7 @@ test("Reel assets are signature-validated and use one private owner-scoped recor
   };
   const qtMp4 = ftyp("qt  ", ["isom"]);
   assert.equal(detectReelAsset(qtMp4)?.mimeType, "video/mp4", "no .mov hint means MP4, never rewritten to MOV");
-  assert.equal(detectReelAsset(qtMp4, { name: "SYNRAPAY_REEL_FINAL.mp4" })?.mimeType, "video/mp4");
+  assert.equal(detectReelAsset(qtMp4, { name: "DEMOSHOP_REEL_FINAL.mp4" })?.mimeType, "video/mp4");
   assert.equal(detectReelAsset(qtMp4, { name: "clip.mov" })?.mimeType, "video/quicktime");
   assert.equal(detectReelAsset(new TextEncoder().encode("not media")), null);
   assert.equal(REEL_ASSET_MAX_BYTES, 4194304);

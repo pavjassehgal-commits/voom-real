@@ -39,7 +39,7 @@ const CONTACT_OTHER_OWNER = "cccccccc-cccc-4ccc-8ccc-cccccccccc04";
 const CONTACT_BOUNCES_LATER = "cccccccc-cccc-4ccc-8ccc-cccccccccc05";
 
 const BRAND = {
-  brandName: "SynraPay",
+  brandName: "DemoShop",
   brandDescription: "Payments for small merchants.",
   industry: "Fintech",
   targetCustomer: ["Small merchants"],
@@ -63,7 +63,7 @@ async function getDb() {
       -- Assisted needs a plan that includes it (migration 0072 checks it for
       -- every coordinator-created flow).
       insert into public.businesses (owner_user_id, brand_name, industry, automation_level, plan) values
-        ('${OWNER_A}', 'SynraPay', 'Fintech', 'assisted', 'pro'),
+        ('${OWNER_A}', 'DemoShop', 'Fintech', 'assisted', 'pro'),
         ('${OWNER_B}', 'Other Studio', 'Fashion', 'manual', 'pro');
       insert into public.audiences (id, owner_id, name, type) values
         ('${AUD_A}', '${OWNER_A}', 'Merchants', 'manual');
@@ -113,7 +113,7 @@ function welcomePayload({ idempotencyKey, createdBy = "user", intelligence = nul
     triggerType: skeleton.triggerType,
     createdBy,
     idempotencyKey,
-    name: "Welcome to SynraPay",
+    name: "Welcome to DemoShop",
     objective: skeleton.objective,
     audienceId: AUD_A,
     businessId: null,
@@ -712,9 +712,9 @@ test("5d. editing a live flow writes a new revision and leaves history alone", a
 
   const revised = await one(
     "select * from public.revise_email_flow($1::uuid, $2::uuid, $3::jsonb, $4::jsonb)",
-    [OWNER_A, flow.id, JSON.stringify({ name: "Welcome to SynraPay (v2)" }), JSON.stringify([
+    [OWNER_A, flow.id, JSON.stringify({ name: "Welcome to DemoShop (v2)" }), JSON.stringify([
       { position: 0, title: "Welcome", purpose: "Say hello", waitMinutes: 0, subject: "Welcome aboard", previewText: "What to expect next.", body: "Hi {firstName},\n\nThanks for subscribing. Here is what happens next, in plain terms.", cta: "Reply and say hello", ctaUrl: null, contentSource: "edited" },
-      { position: 1, title: "Value", purpose: "Explain", waitMinutes: 2880, subject: "What SynraPay does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: null, contentSource: "edited" },
+      { position: 1, title: "Value", purpose: "Explain", waitMinutes: 2880, subject: "What DemoShop does", previewText: "One plain explanation.", body: "Hi {firstName},\n\nThe dashboard shows every settlement and the date it lands.", cta: "Open the dashboard", ctaUrl: null, contentSource: "edited" },
     ])],
   );
   assert.equal(revised.current_revision, 2);

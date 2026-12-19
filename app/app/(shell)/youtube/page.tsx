@@ -95,8 +95,9 @@ function YouTubePageContent() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    window.addEventListener("voom:data-changed", () => void load());
-    return () => { window.removeEventListener("voom:data-changed", () => void load()); window.clearTimeout(timer); };
+    const onChanged = () => void load();
+    window.addEventListener("voom:data-changed", onChanged);
+    return () => { window.removeEventListener("voom:data-changed", onChanged); window.clearTimeout(timer); };
   }, [load]);
 
   async function saveDefaults() {
@@ -111,7 +112,7 @@ function YouTubePageContent() {
           defaultMadeForKids: defaultMadeForKids === "" ? null : defaultMadeForKids === "true",
         }),
       });
-      const body = await response.json() as { error?: string };
+      const body = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Could not save those defaults.");
       setSettingsMessage("Defaults saved. They fill gaps for items with no explicit declaration — Voom never guesses on its own.");
       await load();

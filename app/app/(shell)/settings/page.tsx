@@ -20,6 +20,8 @@ import { EmailIdentityCard } from "@/components/voom/modals/EmailIdentityCard";
 import { BillingModes } from "@/components/voom/settings/BillingModes";
 import { cx } from "@/lib/voom/cx";
 import { logout as logoutAction } from "@/app/app/actions";
+import { navigateAcrossAccountBoundary, signOutAcrossTabs } from "@/lib/voom/account-boundary";
+import { workflowCountStore } from "@/lib/voom/workflow-counts";
 import { HAPTICS_STORAGE_KEY, MOTION_STORAGE_KEY, applyMotionPreference, beginHapticGesture, haptic, hapticsSupported } from "@/lib/voom/haptics";
 
 /**
@@ -71,6 +73,8 @@ export default function SettingsPage() {
     return () => { active = false; };
   }, [ownerId]);
   const [restarting, setRestarting] = useState(false);
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [allowAutomaticMedia, setAllowAutomaticMedia] = useState(mediaSpend.allowAutomaticPaidMedia);
   const [mediaBudgetInput] = useState(String(mediaSpend.monthlyMediaBudgetUsd));
   const [savingSpend, setSavingSpend] = useState(false);
@@ -149,8 +153,23 @@ export default function SettingsPage() {
 
   async function handleRestart() {
     setRestarting(true);
+    setConfirmRestart(false);
     await restartOnboarding();
     setRestarting(false);
+  }
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOutAcrossTabs(logoutAction, ownerId ?? "", (href) => {
+        workflowCountStore.setOwner(null);
+        navigateAcrossAccountBoundary(href);
+      });
+    } catch {
+      setSigningOut(false);
+      toast("Couldn't sign out right now. Please try again.");
+    }
   }
 
   const saveBar = (
@@ -370,13 +389,28 @@ export default function SettingsPage() {
                 <Field label="Email" hint="The address you sign in with."><input className={cx(BTN.field, "w-full bg-surface-2 text-text-2")} value={email ?? ""} readOnly aria-readonly="true" /></Field>
               </div>
               <ul className="divide-y divide-line border-t border-line">
-                <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
-                  <div><b className="text-[14px] font-semibold text-text">Onboarding</b><p className="text-[12.5px] text-text-2">Re-run the brand setup questions on this account.</p></div>
-                  <button type="button" onClick={handleRestart} disabled={restarting} className={BTN.quiet}>{restarting ? "Restarting…" : "Restart onboarding"}</button>
+                <li className="px-5 py-4 sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div><b className="text-[14px] font-semibold text-text">Onboarding</b><p className="text-[12.5px] text-text-2">Re-run the brand setup questions on this account.</p></div>
+                    {!confirmRestart && (
+                      <button type="button" onClick={() => setConfirmRestart(true)} disabled={restarting} className={BTN.quiet}>{restarting ? "Restarting…" : "Restart onboarding"}</button>
+                    )}
+                  </div>
+                  {confirmRestart && (
+                    <div role="alert" className="mt-3 flex flex-col gap-3 rounded-[12px] border border-[var(--amber)]/35 bg-[var(--amber-soft)] p-3.5 text-[13px] text-text sm:flex-row sm:items-center sm:justify-between">
+                      <p className="min-w-0 leading-relaxed">
+                        <b className="font-semibold">Restart onboarding?</b> Your Brand Kit stays saved, but restarting onboarding permanently revokes automatic onboarding TikTok (PostOnce) activation on this workspace — it won&apos;t automatically re-activate after finishing setup again.
+                      </p>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={() => setConfirmRestart(false)} disabled={restarting} className={BTN.quiet}>Cancel</button>
+                        <button type="button" onClick={handleRestart} disabled={restarting} className={BTN.primary}>{restarting ? "Restarting…" : "Yes, restart"}</button>
+                      </div>
+                    </div>
+                  )}
                 </li>
                 <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
-                  <div><b className="text-[14px] font-semibold text-text">Sign out</b><p className="text-[12.5px] text-text-2">End this session on this device.</p></div>
-                  <form action={logoutAction}><button type="submit" className={BTN.quiet}><Icon name="logout" size={15} /> Sign out</button></form>
+                  <div><b className="text-[14px] font-semibold text-text">Sign out</b><p className="text-[12.5px] text-text-2">End this session across all open tabs on this device.</p></div>
+                  <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} className={BTN.quiet}><Icon name="logout" size={15} /> {signingOut ? "Signing out…" : "Sign out"}</button>
                 </li>
               </ul>
               {saveBar}

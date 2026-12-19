@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 
 import { isPostOnceTikTokAvailable, POSTONCE_CONNECT_CALLBACK_PATH, readPostOnceConnectRedirectUrl } from "@/lib/postonce/config";
 import { POSTONCE_STATE_COOKIE, POSTONCE_STATE_TTL_SECONDS, startPostOnceConnect } from "@/lib/postonce/connect";
+import { isPostOncePilotOwnerAllowed } from "@/lib/postonce/pilot";
 import { createPostOnceTikTokAdapterFromEnv } from "@/lib/postonce/tiktok-adapter";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -23,7 +24,8 @@ export async function POST(request: Request) {
   if (origin && origin !== new URL(request.url).origin) return Response.json({ error: "That connection request was not valid." }, { status: 403 });
   const redirectUrl = readPostOnceConnectRedirectUrl();
   const adapter = createPostOnceTikTokAdapterFromEnv();
-  if (!isPostOnceTikTokAvailable() || !redirectUrl || !adapter) {
+  const db = createAdminClient();
+  if (!isPostOnceTikTokAvailable() || !redirectUrl || !adapter || !await isPostOncePilotOwnerAllowed(db, user.id)) {
     return Response.json({ error: "Connecting TikTok through PostOnce isn't available yet." }, { status: 503 });
   }
   // The nonce cookie is host-only, so the callback must land on the SAME
@@ -35,7 +37,7 @@ export async function POST(request: Request) {
       { status: 409, headers: { "Cache-Control": "no-store" } },
     );
   }
-  const started = await startPostOnceConnect({ db: createAdminClient(), adapter, ownerId: user.id, redirectUrl });
+  const started = await startPostOnceConnect({ db, adapter, ownerId: user.id, redirectUrl });
   if (!started.ok) {
     const error = started.code === "too_many_attempts"
       ? "Too many connection attempts. Wait a few minutes and try again."

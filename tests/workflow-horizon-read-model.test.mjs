@@ -2,7 +2,7 @@
  * Regression tests: the shared workflow read model must surface ONLY the
  * ACTIVE rolling horizon.
  *
- * Production finding (SynraPay): the active plan held 7 new date-keyed rolling
+ * Production finding (DemoShop): the active plan held 7 new date-keyed rolling
  * items (2026-09-12 … 2026-09-18) plus 3 legacy ordinal-slot rows
  * (`source_plan_item_key` "0"→Sep 8, "1"→Sep 10, "2"→Sep 12 3:00 PM). Every
  * operational screen (Marketing Plan / Today / Content Calendar / Approvals)
@@ -39,7 +39,7 @@ const tz = await import("../lib/voom/timezone.ts");
 // A deterministic Dubai moment: Friday 2026-09-12, 09:00 local (= 05:00 UTC).
 const NOW = new Date("2026-09-12T05:00:00.000Z");
 const TZ = "Asia/Dubai";
-const OWNER = "owner-synrapay";
+const OWNER = "owner-demoshop";
 const HORIZON = [
   "2026-09-12", "2026-09-13", "2026-09-14", "2026-09-15",
   "2026-09-16", "2026-09-17", "2026-09-18",
@@ -130,14 +130,14 @@ function draftRow(overrides = {}) {
   };
 }
 
-/** SynraPay today: 7 date-keyed rolling items + 3 legacy ordinal-slot rows. */
-function synrapayDrafts() {
+/** DemoShop today: 7 date-keyed rolling items + 3 legacy ordinal-slot rows. */
+function demoshopDrafts() {
   return [
     ...HORIZON.map((date, index) => draftRow({
       id: `draft-${date}`,
       source_plan_item_key: date,
       proposed_publish_at: at(date),
-      title: `SynraPay ${date}`,
+      title: `DemoShop ${date}`,
       // One current item predates the fix by six weeks: it must stay visible.
       created_at: index === 0 ? "2026-08-01T06:00:00Z" : "2026-09-12T08:55:57Z",
     })),
@@ -151,7 +151,7 @@ function seedDb(drafts, extra = {}) {
   return new Map(Object.entries({
     businesses: [{ owner_user_id: OWNER, content_frequency: "Daily", automation_level: "assisted", timezone: TZ }],
     marketing_plans: [{
-      id: "plan-1", owner_user_id: OWNER, business_goal: "Launch SynraPay", status: "active",
+      id: "plan-1", owner_user_id: OWNER, business_goal: "Launch DemoShop", status: "active",
       valid_from: "2026-09-12", valid_until: "2026-09-18", created_at: "2026-09-12T08:55:57Z",
     }],
     mara_drafts: drafts,
@@ -166,8 +166,8 @@ function seedDb(drafts, extra = {}) {
 }
 
 /** Loads the snapshot with the production approvals state: legacy Sep 8 + today's item both have open cards. */
-function synrapayDb() {
-  return createAdminClient(seedDb(synrapayDrafts(), {
+function demoshopDb() {
+  return createAdminClient(seedDb(demoshopDrafts(), {
     mara_pending_actions: [
       {
         id: "act-legacy-0", owner_user_id: OWNER, tool_name: "propose_calendar_item", status: "pending",
@@ -175,7 +175,7 @@ function synrapayDb() {
       },
       {
         id: "act-today", owner_user_id: OWNER, tool_name: "propose_calendar_item", status: "pending",
-        sanitized_arguments: { sourceDraftId: "draft-2026-09-12", title: "SynraPay 2026-09-12" },
+        sanitized_arguments: { sourceDraftId: "draft-2026-09-12", title: "DemoShop 2026-09-12" },
       },
     ],
   }));
@@ -185,8 +185,8 @@ function synrapayDb() {
 // 1 + 3. The active horizon returns exactly the 7 current rolling items.
 // ---------------------------------------------------------------------------
 
-test("SynraPay's active horizon surfaces exactly the 7 date-keyed items Sep 12–18 — never the legacy ordinal rows", async () => {
-  const db = synrapayDb();
+test("DemoShop's active horizon surfaces exactly the 7 date-keyed items Sep 12–18 — never the legacy ordinal rows", async () => {
+  const db = demoshopDb();
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
 
   assert.equal(snapshot.today, "2026-09-12");
@@ -219,7 +219,7 @@ test("SynraPay's active horizon surfaces exactly the 7 date-keyed items Sep 12�
 test("Marketing Plan's payload is 7 current items, not 10", async () => {
   // GET /api/plan returns this snapshot verbatim and PlanWorkspace renders
   // snapshot.items — the count the screen shows is the count of these items.
-  const db = synrapayDb();
+  const db = demoshopDb();
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
   assert.equal(snapshot.items.length, 7, "7 current items, not the pre-fix 10");
 });
@@ -229,7 +229,7 @@ test("Marketing Plan's payload is 7 current items, not 10", async () => {
 // ---------------------------------------------------------------------------
 
 test("Today on Sep 12 has no Sep 8/Sep 10 approval needs, scheduled, generating, failed or published work", async () => {
-  const db = synrapayDb();
+  const db = demoshopDb();
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
   const summary = readModel.todaySummary(snapshot);
 
@@ -259,7 +259,7 @@ test("Today on Sep 12 has no Sep 8/Sep 10 approval needs, scheduled, generating,
 
 test("the Calendar feed drops stale rows but keeps legitimate scheduled/published content", async () => {
   const drafts = [
-    ...synrapayDrafts(),
+    ...demoshopDrafts(),
     // Moved by the owner beyond the horizon and approved: still real work.
     draftRow({ id: "future-scheduled", source_plan_item_key: "2026-09-25", proposed_publish_at: at("2026-09-25"), status: "approved", title: "Owner moved me out" }),
     // Published history from before today: stays on the calendar.
@@ -309,7 +309,7 @@ test("the Calendar feed drops stale rows but keeps legitimate scheduled/publishe
 test("valid date-keyed current-horizon rows stay visible regardless of created_at", async () => {
   // The Sep 12 item was created on 2026-08-01 — long before the fix — and uses
   // a valid date slot inside the horizon: it must remain visible.
-  const db = synrapayDb();
+  const db = demoshopDb();
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
   assert.ok(snapshot.items.some((item) => item.draftId === "draft-2026-09-12"));
 
@@ -344,9 +344,9 @@ test("slot-key and publish-instant validation accept exactly the new date-based 
 // ---------------------------------------------------------------------------
 
 test("loading the snapshot performs no write and preserves every legacy row", async () => {
-  const drafts = synrapayDrafts();
+  const drafts = demoshopDrafts();
   const before = JSON.stringify(drafts);
-  const db = synrapayDb();
+  const db = demoshopDb();
   db.tables.set("mara_drafts", drafts);
   await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
 
@@ -360,7 +360,7 @@ test("loading the snapshot performs no write and preserves every legacy row", as
 // ---------------------------------------------------------------------------
 
 test("the Approvals feed hides stale plan cards and passes everything else through", async () => {
-  const db = synrapayDb();
+  const db = demoshopDb();
   const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
 
   // Rows exactly as getOperatingData selects them (new_value carries the args;

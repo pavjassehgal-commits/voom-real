@@ -49,12 +49,16 @@ const ENV = {
   POSTONCE_TIKTOK_ROUTING_ENABLED: 'true', POSTONCE_TIKTOK_ADAPTER_ENABLED: 'true',
   POSTONCE_API_KEY: 'po_live_TESTONLY_not_a_real_key_0123456789', POSTONCE_EXTERNAL_ID_SECRET: SECRET,
   POSTONCE_CONNECT_REDIRECT_URL: REDIRECT,
+  POSTONCE_TIKTOK_REAL_SENDING_ENABLED: '', POSTONCE_TIKTOK_APP_STOP: 'engaged',
 };
 const VIDEO = mp4({ seconds: 6 });
 const hash = (nonce) => createHash('sha256').update(nonce).digest('hex');
 
 let db;
-test.before(async () => { ({ db } = await createSupabaseLite({ stopBefore: '0098' })); });
+test.before(async () => { ({ db } = await createSupabaseLite()); });
+/** 0105: the service-only operator release replaces the environment allowlist. */
+const releaseBiz = (business) => rows("select release_postonce_tiktok_business($1, 3, 'test_operator')", [business]);
+const revokeBiz = (business) => rows("select revoke_postonce_tiktok_business_release($1, 'test_close')", [business]);
 test.after(() => db?.close());
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await rows(sql, args))[0];
@@ -117,6 +121,7 @@ async function setup(t, { env = ENV } = {}) {
     await rows('insert into auth.users(id) values($1)', [owner]);
     businesses[owner] = (await one("insert into businesses(owner_user_id,timezone) values($1,'Asia/Dubai') returning id", [owner])).id;
   }
+  await releaseBiz(businesses[OWNER]);
   globalThis.__po = { user: { id: OWNER }, admin: nativeVideoDb(db), cookies: cookieJar() };
   const fake = fakePostOnce();
   const ext = (owner) => postOnceExternalUserId(businesses[owner], SECRET);
@@ -237,7 +242,7 @@ test('CALLBACK SPOOFING + REPLAY: unsigned return parameters are ignored; only t
   assert.equal(location(await callback()).pathname, '/login');
   // Another signed-in owner presenting OWNER's nonce.
   as(OTHER, cookieJar({ voom_postonce_connect_state: nonce }));
-  assert.equal(err(await callback()), 'invalid_state');
+  assert.equal(err(await callback()), 'unavailable', 'the unlisted owner is refused before nonce lookup');
   assert.equal(await connection(OTHER), undefined);
   // The rightful owner, once.
   as(OWNER, cookieJar({ voom_postonce_connect_state: nonce }));
@@ -254,7 +259,9 @@ test('CALLBACK SPOOFING + REPLAY: unsigned return parameters are ignored; only t
 });
 
 test('CALLBACK CROSS-ACCOUNT: foreign, missing, ambiguous and already-used accounts are refused', async (t) => {
-  const { fake, ext } = await setup(t);
+  const { fake, ext, businesses } = await setup(t);
+  // This existing cross-account fixture deliberately connects both synthetic owners.
+  await releaseBiz(businesses[OTHER]);
   const err = async (accounts, owner = OWNER) => {
     fake.accounts.set(ext(owner), accounts);
     const nonce = await started(owner);
@@ -298,7 +305,31 @@ const postBody = async (d, overrides = {}) => ({
 const stored = async (id) => (await one('select content_meta from mara_drafts where id=$1', [id])).content_meta.tiktokPost ?? null;
 const poRow = (id) => one('select * from postonce_tiktok_publish_queue where draft_id=$1 order by approved_content_version desc, created_at desc limit 1', [id]);
 
-test('POST SHEET GET: PostOnce creator info, private-only, explicit choices, no account id', async (t) => {
+test('PostOnce entry points stay hidden and refuse connection/consent for a business without an active release (0105)', async (t) => {
+  const { fake, ext, businesses } = await setup(t);
+  const d = await seedDraft(OTHER);
+  as(OTHER);
+  assert.deepEqual(await (await statusRoute.GET()).json(), { available: false, connected: false, status: null, username: null });
+  assert.equal((await startConnect()).status, 503);
+  assert.equal((await sheetGet(d.id)).status, 503);
+  assert.equal((await sheetPost(d.id, await postBody(d))).status, 503);
+  assert.equal(await stored(d.id), null);
+  assert.equal(await poRow(d.id), undefined);
+  assert.equal(fake.calls.length, 0);
+  await revokeBiz(businesses[OWNER]);
+  as(OWNER);
+  assert.equal((await (await statusRoute.GET()).json()).available, false);
+  assert.equal((await startConnect()).status, 503);
+  await releaseBiz(businesses[OWNER]);
+  fake.accounts.set(ext(OWNER), [account(ACCT, ext(OWNER))]);
+  const nonce = await started();
+  await revokeBiz(businesses[OWNER]);
+  as(OWNER, cookieJar({ voom_postonce_connect_state: nonce }));
+  assert.equal(location(await callback()).searchParams.get('postonce_error'), 'unavailable');
+  assert.equal(await connection(OWNER), undefined, 'a pending callback cannot connect after the release is revoked');
+});
+
+test('POST SHEET GET: PostOnce creator info, audited mode (PostOnce is audited), explicit choices, no account id', async (t) => {
   const { fake, ext } = await setup(t);
   const d = await seedDraft();
   as(OWNER);
@@ -311,7 +342,7 @@ test('POST SHEET GET: PostOnce creator info, private-only, explicit choices, no 
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.provider, 'postonce');
-  assert.equal(body.appAudited, false, 'public posting through PostOnce is not assumed');
+  assert.equal(body.appAudited, true, 'PostOnce confirmed its TikTok app is audited for public Direct Post');
   assert.deepEqual(body.creator, { nickname: 'Synthetic', username: 'synthetic_creator', avatarUrl: null,
     privacyOptions: ['PUBLIC_TO_EVERYONE', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'], commentDisabled: false, duetDisabled: true, stitchDisabled: true, maxVideoPostDurationSec: 600 });
   assert.equal(body.settings, null, 'no pre-selected privacy or interaction choice');
@@ -325,15 +356,23 @@ test('POST SHEET GET: PostOnce creator info, private-only, explicit choices, no 
   assert.deepEqual([response.status, (await response.json()).error], [503, "TikTok publishing isn't available right now."]);
 });
 
-test('POST SHEET POST: only explicit, allowed, private choices; consent names postonce:<account> with the fingerprint', async (t) => {
+test('POST SHEET POST: only explicit choices creator-info allows; consent names postonce:<account> with the fingerprint', async (t) => {
   const { fake, ext } = await setup(t);
   await connectOwner(fake, ext);
   const d = await seedDraft();
   as(OWNER);
   for (const [overrides, status] of [
-    [{ privacy: 'PUBLIC_TO_EVERYONE' }, 400],
-    [{ privacy: 'FOLLOWER_OF_CREATOR' }, 400],
+    // Not offered by creator-info (it offers PUBLIC_TO_EVERYONE, FOLLOWER_OF_CREATOR, SELF_ONLY).
+    [{ privacy: 'MUTUAL_FOLLOW_FRIENDS' }, 400],
+    // Never a default: a missing privacy is refused, not posted publicly.
     [{ privacy: undefined }, 400],
+    [{ privacy: null }, 400],
+    // Branded content can never be private.
+    [{ commercial: true, brandedContent: true }, 400],
+    // Commercial content must name at least one kind of disclosure.
+    [{ commercial: true }, 400],
+    // Stitch is disabled for this creator.
+    [{ allowStitch: true }, 400],
     [{ allowComment: undefined }, 400],
     [{ allowDuet: true }, 400],
     [{ consent: false }, 400],
@@ -361,6 +400,51 @@ test('POST SHEET POST: only explicit, allowed, private choices; consent names po
     ['scheduled', ACCT, consent.fingerprint, draft.approved_content_version]);
   assert.equal(await one("select count(*)::int n from tiktok_publish_queue where draft_id=$1 and status<>'cancelled'", [d.id]).then((r) => r.n), 0);
   assert.ok(fake.calls.every((c) => c.method === 'GET' || c.path.endsWith('/connect/tiktok')), 'no post, media or draft call to PostOnce');
+});
+
+test('POST SHEET POST: a consented mixed Duet/Stitch choice is recorded exactly as chosen (TikTok honors both flags), nothing sent', async (t) => {
+  const { fake, ext } = await setup(t);
+  await connectOwner(fake, ext);
+  fake.creator.duet_disabled = false;
+  fake.creator.stitch_disabled = false;
+  const d = await seedDraft();
+  as(OWNER);
+  const response = await sheetPost(d.id, await postBody(d, { allowDuet: true, allowStitch: false }));
+  assert.equal(response.status, 200, await response.clone().text());
+  const consent = await stored(d.id);
+  assert.deepEqual([consent.settings.allowDuet, consent.settings.allowStitch], [true, false]);
+  const row = await poRow(d.id);
+  assert.deepEqual([row.disable_duet, row.disable_stitch, row.send_count], [false, true, 0]);
+  assert.ok(fake.calls.every((c) => c.method === 'GET' || c.path.endsWith('/connect/tiktok')), 'nothing sent');
+});
+
+test('POST SHEET POST: prepared sending flags with the app stop engaged do not promise an immediate send', async (t) => {
+  const { fake, ext } = await setup(t);
+  await connectOwner(fake, ext);
+  const d = await seedDraft();
+  as(OWNER);
+  process.env.POSTONCE_TIKTOK_REAL_SENDING_ENABLED = 'true';
+  const response = await sheetPost(d.id, await postBody(d));
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).message, /isn't switched on yet/);
+  assert.equal((await poRow(d.id)).status, 'scheduled');
+});
+
+test('POST SHEET POST (audited): an explicit PUBLIC choice with a commercial disclosure is recorded exactly as chosen, nothing sent', async (t) => {
+  const { fake, ext } = await setup(t);
+  await connectOwner(fake, ext);
+  const d = await seedDraft();
+  as(OWNER);
+  const pub = { ...choices, privacy: 'PUBLIC_TO_EVERYONE', commercial: true, yourBrand: true, brandedContent: true, aiGenerated: true };
+  const response = await sheetPost(d.id, await postBody(d, pub));
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  const consent = await stored(d.id);
+  assert.deepEqual(consent.settings, pub);
+  const row = await poRow(d.id);
+  assert.deepEqual([row.status, row.privacy_level, row.disable_comment, row.disable_duet, row.disable_stitch,
+    row.brand_content_toggle, row.brand_organic_toggle, row.is_aigc],
+  ['scheduled', 'PUBLIC_TO_EVERYONE', false, true, true, true, true, true]);
+  assert.ok(fake.calls.every((c) => c.method === 'GET' || c.path.endsWith('/connect/tiktok')), 'nothing sent: approval and a send authorization are still required');
 });
 
 test('CONSENT VALIDITY: a consent for a replaced account is refused with a clear message; re-confirming binds the new account', async (t) => {
@@ -408,6 +492,8 @@ test('PROVIDER SWITCH from the sheet: direct → PostOnce while unsent; refused 
   assert.equal((await poRow(d.id)).status, 'scheduled');
 
   // PostOnce accepts it (as the worker would record), then the owner tries to change it.
+  // All migrations: the stop is installed engaged; the business is released (0105) in setup.
+  await rows("select set_postonce_tiktok_emergency_stop(false, 'test_release')");
   const [job] = await rows("select * from claim_due_postonce_tiktok_jobs(10, '2100-01-01'::timestamptz)");
   await bindForGate(rows, { id: job.id, owner: OWNER, token: job.claim_token });
   await rows('select * from begin_postonce_tiktok_send($1,$2,$3)', [job.id, OWNER, job.claim_token]);

@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { Card, Chip, Tag } from "@/components/voom/ui/primitives";
+import { Btn, Card, Chip, Tag } from "@/components/voom/ui/primitives";
 import { isPastInstant } from "@/lib/voom/schedule-guard";
+import { useVoomState } from "@/lib/voom/store";
+import { DEFAULT_TIMEZONE } from "@/lib/voom/timezone";
 
 export interface PublishingQueueItem {
   id: string;
@@ -42,19 +44,25 @@ const FILTERS = ["All", "Scheduled", "Publishing", "Published", "Needs attention
  * confirmed a media id.
  */
 export function PublishingQueue() {
+  const voom = useVoomState() as { timeZone?: string } | undefined;
+  const timeZone = voom?.timeZone || DEFAULT_TIMEZONE;
+  const formatDateTime = (value: string) => formatDateTimeInZone(value, timeZone);
   const [state, setState] = useState<QueueResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
 
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/instagram/publishing-queue", { cache: "no-store" });
-      const body = (await response.json()) as QueueResponse;
+      const body = (await response.json().catch(() => ({}))) as QueueResponse;
       if (!response.ok) throw new Error(body.error || "The publishing queue couldn't load.");
       setState(body);
       setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The publishing queue couldn't load.");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -100,7 +108,12 @@ export function PublishingQueue() {
         </div>
       </div>
 
-      {error ? <div role="alert" className="mb-2.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
+      {error ? (
+        <div role="alert" className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
+          <span>{error}</span>
+          <Btn variant="outline" size="sm" onClick={() => void load()}>Retry</Btn>
+        </div>
+      ) : null}
 
       {state && state.missingPermission ? (
         <div role="alert" className="mb-2.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
@@ -114,7 +127,9 @@ export function PublishingQueue() {
         </div>
       ) : null}
 
-      {items.length === 0 ? (
+      {loading ? (
+        <p className="py-5 text-center text-xs text-text-3">Checking your Instagram publishing queue…</p>
+      ) : error && !state ? null : items.length === 0 ? (
         <div className="py-6 text-center">
           <b className="block text-sm text-text-2">
             {filter === "All" ? "Nothing is queued for automatic publishing yet" : `Nothing under “${filter}” yet`}
@@ -178,8 +193,14 @@ function toneClass(tone: PublishingQueueItem["tone"]) {
   return tone === "green" ? "t-green" : tone === "amber" ? "t-amber" : tone === "red" ? "t-red" : "t-grey";
 }
 
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString("en-AE", {
-    timeZone: "Asia/Dubai", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-  });
+function formatDateTimeInZone(value: string, timeZone: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  try {
+    return date.toLocaleString("en-GB", {
+      timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    });
+  } catch {
+    return date.toUTCString();
+  }
 }

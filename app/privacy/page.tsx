@@ -18,7 +18,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      lastUpdated="November 19, 2026"
+      lastUpdated="December 14, 2026"
       lead="This Privacy Policy explains what data Voom collects when you use the Voom automated marketing platform (the Service), why we collect it, who we share it with, and the choices and rights you have. Voom helps businesses plan, create, schedule, and publish marketing content across connected channels, powered by MARA, an AI marketing manager."
     >
       <LegalSection title="Account and business data">
@@ -101,6 +101,26 @@ export default function PrivacyPage() {
           followers, or analytics. While TikTok has not yet completed its
           review of Voom&apos;s app, TikTok only allows posts from Voom to be
           visible to you (private).
+        </p>
+        <p>
+          <b>TikTok through PostOnce:</b> You can instead connect TikTok
+          through PostOnce, a third-party publishing service Voom uses as a
+          processor for this option. TikTok&apos;s consent screen then shows
+          PostOnce, and PostOnce, not Voom, holds your TikTok login. PostOnce
+          requests <b>user.info.basic</b>, <b>video.publish</b>,{" "}
+          <b>video.upload</b> and <b>video.list</b>. PostOnce uses{" "}
+          <b>video.list</b> read-only, to identify your public TikTok handle,
+          find the links of videos you published and retrieve their post
+          statistics. Voom sends PostOnce only what a post you confirmed needs:
+          the video (through a temporary Voom link that expires), its caption,
+          and the settings you chose for that post (who can view it, whether
+          comments, Duet and Stitch are allowed, any commercial content
+          disclosure, and any AI-generated label). Voom never sends a post
+          without your confirmation, and never relies on PostOnce&apos;s
+          defaults: every setting is sent explicitly. PostOnce&apos;s TikTok
+          app is approved by TikTok for public posting, so the visibility you
+          choose (from the options TikTok offers your account) is applied. You
+          can disconnect at any time in Voom and in TikTok&apos;s app settings.
         </p>
         <p>
           <b>OAuth Token Security:</b> All provider OAuth access tokens, refresh
