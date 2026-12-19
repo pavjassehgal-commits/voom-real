@@ -22,6 +22,7 @@ import { useEffect, useRef, useState, type TextareaHTMLAttributes } from "react"
 import { Icon } from "@/components/voom/icons";
 import { Badge, FORM, Pill } from "@/components/voom/redesign/ui";
 import { cx } from "@/lib/voom/cx";
+import { Skeleton } from "@/components/voom/feedback/Waiting";
 import {
   BRAND_ASSET_ACCEPT, BRAND_ASSET_LIMITS, BRAND_COLOUR_SOURCE_LABELS, PAST_POST_CHIPS, brandAssetCount,
   clearBrandColours, pickBrandColour, swapBrandColours, chooseFoundPalette,
@@ -177,6 +178,7 @@ export function BrandAssetsEditor({ assets, colours, previews, visionEnabled, di
         <p className="mb-3 text-[13px] text-text-2">{labels.help}</p>
         {kind === "past_post" ? <p className={cx(FORM.note, "mb-3")}>{PAST_POST_DISCLAIMER}</p> : null}
         <div className="space-y-2.5">
+          {busyKind === kind ? <Skeleton className="h-[68px] w-full" /> : null}
           {items.map((asset) => (
             <div key={asset.path} className={cx(FORM.card, "flex gap-3")} data-asset={asset.kind}>
               <Thumb url={previews[asset.path]} label={asset.description || labels.title} />

@@ -20,6 +20,7 @@ import { successChime } from "@/lib/voom/sound";
 import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { VersionStrip, type StripVersion } from "@/components/voom/editor/VersionStrip";
 import { ChangeBox } from "@/components/voom/editor/ChangeBox";
+import { BusyVeil, WaitingMessage } from "@/components/voom/feedback/Waiting";
 
 interface PostVisual {
   displayName: string;
@@ -635,6 +636,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                     <span className="px-4 text-center text-xs text-text-3">No visual yet. Nothing shows here until Voom stores the bytes.</span>
                   )}
                 </div>
+                {busy === "mara" ? <BusyVeil set="image" /> : null}
               </div>
               <VersionStrip
                 versions={versions}
@@ -849,6 +851,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   <Field label="Caption">
                     <Textarea rows={7} maxLength={2200} value={caption} onChange={(event) => setCaption(event.target.value)} />
                   </Field>
+                  {busy === "suggest" ? <WaitingMessage set="copy" className="-mt-2 mb-3" /> : null}
                   <Field label="Call to action" hint="One short action for the reader.">
                     <Input value={cta} maxLength={160} onChange={(event) => setCta(event.target.value)} placeholder="Book a fitting this week" />
                   </Field>
@@ -925,6 +928,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
             >
               {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
             </Btn>
+            {busy === "save" || busy === "approve" ? <WaitingMessage set="save" className="w-full justify-end" /> : null}
           </>
           )
         ) : null}

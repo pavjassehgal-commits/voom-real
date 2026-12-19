@@ -17,6 +17,7 @@ import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { StepFooter } from "./CreatePreview";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 
 const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
 
@@ -200,6 +201,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
         </aside>
       </div>
 
+      {busy !== null ? <WaitingMessage set={busy === "save" ? "save" : "schedule"} className="px-4 pb-2 sm:px-6" /> : null}
       <StepFooter>
         <Link href={`/app/studio/${draft.id}`} className="inline-flex items-center gap-2 text-[14px] font-medium text-text-2 hover:text-text"><Icon name="back" size={15} /> Back to preview</Link>
         <div className="flex gap-2.5">
