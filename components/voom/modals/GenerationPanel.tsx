@@ -5,6 +5,7 @@ import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
+import { VOOMFlight } from "@/components/voom/game/VOOMFlight";
 
 /**
  * The MARA video generation panel for Post Studio (Reel / Story video).
@@ -60,6 +61,7 @@ export function GenerationPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<string | null>(null);
+  const [flightOpen, setFlightOpen] = useState(false);
   const settledRef = useRef(false);
 
   const phase = preparing ? "preparing" : generation?.phase ?? "preparing";
@@ -82,6 +84,21 @@ export function GenerationPanel({
       setError(reason instanceof Error ? reason.message : "That generation could not be loaded.");
     }
   }, [postId, onSettled]);
+
+  // The flight is available for the whole real job — including the preparing
+  // phase before the provider starts — and the moment the job reaches a
+  // terminal state the overlay closes itself, so the finished result (or the
+  // failure) is what the customer sees — never a game covering it.
+  const jobInFlight = preparing
+    || Boolean(generation && generation.phase !== "ready" && generation.phase !== "failed" && generation.phase !== "cancelled");
+  // Close the optional flight the moment the job settles — adjusted during
+  // render with the previous-value pattern (never inside an effect), so the
+  // finished result is what the customer sees.
+  const [flightWasInFlight, setFlightWasInFlight] = useState(jobInFlight);
+  if (jobInFlight !== flightWasInFlight) {
+    setFlightWasInFlight(jobInFlight);
+    if (!jobInFlight) setFlightOpen(false);
+  }
 
   // Optional UI refresh: the server-side media worker owns the provider
   // lifecycle and continues without this component. A refresh may opportunistically
@@ -248,6 +265,28 @@ export function GenerationPanel({
             {action === "cancel" ? "Cancelling…" : "Cancel"}
           </Btn>
         </div>
+      ) : null}
+
+      {jobInFlight && !flightOpen ? (
+        <div className="mt-3 flex justify-center">
+          <Btn size="sm" variant="outline" onClick={() => setFlightOpen(true)}>
+            <Icon name="spark" size={13} /> Play VOOM Flight while MARA works
+          </Btn>
+        </div>
+      ) : null}
+
+      {flightOpen && jobInFlight ? (
+        <VOOMFlight
+          statusLine={
+            phase === "preparing"
+              ? "MARA is preparing your video"
+              : phase === "processing"
+                ? "Voom is checking the finished video"
+                : "MARA is rendering your video"
+          }
+          waitingMessages={waitingMessages}
+          onMinimize={() => setFlightOpen(false)}
+        />
       ) : null}
     </div>
   );
