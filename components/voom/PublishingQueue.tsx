@@ -164,7 +164,7 @@ export function PublishingQueue() {
                   {item.autoPublish && !pastDue && item.status === "scheduled" ? " · Scheduled to publish" : ""}
                 </p>
                 {pastDue && item.status === "waiting_for_media" && (
-                  <p className="mt-0.5 text-xs text-amber">Its scheduled time passed before the visual was ready — the Marketing Plan flags it for your decision.</p>
+                  <p className="mt-0.5 text-xs text-amber">Its scheduled time passed before the visual was ready — your plan flags it for your decision.</p>
                 )}
                 {pastDue && item.status !== "waiting_for_media" && (
                   <p className="mt-0.5 text-xs text-amber">Past its scheduled time. Check its status before rescheduling. It is never dropped or published twice.</p>

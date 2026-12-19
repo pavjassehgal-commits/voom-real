@@ -22,7 +22,7 @@ test("Marketing Plan clearly labels Reel recommendations and links to the real A
   assert.match(workspace, /href=\{LIBRARY_CALENDAR_HREF\}[^>]*>Content Calendar</);
   assert.match(board, /Reel production choices live here too/);
   assert.match(board, /Create with MARA/);
-  assert.match(board, /Generate or refresh your Marketing Plan/);
+  assert.match(board, /Generate or refresh your plan/);
   // The sample Reel studio is gone: /app/reels forwards to the real Create
   // Content studio, and the create flow points at the real Approvals workflow.
   assert.match(reelsRoute, /redirect\("\/app\/studio"\)/);

@@ -570,7 +570,7 @@ function WeekView({ week, selectedDay, today, byDate, onSelect, onOpen, onCreate
 
       <WeekGroup icon="clock" title="Later this week" hint={later.length ? `${later.length} on the calendar` : "Nothing else this week"} action={<button type="button" onClick={onMonth} className="text-[13.5px] font-semibold text-[var(--brand-ink)] hover:underline">See the full month</button>}>
         {later.length ? later.map(({ event }, idx) => <EventCard key={`later-${event.type}-${event.item.draftId}-${idx}`} event={event} onOpen={onOpen} />)
-          : <p className="col-span-full text-[13.5px] text-text-2">{empty ? "Nothing is planned yet. Build your plan in Marketing Plan or create content directly." : "No more items after this day in the selected week."}</p>}
+          : <p className="col-span-full text-[13.5px] text-text-2">{empty ? "Nothing is planned yet. Build your plan from the Plan tab or create content directly." : "No more items after this day in the selected week."}</p>}
       </WeekGroup>
     </div>
   );
@@ -660,13 +660,13 @@ function WorkflowDetail({ item }: { item: WorkflowView }) {
       This item is scheduled, but it cannot publish until the visual is ready — Voom is holding the schedule until the media is stored.
     </p>}
     {item.status === "media_delayed" && <p role="alert" className="mt-3 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
-      Media generation is delayed, so this schedule is held — Voom will not publish until a real visual exists. Retry the generation, upload a replacement, or cancel it from the Marketing Plan.
+      Media generation is delayed, so this schedule is held — Voom will not publish until a real visual exists. Retry the generation, upload a replacement, or cancel it from your plan.
     </p>}
     {item.status === "media_timed_out" && <p role="alert" className="mt-3 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
-      That generation ran past Voom&apos;s {MEDIA_GENERATION_HARD_TIMEOUT_MINUTES}-minute limit, so it cannot finish and this schedule stays held — nothing was published and nothing new was charged. Retry it as a new generation, upload a replacement, or cancel it from the Marketing Plan.
+      That generation ran past Voom&apos;s {MEDIA_GENERATION_HARD_TIMEOUT_MINUTES}-minute limit, so it cannot finish and this schedule stays held — nothing was published and nothing new was charged. Retry it as a new generation, upload a replacement, or cancel it from your plan.
     </p>}
     {item.status === "missed" && <p role="alert" className="mt-3 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-amber">
-      {item.missedReason ?? "Its scheduled time passed without publishing."} Voom never publishes hours late on its own — post it now or reschedule from the Marketing Plan.
+      {item.missedReason ?? "Its scheduled time passed without publishing."} Voom never publishes hours late on its own — post it now or reschedule from your plan.
     </p>}
     {pastDue && item.status !== "missed" && <p className="mt-3 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-amber">
       This item is past its scheduled time. It stays right here until Voom completes it — it is never silently dropped or published twice.

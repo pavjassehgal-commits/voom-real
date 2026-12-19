@@ -175,7 +175,7 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-line text-green"><Icon name="check" size={22} /></span>
           <h2 className="mt-3 font-display text-xl font-semibold tracking-[-0.02em]">You’re all caught up.</h2>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-text-3">Nothing needs your approval. When Voom recommends a calendar change, approval, deletion, or another protected action, it will appear here first — and only then.</p>
-          <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-text-3"><b className="text-text-2">Reel production choices live here too.</b> Generate or refresh your Marketing Plan; if MARA recommends a Reel, a “Reel production choice” card appears here so you can pick Create with MARA, upload an asset, or film it yourself.</p>
+          <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-relaxed text-text-3"><b className="text-text-2">Reel production choices live here too.</b> Generate or refresh your plan; if MARA recommends a Reel, a “Reel production choice” card appears here so you can pick Create with MARA, upload an asset, or film it yourself.</p>
         </Panel> : <p className="px-5 py-10 text-center text-[14px] text-text-2">Nothing in this view.</p>}
         <p className="border-t border-line px-5 py-3 text-[13px] text-text-2">{visible.length} of {items.length} items</p>
       </section>
