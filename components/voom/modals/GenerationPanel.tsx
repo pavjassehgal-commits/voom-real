@@ -191,7 +191,7 @@ export function GenerationPanel({
   const waitingMessages = active ? WAITING_BY_PHASE[phase] ?? null : null;
 
   return (
-    <div className="rounded-2xl border border-brand/30 bg-surface p-4">
+    <div className="@container rounded-2xl border border-brand/30 bg-surface p-4">
       <div className="flex items-center gap-2">
         <span className="voom-grad grid h-8 w-8 place-items-center rounded-lg text-white">
           <Icon name="spark" size={14} />
@@ -202,16 +202,18 @@ export function GenerationPanel({
         </div>
       </div>
 
-      {/* Two columns under sm so long phase words (GENERATING, PROCESSING)
-          always fit in full — never clipped to "GENERATIN" on narrow screens. */}
-      <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      {/* The layout answers the PANEL's own width (container queries), not the
+          viewport: inside the editor's 300px media column the old viewport-based
+          four columns squeezed boxes to ~61px and split words mid-way. Two
+          columns by default, four only when the container itself is wide. */}
+      <div className="mt-3.5 grid grid-cols-2 gap-1.5 @md:grid-cols-4">
         {STEPS.map((label, index) => {
           const done = !failed && (index < stepIndex || stepIndex === 3 && index === 3);
           const current = !failed && index === stepIndex && stepIndex !== 3;
           return (
             <div
               key={label}
-              className={`rounded-lg border px-1.5 py-1.5 text-center text-[10px] font-semibold uppercase leading-tight tracking-tight break-words sm:px-2 sm:text-[10.5px] sm:tracking-wide ${
+              className={`rounded-lg border px-1.5 py-1.5 text-center text-[10px] font-semibold uppercase leading-tight tracking-tight whitespace-nowrap sm:px-2 sm:text-[10.5px] sm:tracking-wide ${
                 done ? "border-green/40 bg-green/10 text-green" : current ? "border-brand/50 bg-[var(--brand-soft)] text-brand" : "border-line bg-surface-2 text-text-3"
               }`}
             >

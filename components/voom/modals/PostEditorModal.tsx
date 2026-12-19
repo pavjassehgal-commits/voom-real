@@ -531,6 +531,12 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const formatChoices = post?.kind === "story" ? (["9:16"] as PostFormat[]) : (POST_FORMATS as readonly PostFormat[]).filter((value) => value !== "9:16");
 
   const isDirty = Boolean(post && hasUnsavedEdits());
+  // "Ready to publish" is only true for a connected channel; otherwise the
+  // chip names the real next step and wears amber (action needed), not green.
+  const stateChipNeedsConnect = Boolean(
+    post && !approvalCancelled && !igConnected
+      && (post.internalState === "scheduled_internal" || post.internalState === "ready_to_publish"),
+  );
   const nextStep = post
     ? postEditorNextStep({
         internalState: post.internalState,
@@ -566,12 +572,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
               {isStory ? <Tag tone="t-story">Story</Tag> : null}
               <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
               {post ? (
-                <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>
+                <Tag tone={approvalCancelled ? "t-grey" : stateChipNeedsConnect ? "t-amber" : STATE_TONE[post.internalState]}>
                   {approvalCancelled
                     ? "Approval cancelled"
-                    // "Ready to publish" is only true for a connected channel;
-                    // otherwise name the real next step (same words as Content).
-                    : !igConnected && (post.internalState === "scheduled_internal" || post.internalState === "ready_to_publish")
+                    : stateChipNeedsConnect
                       ? "Connect to publish"
                       : post.internalStateLabel}
                 </Tag>

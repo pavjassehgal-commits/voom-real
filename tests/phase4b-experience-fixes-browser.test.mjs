@@ -341,14 +341,14 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
       })()`,
     };
 
-    // ── Defect 4: chips show every phase word in full ───────────────────────
+    // ── Defect 4: chips show every phase word in full, one line each ────────
     const chipsScenario = (name, width, height, shotName) => ({
       name,
       html: reelPage,
       width,
       height,
       onDocumentStart: onStart(REEL_POST, ACTIVE_GENERATION),
-      screenshot: shot(shotName),
+      screenshot: shotName ? shot(shotName) : undefined,
       evaluate: `(async () => {
         ${OPEN_EDITOR}
         const dialog = document.querySelector('[role="dialog"]');
@@ -359,13 +359,26 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
         }, 8000, "step chips never rendered: " + document.body.innerText.slice(-300));
         chips[0].scrollIntoView({ block: "center" });
         await __sleep(80);
-        const measurements = chips.map((chip) => ({
-          text: chip.textContent.trim(),
-          fits: chip.scrollWidth <= chip.clientWidth + 1 && chip.scrollHeight <= chip.clientHeight + 1,
-          width: chip.clientWidth,
-        }));
+        const measurements = chips.map((chip) => {
+          const range = document.createRange();
+          range.selectNodeContents(chip);
+          return {
+            text: chip.textContent.trim(),
+            fits: chip.scrollWidth <= chip.clientWidth + 1 && chip.scrollHeight <= chip.clientHeight + 1,
+            lines: range.getClientRects().length,
+            width: chip.clientWidth,
+          };
+        });
         const panelVisible = chips.every((chip) => { const r = chip.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
-        return { measurements, panelVisible, blocked: window.__blockedRequests.slice() };
+        return {
+          measurements,
+          panelVisible,
+          // One row = the container query engaged four columns; two rows = the
+          // default two columns for a narrow panel.
+          oneRow: new Set(chips.map((c) => c.offsetTop)).size === 1,
+          minBoxWidth: Math.min(...measurements.map((m) => m.width)),
+          blocked: window.__blockedRequests.slice(),
+        };
       })()`,
     });
 
@@ -383,10 +396,12 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
         ${OPEN_EDITOR}
         await __sleep(250);
         const text = document.body.innerText;
+        const chip = [...document.querySelectorAll("span")].find((e) => e.textContent.trim() === "Connect to publish");
         return {
           connectStep: text.includes("Connect Instagram in Settings → Channels"),
           claimsAutoPublish: text.includes("publishes automatically"),
           chipConnect: text.includes("Connect to publish"),
+          chipTone: chip ? (chip.className.includes("--amber") ? "amber" : chip.className.includes("--green") ? "green" : "other") : "missing",
           chipReady: text.includes("Ready to publish"),
           blocked: window.__blockedRequests.slice(),
         };
@@ -402,13 +417,19 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
       evaluate: `(async () => {
         ${OPEN_EDITOR}
         await __sleep(250);
+        const chipTone = (label) => {
+          const el = [...document.querySelectorAll("span")].find((e) => e.textContent.trim() === label);
+          return el ? (el.className.includes("--amber") ? "amber" : el.className.includes("--green") ? "green" : "other") : "missing";
+        };
         const readState = () => {
           const text = document.body.innerText;
           return {
             connectStep: text.includes("Connect Instagram in Settings → Channels"),
             claimsAutoPublish: text.includes("publishes automatically"),
             chipConnect: text.includes("Connect to publish"),
+            chipTone: chipTone("Connect to publish"),
             chipReady: text.includes("Ready to publish"),
+            chipReadyTone: chipTone("Ready to publish"),
           };
         };
         const disconnected = readState();
@@ -503,6 +524,10 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
       settleScenario,
       chipsScenario("generation-chips-desktop", 1440, 900, "generation-chips-desktop"),
       chipsScenario("generation-chips-mobile", 390, 844, "generation-chips-mobile"),
+      chipsScenario("generation-chips-narrow", 320, 720, "generation-chips-narrow"),
+      // Between 640 and 768 the media grid is single-column and the panel is
+      // wide: the container query must actually engage four columns there.
+      chipsScenario("generation-chips-wide-container", 700, 900),
       bannerShotScenario("banner-shot-desktop", 1440, 900, "banner-disconnected-desktop"),
       bannerShotScenario("banner-shot-mobile", 390, 844, "banner-disconnected-mobile"),
       bannerScenario("banner-disconnected-desktop", 1440, 900),
@@ -549,14 +574,22 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
   }, "flight-settles-away");
 
   // ── Defect 4 ──────────────────────────────────────────────────────────────
-  for (const name of ["generation-chips-desktop", "generation-chips-mobile"]) {
+  for (const name of ["generation-chips-desktop", "generation-chips-mobile", "generation-chips-narrow", "generation-chips-wide-container"]) {
     const result = byName[name];
     assertClean(result, name);
     assert.equal(result.evaluate.measurements.length, 4, name);
     for (const measurement of result.evaluate.measurements) {
       assert.ok(measurement.fits, `${name}: chip "${measurement.text}" must fit its box (width ${measurement.width})`);
+      assert.equal(measurement.lines, 1, `${name}: chip "${measurement.text}" must stay on ONE line (no mid-word wrap)`);
+      assert.ok(measurement.width >= 90, `${name}: chip "${measurement.text}" box ${measurement.width}px must not be the squeezed ~61px column`);
     }
+    assert.ok(result.evaluate.minBoxWidth >= 90, `${name}: narrowest box ${result.evaluate.minBoxWidth}px`);
     assert.equal(result.evaluate.panelVisible, true, name);
+    // The container query really switches columns: four across only when the
+    // PANEL itself is wide (700px viewport, single-column media layout).
+    const expectOneRow = name === "generation-chips-wide-container";
+    assert.equal(result.evaluate.oneRow, expectOneRow,
+      `${name}: expected ${expectOneRow ? "four columns (one row)" : "two columns (two rows)"}`);
     assert.deepEqual(result.evaluate.blocked, [], name);
   }
 
@@ -567,6 +600,7 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
     assert.equal(result.evaluate.connectStep, true, name);
     assert.equal(result.evaluate.claimsAutoPublish, false, name);
     assert.equal(result.evaluate.chipConnect, true, name);
+    assert.equal(result.evaluate.chipTone, "amber", `${name}: the connect chip wears amber, not green`);
     assert.equal(result.evaluate.chipReady, false, name);
     assert.deepEqual(result.evaluate.blocked, [], name);
   }
@@ -577,9 +611,11 @@ test("Phase 4B experience fixes — flight portal, honest channel states, action
     assert.equal(disconnected.connectStep, true, `${name}: disconnected banner names the real next step`);
     assert.equal(disconnected.claimsAutoPublish, false, `${name}: no auto-publish claim while disconnected`);
     assert.equal(disconnected.chipConnect, true, `${name}: chip says Connect to publish`);
+    assert.equal(disconnected.chipTone, "amber", `${name}: connect chip is amber while disconnected`);
     assert.equal(disconnected.chipReady, false, `${name}: never Ready to publish while disconnected`);
     assert.equal(connected.claimsAutoPublish, true, `${name}: connected wording restored`);
     assert.equal(connected.chipReady, true, `${name}: Ready to publish returns when connected`);
+    assert.equal(connected.chipReadyTone, "green", `${name}: the ready chip is green once connected`);
     assert.equal(connected.connectStep, false, `${name}: no connect nudge once connected`);
     assert.deepEqual(result.evaluate.blocked, [], name);
   }
