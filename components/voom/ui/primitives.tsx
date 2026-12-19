@@ -93,7 +93,7 @@ export function Btn({
   variant?: BtnVariant;
   size?: BtnSize;
   block?: boolean;
-} & ButtonHTMLAttributes<HTMLButtonElement>) {
+} & ComponentPropsWithRef<"button">) {
   return (
     <button
       className={cx(

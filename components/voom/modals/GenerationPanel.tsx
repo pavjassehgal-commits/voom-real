@@ -63,6 +63,14 @@ export function GenerationPanel({
   const [action, setAction] = useState<string | null>(null);
   const [flightOpen, setFlightOpen] = useState(false);
   const settledRef = useRef(false);
+  const launcherRef = useRef<HTMLButtonElement | null>(null);
+  const flightWasOpen = useRef(false);
+  // The flight portals to <body>; when it minimizes (or the job settles it),
+  // keyboard focus returns to the launcher the customer came from.
+  useEffect(() => {
+    if (flightWasOpen.current && !flightOpen) launcherRef.current?.focus({ preventScroll: true });
+    flightWasOpen.current = flightOpen;
+  }, [flightOpen]);
 
   const phase = preparing ? "preparing" : generation?.phase ?? "preparing";
   const active = preparing || (generation ? ACTIVE_PHASES.has(generation.phase) : false);
@@ -194,14 +202,16 @@ export function GenerationPanel({
         </div>
       </div>
 
-      <div className="mt-3.5 grid grid-cols-4 gap-1.5">
+      {/* Two columns under sm so long phase words (GENERATING, PROCESSING)
+          always fit in full — never clipped to "GENERATIN" on narrow screens. */}
+      <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         {STEPS.map((label, index) => {
           const done = !failed && (index < stepIndex || stepIndex === 3 && index === 3);
           const current = !failed && index === stepIndex && stepIndex !== 3;
           return (
             <div
               key={label}
-              className={`rounded-lg border px-2 py-1.5 text-center text-[10.5px] font-semibold uppercase tracking-wide ${
+              className={`rounded-lg border px-1.5 py-1.5 text-center text-[10px] font-semibold uppercase leading-tight tracking-tight break-words sm:px-2 sm:text-[10.5px] sm:tracking-wide ${
                 done ? "border-green/40 bg-green/10 text-green" : current ? "border-brand/50 bg-[var(--brand-soft)] text-brand" : "border-line bg-surface-2 text-text-3"
               }`}
             >
@@ -269,7 +279,7 @@ export function GenerationPanel({
 
       {jobInFlight && !flightOpen ? (
         <div className="mt-3 flex justify-center">
-          <Btn size="sm" variant="outline" onClick={() => setFlightOpen(true)}>
+          <Btn ref={launcherRef} size="sm" variant="outline" onClick={() => setFlightOpen(true)}>
             <Icon name="spark" size={13} /> Play VOOM Flight while MARA works
           </Btn>
         </div>

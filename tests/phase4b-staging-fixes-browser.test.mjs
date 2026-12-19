@@ -292,7 +292,10 @@ test("Phase 4B staging fixes — portaled modal surfaces, light and dark, deskto
             feedback: document.body.innerText.includes("Approved inside Voom."),
             check: Boolean(dialog.querySelector("svg.voom-success-check")),
             nextAction: buttons.includes("Cancel approval"),
-            stillSaveable: buttons.includes("Save Draft"),
+            // Approved and unchanged: the redundant Save Draft and Approve
+            // buttons are gone (Phase 4B acceptance, defect 6).
+            saveHidden: !buttons.includes("Save Draft"),
+            approveHidden: !buttons.includes("Approve"),
             patches: patches.map((p) => p.body && p.body.action),
             blocked: window.__blockedRequests.slice(),
           };
@@ -379,7 +382,8 @@ test("Phase 4B staging fixes — portaled modal surfaces, light and dark, deskto
     feedback: true,
     check: true,
     nextAction: true,
-    stillSaveable: true,
+    saveHidden: true,
+    approveHidden: true,
     patches: ["save", "approve"],
     blocked: [],
   }, approved.name);

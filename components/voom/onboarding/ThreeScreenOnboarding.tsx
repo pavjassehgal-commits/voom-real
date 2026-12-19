@@ -227,7 +227,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
         <fieldset disabled={disabled} className="mt-6 min-w-0 disabled:opacity-70">
           <div key={draft.step} className="voom-step-enter space-y-6">
           {draft.step === 0 && <>
-            <label className="block text-sm font-semibold">Website<input className={input} inputMode="url" maxLength={500} placeholder="beanco.ae" value={draft.site} onChange={event => change('site', event.target.value)} /></label>
+            <label className="block text-sm font-semibold">Website<input className={input} inputMode="url" maxLength={500} placeholder="beanco.ae" value={draft.site} aria-invalid={invalid('site')} onChange={event => change('site', event.target.value)} /></label>{inlineError('site')}
             <label className="block text-sm font-semibold">Or describe it in a few lines<textarea className={FORM.area} rows={4} maxLength={4000} placeholder="We are a small coffee shop in…" value={draft.description} aria-invalid={invalid('description')} onChange={event => change('description', event.target.value)} /></label>{inlineError('description')}
             <section><h2 className="mb-3 text-sm font-semibold">Logo, product photos, past posts</h2>
               <BrandAssetsEditor assets={draft.assets} colours={draft.colours} previews={previews} visionEnabled={visionEnabled} disabled={disabled} onBusyChange={setAssetBusy}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
@@ -49,6 +50,7 @@ function prefersReducedMotion(): boolean {
 export function VOOMFlight({ statusLine, waitingMessages, onMinimize }: VOOMFlightProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef(0);
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
@@ -112,6 +114,42 @@ export function VOOMFlight({ statusLine, waitingMessages, onMinimize }: VOOMFlig
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
+  }, []);
+
+  // The overlay portals to document.body (outside any transformed editor), so
+  // it owns its own keyboard boundary while open: focus lands on the game when
+  // it mounts, Tab cycles only inside the overlay, and Escape minimizes the
+  // flight here — it never reaches the editor beneath. The steering keys keep
+  // bubbling to the window listeners above.
+  const minimizeRef = useRef(onMinimize);
+  useEffect(() => {
+    minimizeRef.current = onMinimize;
+  });
+  useEffect(() => {
+    wrapRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        minimizeRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const root = rootRef.current;
+      if (!root) return;
+      const cycle = Array.from(root.querySelectorAll<HTMLElement>("button, [tabindex='-1']"))
+        .filter((el) => !el.hasAttribute("disabled"));
+      if (cycle.length === 0) return;
+      const current = cycle.indexOf(document.activeElement as HTMLElement);
+      event.preventDefault();
+      event.stopPropagation();
+      const next = event.shiftKey
+        ? (current <= 0 ? cycle.length - 1 : current - 1)
+        : (current < 0 || current === cycle.length - 1 ? 0 : current + 1);
+      cycle[next]?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
   const aimAt = useCallback((clientY: number) => {
@@ -308,8 +346,18 @@ export function VOOMFlight({ statusLine, waitingMessages, onMinimize }: VOOMFlig
   // A crashed flight offers a fresh one from the same overlay.
   const flyAgain = useCallback(() => restart(), [restart]);
 
-  return (
-    <div className="fixed inset-0 z-[120] flex flex-col bg-[rgba(8,7,16,0.94)] backdrop-blur-[6px]" role="dialog" aria-label="VOOM Flight">
+  // Portaled to <body>: a transformed or scrolling editor container must never
+  // clip the game, its status line or the Minimize control, and the voom-portal
+  // scope makes fonts and tokens resolve against the current theme here.
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      ref={rootRef}
+      className="voom-portal fixed inset-0 z-[120] flex flex-col bg-[rgba(8,7,16,0.94)] backdrop-blur-[6px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="VOOM Flight"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="voom-grad grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white">
@@ -329,7 +377,12 @@ export function VOOMFlight({ statusLine, waitingMessages, onMinimize }: VOOMFlig
       </div>
 
       <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
-        <div ref={wrapRef} className="relative aspect-[16/9] w-full max-w-[880px] overflow-hidden rounded-2xl border border-brand/40 bg-[#0b0a14]">
+        <div
+          ref={wrapRef}
+          tabIndex={-1}
+          aria-label="VOOM Flight play area — steer with arrow keys or drag"
+          className="relative aspect-[16/9] w-full max-w-[880px] overflow-hidden rounded-2xl border border-brand/40 bg-[#0b0a14] outline-none"
+        >
           <canvas
             ref={canvasRef}
             className="absolute inset-0 h-full w-full touch-none"
@@ -356,6 +409,7 @@ export function VOOMFlight({ statusLine, waitingMessages, onMinimize }: VOOMFlig
         <span>Sparks {score}{best > 0 ? ` · best ${best}` : ""} · local to this visit</span>
         <span>Steer with ↑ ↓ or drag · generation continues while you fly</span>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

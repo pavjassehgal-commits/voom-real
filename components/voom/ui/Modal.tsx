@@ -147,7 +147,7 @@ export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: Rea
     <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-6 pb-3 pt-6">
       <div className="min-w-0">
         <h2 id={titleId} className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
-        {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-3">{sub}</p>}
+        {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{sub}</p>}
       </div>
       <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-8 !w-8 rounded-[9px] border border-line bg-surface-2">
         <Icon name="x" size={14} />

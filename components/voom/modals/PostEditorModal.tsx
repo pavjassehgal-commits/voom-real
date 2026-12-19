@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useModal } from "@/lib/voom/modal";
+import { useIgConnectedOptional } from "@/lib/voom/store";
 import { Btn, Card, Chip, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { Icon } from "@/components/voom/icons";
@@ -77,6 +78,9 @@ const STORY_MAX_VIDEO_SECONDS = 60;
  */
 export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CHANGE_PORT }: { postId: string; onChanged?: () => void; changePort?: ChangeRequestPort }) {
   const { close } = useModal();
+  // Confirmed-connected only: null/undefined (status still loading, unavailable
+  // or no provider) never triggers an auto-publish claim in this editor.
+  const igConnected = useIgConnectedOptional();
   const fileRef = useRef<HTMLInputElement>(null);
   const [businessTimeZone, setBusinessTimeZone] = useState(DEFAULT_TIMEZONE);
   const [post, setPost] = useState<Post | null>(null);
@@ -534,6 +538,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         dirty: isDirty,
         busy,
         scheduled: Boolean(post.scheduledAt),
+        channelConnected: igConnected,
       })
     : "";
   useEffect(() => {
@@ -560,7 +565,17 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
             <span className="mb-2 flex flex-wrap gap-1.5">
               {isStory ? <Tag tone="t-story">Story</Tag> : null}
               <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
-              {post ? <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>{approvalCancelled ? "Approval cancelled" : post.internalStateLabel}</Tag> : null}
+              {post ? (
+                <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>
+                  {approvalCancelled
+                    ? "Approval cancelled"
+                    // "Ready to publish" is only true for a connected channel;
+                    // otherwise name the real next step (same words as Content).
+                    : !igConnected && (post.internalState === "scheduled_internal" || post.internalState === "ready_to_publish")
+                      ? "Connect to publish"
+                      : post.internalStateLabel}
+                </Tag>
+              ) : null}
               {post ? <Tag tone="t-grey">{post.originLabel}</Tag> : null}
               {post ? <Tag tone={busy === "save" || busy === "approve" ? "t-brand" : isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : busy === "approve" ? "Approving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag> : null}
             </span>
@@ -916,18 +931,25 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                 {busy === "cancel" ? "Cancelling…" : "Cancel approval"}
               </Btn>
             ) : null}
-            <Btn variant="outline" disabled={busy !== null} onClick={submitSave}>
-              {busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save Draft"}
-            </Btn>
-            <Btn
-              variant="primary"
-              disabled={busy !== null || approvalCancelled}
-              onClick={() =>
-                void approveReviewedPost()
-              }
-            >
-              {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
-            </Btn>
+            {/* Approved and unchanged: nothing to save and nothing to approve
+                again — those buttons return the moment the post is edited.
+                One meaningful primary per state; approval safety unchanged. */}
+            {post.status !== "approved" || isDirty ? (
+              <>
+                <Btn variant="outline" disabled={busy !== null} onClick={submitSave}>
+                  {busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save Draft"}
+                </Btn>
+                <Btn
+                  variant="primary"
+                  disabled={busy !== null || approvalCancelled}
+                  onClick={() =>
+                    void approveReviewedPost()
+                  }
+                >
+                  {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
+                </Btn>
+              </>
+            ) : null}
             {busy === "save" || busy === "approve" ? <WaitingMessage set="save" className="w-full justify-end" /> : null}
           </>
           )

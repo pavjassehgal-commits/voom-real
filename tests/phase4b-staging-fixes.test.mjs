@@ -67,7 +67,10 @@ test("the modal sticky head and foot use opaque theme-aware tokens", () => {
   assert.match(foot, /sticky bottom-0 z-10/);
   // Borders, close control and text tokens are shared-scope (visible in both themes).
   assert.match(head, /border-line/);
-  assert.match(head, /text-text-3/);
+  // The subtitle is small body copy: text-text-2 keeps ≥4.5:1 on the light
+  // shell (text-text-3 measured 3.12:1 — Phase 4B acceptance, defect 3).
+  assert.match(head, /text-text-2/);
+  assert.doesNotMatch(head, /text-text-3/);
   assert.match(modal, /shadow-\[0_-8px_20px_-18px_rgba\(32,42,68,0\.45\)\]/, "foot keeps its separation shadow");
 });
 

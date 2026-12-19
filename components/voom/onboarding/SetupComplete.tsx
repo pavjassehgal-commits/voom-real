@@ -69,7 +69,7 @@ export function SetupComplete({ skipped }: { skipped: boolean }) {
       <header className="border-b border-[var(--line)] bg-white/90">
         <div className="flex h-[68px] items-center justify-between gap-4 px-4 sm:px-6">
           <VoomLogo size={30} />
-          <span className="hidden h-[4px] max-w-[340px] flex-1 rounded-full bg-[linear-gradient(90deg,#8645fa,#cc40ea)] md:block" aria-hidden="true" />
+          <span className="hidden h-[4px] max-w-[340px] flex-1 rounded-full bg-[linear-gradient(90deg,#8645fa,#b438ce)] md:block" aria-hidden="true" />
           <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--green)]"><Icon name="check" size={14} /> Setup complete</span>
         </div>
       </header>

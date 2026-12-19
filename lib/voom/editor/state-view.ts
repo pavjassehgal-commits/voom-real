@@ -33,6 +33,13 @@ export interface PostNextStepInput {
   dirty: boolean;
   busy: string | null;
   scheduled: boolean;
+  /**
+   * True only when the Instagram channel is confirmed connected. Anything
+   * else (false, null, undefined = still checking or unavailable) must never
+   * trigger an auto-publish claim — the customer is told the real next step:
+   * connect Instagram in Settings → Channels.
+   */
+  channelConnected?: boolean | null;
 }
 
 /** One sentence that names the state and the next action (UX rules 4 and 9). */
@@ -47,14 +54,27 @@ export function postEditorNextStep(input: PostNextStepInput): string {
   if (input.dirty) {
     return "You have unsaved changes. Save Draft keeps them; Save and approve stores this exact version for publishing.";
   }
+  // Auto-publish wording only for a confirmed connection — never claim Voom
+  // will publish while the channel is disconnected, unavailable or unproven.
+  const canAutoPublish = input.channelConnected === true;
   if (input.internalState === "approved" || input.internalState === "scheduled_internal" || input.internalState === "ready_to_publish") {
-    return input.scheduled
-      ? "Approved and scheduled. Voom publishes automatically at the time above — reschedule or cancel approval any time."
-      : "Approved without a date. Pick a time above to publish automatically, or cancel approval to keep editing freely.";
+    if (input.scheduled) {
+      return canAutoPublish
+        ? "Approved and scheduled. Voom publishes automatically at the time above — reschedule or cancel approval any time."
+        : "Approved and scheduled. Connect Instagram in Settings → Channels so Voom can publish it at the time above — or cancel approval to keep editing.";
+    }
+    return canAutoPublish
+      ? "Approved without a date. Pick a time above to publish automatically, or cancel approval to keep editing freely."
+      : "Approved without a date. Pick a time above, then connect Instagram in Settings → Channels so Voom can publish it.";
   }
-  return input.scheduled
-    ? "Ready to approve. Approving saves this version; Voom publishes at the time above — never before you approve."
-    : "Ready to approve. Approving saves this version; add a date above to publish automatically later.";
+  if (input.scheduled) {
+    return canAutoPublish
+      ? "Ready to approve. Approving saves this version; Voom publishes at the time above — never before you approve."
+      : "Ready to approve. Approving saves this version. Connect Instagram in Settings → Channels so Voom can publish it at the time above — never before you approve.";
+  }
+  return canAutoPublish
+    ? "Ready to approve. Approving saves this version; add a date above to publish automatically later."
+    : "Ready to approve. Approving saves this version; add a date above, then connect Instagram in Settings → Channels so Voom can publish it.";
 }
 
 /** Where a TikTok/YouTube draft sits on the shared ladder. */
