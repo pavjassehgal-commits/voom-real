@@ -21,6 +21,36 @@ export function soundEnabled(): boolean {
   }
 }
 
+/**
+ * VOOM Flight collect blip — a short E6 tick, ~90 ms. Same opt-in rule as
+ * the success chime: silent unless the owner turned sound on, and it can
+ * never throw from inside the game loop.
+ */
+export function sparkChime(): void {
+  try {
+    if (typeof window === "undefined" || !soundEnabled()) return;
+    const Ctor = window.AudioContext ?? (window as WindowWithAudio).webkitAudioContext;
+    if (!Ctor) return;
+    if (!context) context = new Ctor();
+    const ctx = context;
+    if (ctx.state === "suspended") void ctx.resume();
+    const start = ctx.currentTime;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = 1318.51;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.1, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.11);
+  } catch {
+    /* A collect sound must never break the flight. */
+  }
+}
+
 /** C5 → E5, soft sine, ~350 ms. Deliberately gentle: it plays on successes only. */
 export function successChime(): void {
   try {
