@@ -20,8 +20,11 @@ const nodeRequire = createRequire(pathToFileURL(path.join(ROOT, "package.json"))
 const STUBS = {
   "server-only": "module.exports = {};",
   "next/navigation": `
+    // Stable identities: components list routers in effect deps, and a fresh
+    // object per call would re-run those effects forever in real React.
+    const router = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} };
     export const usePathname = () => window.location.pathname;
-    export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} });
+    export const useRouter = () => router;
     export const useSearchParams = () => new URLSearchParams(window.location.search);
     export function redirect() {}
     export function notFound() { throw new Error("notFound"); }
@@ -98,8 +101,12 @@ const REQUIRE_PATTERN = /require\(\s*(["'])([^"']+)\1\s*\)/g;
 /**
  * Bundles the module graph reachable from `entrySource`, which is compiled as a
  * module at the repository root (so `@/…` and `./…` both resolve).
+ *
+ * `extraStubs` (optional) maps raw import specifiers to module source and wins
+ * over every built-in stub — journeys use it to stand in for server actions
+ * (`'use server'` proxies) and brand readers they need to control.
  */
-export function buildClientBundle(entrySource) {
+export function buildClientBundle(entrySource, extraStubs) {
   const modules = new Map(); // id -> { source, dependencies: Map<specifier, id> }
 
   function add(id, file, importerDirectory) {
@@ -143,7 +150,7 @@ export function buildClientBundle(entrySource) {
       return modules.get(id);
     }
     if (Object.hasOwn(BROWSER_BUILDS, specifier)) specifier = `@/${BROWSER_BUILDS[specifier]}`;
-    const stub = STUBS[specifier];
+    const stub = (extraStubs && Object.hasOwn(extraStubs, specifier)) ? extraStubs[specifier] : STUBS[specifier];
     if (stub) {
       const id = `stub:${specifier}`;
       const record = { id, source: stub, dependencies: new Map(), directory: importerDirectory, stub: true };

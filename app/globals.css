@@ -1080,6 +1080,26 @@ html[data-interacted] :is(.voom-shell, .voom-public) :is(button[aria-pressed="tr
 html[data-motion="reduce"] .voom-success-check,
 html[data-motion="reduce"] .voom-success-check__mark { animation: none; stroke-dashoffset: 0; }
 
+/* ── Phase 4B B2: setup step transitions and the completion moment (UX rule 8) ──
+   Steps crossfade with a small lift so navigating Back/Next feels continuous;
+   the celebration panel scales in behind a soft blur. Reduced motion (and the
+   in-app data-motion toggle) shows both instantly, in place. */
+@keyframes voom-step-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.voom-step-enter { animation: voom-step-enter 0.3s var(--motion-ease) both; }
+@keyframes voom-celebrate-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.voom-celebrate { animation: voom-celebrate-in 0.45s cubic-bezier(0.2, 0.85, 0.3, 1.05) both; }
+@media (prefers-reduced-motion: reduce) {
+  .voom-step-enter, .voom-celebrate { animation: none; }
+}
+html[data-motion="reduce"] .voom-step-enter,
+html[data-motion="reduce"] .voom-celebrate { animation: none; }
+
 /* ── Calendar: the grid slides in the direction of travel ── */
 .voom-m-slide-next { animation: voom-m-slide-next var(--motion-enter) var(--motion-ease-out) both; }
 .voom-m-slide-prev { animation: voom-m-slide-prev var(--motion-enter) var(--motion-ease-out) both; }

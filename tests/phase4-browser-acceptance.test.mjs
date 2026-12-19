@@ -968,8 +968,16 @@ function stabilizeRouterStub(html) {
   const original = "const useRouter = () => ({ push() { }, replace() { }, refresh() { }, prefetch() { }, back() { } });";
   const replacement = "const useRouter = () => (window.__stableRouter ||= { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} });";
   const updated = html.replace(original, replacement);
-  assert.notEqual(updated, html, "expected next/navigation useRouter stub in compiled client bundle");
-  return updated;
+  if (updated !== html) return updated;
+  // The harness stub is now a stable module-level reference at the source
+  // (tests/helpers/client-bundle.mjs), so the compiled bundle needs no patch —
+  // prove that is what shipped before relying on it.
+  assert.match(
+    html,
+    /const router = \{ push\(\) \{ \}, replace\(\) \{ \}, refresh\(\) \{ \}, prefetch\(\) \{ \}, back\(\) \{ \} \}/,
+    "expected a stable next/navigation router stub in compiled client bundle",
+  );
+  return html;
 }
 
 test("Phase 4 browser: ThreeScreenOnboarding progressbar steps 1-3 & offerings comma preservation", async (t) => {
