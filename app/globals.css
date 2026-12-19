@@ -27,6 +27,8 @@
   --bg-soft: #f1f3f8;
   --surface: rgba(255, 255, 255, 0.82);
   --surface-2: rgba(247, 248, 252, 0.88);
+  --surface-solid: #ffffff;
+  --surface-2-solid: #f7f8fc;
   --surface-3: rgba(237, 240, 247, 0.92);
   --surface-hover: rgba(239, 242, 250, 0.96);
 
@@ -192,6 +194,8 @@
   --bg-soft: #0b0e19;
   --surface: #121624;
   --surface-2: #181d2d;
+  --surface-solid: #121624;
+  --surface-2-solid: #181d2d;
   --surface-3: #23293d;
   --surface-hover: #282e45;
 
@@ -627,15 +631,25 @@ body::before {
 /* `.voom-public` (homepage, log in, sign up, setup) shares the same tokens
    but stays light: the Figma has no dark design for these screens. */
 .voom-shell,
-.voom-public {
+.voom-public,
+/* Portaled surfaces (ModalHost backdrop, dropdown menus, drawers) live
+   outside the shell in the DOM — they inherit the same design tokens so
+   primary buttons, fields and cards never render on undefined variables. */
+.voom-portal {
   --font-public-sans: var(--font-dm-sans);
   --font-bricolage: var(--font-dm-sans);
   font-family: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Portals also inherit the shell's text color, not the legacy root one. */
+  color: var(--text);
 
   --bg: #f6f6f7;
   --bg-soft: #f2f2f5;
   --surface: #fdfcfd;
   --surface-2: #f7f7fa;
+  /* Opaque siblings of --surface/--surface-2 for sticky chrome: content
+     scrolling beneath must never bleed through (modal head/foot). */
+  --surface-solid: #fdfcfd;
+  --surface-2-solid: #f7f7fa;
   --surface-3: #f0eff5;
   --surface-hover: #f4f3fa;
 
@@ -694,11 +708,14 @@ body::before {
   --topbar-line: #e8e9ef;
 }
 
-:root[data-theme="dark"] .voom-shell {
+:root[data-theme="dark"] .voom-shell,
+:root[data-theme="dark"] .voom-portal {
   --bg: #0c0d13;
   --bg-soft: #101119;
   --surface: #15161f;
   --surface-2: #1b1c27;
+  --surface-solid: #15161f;
+  --surface-2-solid: #1b1c27;
   --surface-3: #232433;
   --surface-hover: #20212e;
   --line: #272838;
@@ -768,14 +785,16 @@ body:has(.voom-public) { background: #f6f6f7; color: #1a1f30; }
 .voom-create-btn { background: var(--create); }
 .voom-hero-card { background: var(--hero); }
 .voom-shell .voom-card,
-.voom-public .voom-card {
+.voom-public .voom-card,
+.voom-portal .voom-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 22px;
   box-shadow: var(--shadow-sm);
 }
 .voom-shell .voom-tile,
-.voom-public .voom-tile {
+.voom-public .voom-tile,
+.voom-portal .voom-tile {
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1023,18 +1042,18 @@ body:has([data-toast-clearance]) .voom-toast-host { bottom: calc(86px + env(safe
 .voom-page-enter > * > :nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
 
 /* ── Press feedback: every button and button-like link in the app ── */
-:is(.voom-shell, .voom-public, .voom-motion) :is(button, a[role="button"], .voom-create-btn):not(:disabled) {
+:is(.voom-shell, .voom-public, .voom-motion, .voom-portal) :is(button, a[role="button"], .voom-create-btn):not(:disabled) {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform, filter;
   transition-duration: var(--motion-control);
   transition-timing-function: var(--motion-ease);
 }
 :is(.voom-shell, .voom-public, .voom-motion) :is(button, a[role="button"]):not(:disabled):active,
-:is(.voom-shell, .voom-public) a.voom-create-btn:active {
+:is(.voom-shell, .voom-public, .voom-portal) a.voom-create-btn:active {
   transform: scale(var(--motion-press-scale));
   transition-duration: var(--motion-press);
 }
 /* Primary (gradient) actions lift slightly on hover. */
-:is(.voom-shell, .voom-public) :is(a, button).voom-create-btn:not(:disabled):hover { transform: translateY(-1px); filter: brightness(1.04); }
+:is(.voom-shell, .voom-public, .voom-portal) :is(a, button).voom-create-btn:not(:disabled):hover { transform: translateY(-1px); filter: brightness(1.04); }
 
 /* ── Interactive cards: lift on hover, settle on press ── */
 .voom-shell :is(a.voom-card, button.voom-card, a.voom-tile, button.voom-tile) {

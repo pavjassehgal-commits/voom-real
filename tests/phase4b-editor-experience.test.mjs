@@ -507,10 +507,10 @@ test("modal chrome keeps the primary actions visible while the body scrolls", ()
   const headAt = modal.indexOf("export function ModalHead");
   assert.ok(footAt > 0 && headAt > 0, "modal chrome functions present");
   assert.match(modal.slice(footAt, footAt + 500), /sticky bottom-0/);
-  // Opaque bar — var(--surface*) is translucent and would bleed body copy.
-  assert.match(modal.slice(footAt, footAt + 600), /bg-\[#f7f8fc\]/);
+  // Opaque bar — the sticky foot/head use the opaque theme-aware siblings.
+  assert.match(modal.slice(footAt, footAt + 600), /bg-\[var\(--surface-2-solid\)\]/, "sticky foot is opaque and theme-aware");
   assert.match(modal.slice(headAt, headAt + 600), /sticky top-0/);
-  assert.match(modal.slice(headAt, headAt + 600), /bg-white/);
+  assert.match(modal.slice(headAt, headAt + 600), /bg-\[var\(--surface-solid\)\]/, "sticky head is opaque and theme-aware");
   // Escape opt-out pin from phase4-customer-experience must stay.
   assert.match(modal, /\[data-escape-close='false'\]/);
   assert.match(modal, /document\.body\.style\.overflow = "hidden"/);
