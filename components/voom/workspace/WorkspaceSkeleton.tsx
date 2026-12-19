@@ -11,9 +11,11 @@ import { cx } from "@/lib/voom/cx";
  * numbers, names, statuses or dates — only neutral placeholder geometry.
  */
 function Block({ className }: { className?: string }) {
+  // B3: a brand shimmer sweep instead of a flat pulse — same neutral geometry,
+  // no invented content; reduced motion (and the in-app toggle) shows it static.
   return (
     <div
-      className={cx("animate-pulse rounded-[10px] bg-surface-2 ring-1 ring-line motion-reduce:animate-none", className)}
+      className={cx("voom-shimmer rounded-[10px] bg-surface-2 ring-1 ring-line", className)}
       aria-hidden="true"
     />
   );

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
+import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 
 /**
  * The MARA video generation panel for Post Studio (Reel / Story video).
@@ -154,6 +155,14 @@ export function GenerationPanel({
 
   const stepIndex = stepIndexFor(phase);
   const failed = phase === "failed" || phase === "cancelled";
+  // B3: rotating waiting copy keyed to the REAL job phase — words only, never
+  // percentages or invented completion times (the static facts stay below).
+  const WAITING_BY_PHASE: Record<string, readonly string[]> = {
+    preparing: ["Starting your video job…", "Reading your brand and plan…", "Preparing the direction…"],
+    generating: ["Rendering with the video provider…", "Your current asset stays untouched…", "Nothing replaces it until a new video validates…"],
+    processing: ["Fetching the finished video…", "Checking format, frame and length…", "Attaching it to your draft…"],
+  };
+  const waitingMessages = active ? WAITING_BY_PHASE[phase] ?? null : null;
 
   return (
     <div className="rounded-2xl border border-brand/30 bg-surface p-4">
@@ -202,6 +211,7 @@ export function GenerationPanel({
           Voom is downloading the video and checking it (format, 9:16 frame, length) before attaching it.
         </p>
       ) : null}
+      {waitingMessages ? <WaitingMessage messages={waitingMessages} className="mt-2" /> : null}
       {failed ? <p className="mt-3 text-[12.5px] leading-relaxed text-text-2">{generation?.safeError ?? "Generation didn't finish."}</p> : null}
 
       {phase === "ready" && generation?.previewUrl ? (

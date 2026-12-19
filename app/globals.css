@@ -1100,6 +1100,34 @@ html[data-motion="reduce"] .voom-success-check__mark { animation: none; stroke-d
 html[data-motion="reduce"] .voom-step-enter,
 html[data-motion="reduce"] .voom-celebrate { animation: none; }
 
+/* ── Phase 4B B3: waiting skeleton + live dot (UX rules 3/8) ──
+   The shimmer sweeps once per cycle over neutral geometry; the dot pulses as
+   a "something is happening" cue. Both stop under reduced motion / the
+   in-app Motion toggle — waiting feedback never fights the customer's
+   settings or their workflow. */
+@keyframes voom-shimmer-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.voom-shimmer { position: relative; overflow: hidden; }
+.voom-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: voom-shimmer-sweep 1.4s ease-in-out infinite;
+}
+.voom-busy-dot { animation: voom-busy-pulse 1.2s ease-in-out infinite; }
+@keyframes voom-busy-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voom-shimmer::after, .voom-busy-dot { animation: none; }
+}
+html[data-motion="reduce"] .voom-shimmer::after,
+html[data-motion="reduce"] .voom-busy-dot { animation: none; }
+
 /* ── Calendar: the grid slides in the direction of travel ── */
 .voom-m-slide-next { animation: voom-m-slide-next var(--motion-enter) var(--motion-ease-out) both; }
 .voom-m-slide-prev { animation: voom-m-slide-prev var(--motion-enter) var(--motion-ease-out) both; }

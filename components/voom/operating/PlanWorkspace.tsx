@@ -26,6 +26,7 @@ import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/work
 import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
+import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 
 /**
  * The preview control is a developer/test-only affordance. It stays available
@@ -192,6 +193,7 @@ export function PlanWorkspace({
     <div className="min-w-0">
       {attentionError && <p role="alert">{attentionError} <button type="button" onClick={() => void reader.refresh()} className="underline">Retry attention</button></p>}
       {attentionPending && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
+      {busy ? <WaitingMessage set="plan" className="mt-1 mb-1" /> : null}
       <PageHeader
         title="Your next 7 days, planned."
         subtitle={snapshot.items.length
