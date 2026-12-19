@@ -7,6 +7,11 @@ import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
 import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { editorRulesFor } from "@/lib/voom/editor/channel-rules";
+import { LINKEDIN_LADDER, linkedinLadderStep } from "@/lib/voom/editor/state-view";
+import { StateLadder } from "@/components/voom/editor/EditorState";
+import { SuccessCheck } from "@/components/voom/feedback/SuccessCheck";
+import { successChime } from "@/lib/voom/sound";
+import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 
 /**
  * Wave 2.3 — LinkedIn in the shared editor.
@@ -51,6 +56,14 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  /** Milestone confirmation (save/approve): animated check + optional chime. */
+  const [celebration, setCelebration] = useState("");
+
+  function celebrate(message: string) {
+    setCelebration(message);
+    successChime();
+    haptic("success", beginHapticGesture());
+  }
 
   /** keepTyping: refresh saved authority without replacing what is being typed. */
   const load = useCallback(async (keepTyping = false) => {
@@ -81,11 +94,13 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  async function act(name: string, action: () => Promise<string>) {
+  async function act(name: string, action: () => Promise<string>, options: { celebrate?: boolean } = {}) {
     if (busy) return;
-    setBusy(name); setError(""); setNotice("");
+    setBusy(name); setError(""); setNotice(""); setCelebration("");
     try {
-      setNotice(await action());
+      const message = await action();
+      if (options.celebrate) celebrate(message);
+      else setNotice(message);
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
@@ -181,6 +196,20 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
         {failureDetail ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{failureDetail}</div> : null}
         {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
         {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
+        {celebration ? (
+          <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
+            <SuccessCheck size={18} className="mt-0.5" />
+            <span>{celebration}</span>
+          </div>
+        ) : null}
+        {/* State first: the ladder shows where this post is before any button (UX rule 4). */}
+        <div className="mb-3">
+          <StateLadder
+            steps={LINKEDIN_LADDER}
+            current={linkedinLadderStep({ jobStatus: job?.status ?? null, status: draft.status })}
+            note={rejected ? "Rejected" : undefined}
+          />
+        </div>
         <div className="mb-3 flex flex-wrap gap-2">
           <Tag tone="t-grey">LinkedIn</Tag>
           <Tag tone={statusTone}>{statusLabel}</Tag>
@@ -221,7 +250,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
             await load(true);
             setScheduleTouched(false);
             return result.message ?? "Saved. Review and approve this version before publishing.";
-          })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
+          }, { celebrate: true })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
           <Btn variant="primary" disabled={busy !== null || Boolean(blocker)} onClick={() => void act("approve", async () => {
             if (!connection?.id || !connection.memberSub) throw new Error("Connect LinkedIn before approving.");
             const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -230,7 +259,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
                 scheduledAt: editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at) }) });
             await load(true);
             return result.message ?? "Approved in Voom. Nothing is Published until LinkedIn confirms.";
-          })}>{busy === "approve" ? "Approving…" : schedule ? "Approve and schedule" : "Approve and post now"}</Btn>
+          }, { celebrate: true })}>{busy === "approve" ? "Approving…" : schedule ? "Approve and schedule" : "Approve and post now"}</Btn>
         </div>
       </ModalFoot>
     </ModalShell>

@@ -6,8 +6,11 @@ import { checkSchedule } from "@/lib/voom/schedule-guard";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { DEFAULT_TIMEZONE, localDate, localMinutes } from "@/lib/voom/timezone";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/voom/icons";
+import { SuccessCheck } from "@/components/voom/feedback/SuccessCheck";
+import { successChime } from "@/lib/voom/sound";
+import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import { CANCELLED_APPROVAL_EXPLANATION, isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
@@ -42,6 +45,9 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
   }, [draft.scheduledAt, draft.timeZone]);
   const [busy, setBusy] = useState<"save" | "schedule" | null>(null);
   const [error, setError] = useState("");
+  /** Validation shown beside the date/time input — a click never fails silently (UX rule 9). */
+  const [fieldError, setFieldError] = useState("");
+  const timeRef = useRef<HTMLInputElement>(null);
   const [done, setDone] = useState<{ at: string } | null>(null);
 
   const approvalCancelled = isInstagramApprovalCancelled(draft);
@@ -61,6 +67,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
   }
 
   async function saveDraft() {
+    if (busy !== null) return;
     setBusy("save"); setError("");
     try {
       await patch({ scheduledAt: iso, contentVersion: draft.contentVersion });
@@ -72,8 +79,23 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
     }
   }
 
+  /** Guide the click to the field that needs fixing instead of doing nothing. */
+  function refuseInvalidTime(): boolean {
+    if (when !== "pick") return false;
+    let message = "";
+    if (!local) message = "Pick a date and time first.";
+    else if (scheduleCheck && !scheduleCheck.ok) message = scheduleCheck.error;
+    else if (!iso) message = "Choose a valid date and time.";
+    if (!message) { setFieldError(""); return false; }
+    setFieldError(message);
+    timeRef.current?.focus();
+    return true;
+  }
+
   async function schedule() {
-    if (approvalCancelled || !iso) return;
+    if (busy !== null || approvalCancelled) return;
+    if (refuseInvalidTime()) return;
+    if (!iso) return; // no resolved instant (only reachable when Voom picks the next slot)
     setBusy("schedule"); setError("");
     if (!isInstagram) {
       // Save the chosen time, then confirm privacy/consent in the publishing editor.
@@ -92,6 +114,8 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       await scheduleReviewedPost(patch, { contentVersion: draft.contentVersion, scheduledAt: draft.scheduledAt, publishAt: iso });
       window.dispatchEvent(new Event("voom:data-changed"));
       setDone({ at: iso });
+      successChime();
+      haptic("success", beginHapticGesture());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't schedule that. Please retry.");
     } finally {
@@ -113,8 +137,9 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
             <h2 id="schedule-when" className="text-[17px] font-semibold text-text">When should it go out?</h2>
             <div className="mt-4 grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="When">
               <Option selected={when === "pick"} onSelect={() => setWhen("pick")} title="Pick a date and time" detail="Voom publishes at this time once approved.">
-                <input type="datetime-local" value={local} onChange={(event) => { setLocal(event.target.value); setWhen("pick"); }}
-                  aria-label="Date and time" className={cx(BTN.field, "mt-3 w-full")} />
+                <input ref={timeRef} type="datetime-local" value={local} onChange={(event) => { setLocal(event.target.value); setWhen("pick"); setFieldError(""); }}
+                  aria-label="Date and time" aria-invalid={fieldError ? "true" : undefined} className={cx(BTN.field, "mt-3 w-full")} />
+                {fieldError ? <p role="alert" className="mt-2 text-[13px] font-medium leading-relaxed text-[var(--red)]">{fieldError}</p> : null}
               </Option>
               <Option selected={when === "unscheduled"} onSelect={() => setWhen("unscheduled")} title="Keep it unscheduled" detail={approvalCancelled ? "Save without a date. Approval remains cancelled." : "Stays in Content › Drafts with no date. Save it as a draft."} />
             </div>
@@ -211,7 +236,7 @@ function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string
   return (
     <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="scheduled-title">
       <div className="w-full max-w-[480px] rounded-[24px] bg-surface p-6 text-center shadow-[var(--shadow-lg)] sm:p-7">
-        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--green-soft)] text-[var(--green)]"><Icon name="check" size={22} /></span>
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--green-soft)] text-[var(--green)]"><SuccessCheck size={30} /></span>
         <h2 id="scheduled-title" className="mt-4 text-[22px] font-bold leading-tight tracking-[-0.03em] text-text">Scheduled for {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)}</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-2">Your {draft.typeLabel} will publish to {CHANNEL_NAME[draft.channel]}. It shows “Published” only after {CHANNEL_NAME[draft.channel]} confirms.</p>
         <div className="mt-4 flex items-center justify-between rounded-[14px] border border-line px-4 py-3">

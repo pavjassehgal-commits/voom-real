@@ -13,6 +13,11 @@ import { GenerationPanel, type ClientGeneration } from "./GenerationPanel";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { primaryApproveLabel } from "@/lib/voom/editor/channel-rules";
 import { UNAVAILABLE_CHANGE_PORT, type ChangeRequestPort } from "@/lib/voom/editor/change-request";
+import { PUBLISH_LADDER, postEditorNextStep, postLadderStep } from "@/lib/voom/editor/state-view";
+import { StateLadder } from "@/components/voom/editor/EditorState";
+import { SuccessCheck } from "@/components/voom/feedback/SuccessCheck";
+import { successChime } from "@/lib/voom/sound";
+import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { VersionStrip, type StripVersion } from "@/components/voom/editor/VersionStrip";
 import { ChangeBox } from "@/components/voom/editor/ChangeBox";
 
@@ -76,6 +81,11 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const [post, setPost] = useState<Post | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  /** Milestone confirmation (save/approve): animated check + optional chime. */
+  const [celebration, setCelebration] = useState("");
+  /** Schedule validation shown beside the date field, not only in a top banner. */
+  const [fieldError, setFieldError] = useState("");
+  const dateRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [concept, setConcept] = useState("");
   const [caption, setCaption] = useState("");
@@ -286,10 +296,18 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     }
   }
 
+  /** Milestone moments celebrate once: check animation, haptic, optional chime (UX rule 8). */
+  function celebrate(message: string) {
+    setCelebration(message);
+    successChime();
+    haptic("success", beginHapticGesture());
+  }
+
   async function send(url: string, init: RequestInit | undefined, action: string, okMessage: string) {
     setBusy(action);
     setError("");
     setNotice("");
+    setCelebration("");
     try {
       const response = await fetch(url, init);
       const body = (await response.json().catch(() => ({}))) as { post?: Post; error?: string; code?: string; requestId?: string; message?: string; disclosure?: string };
@@ -317,7 +335,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       const message = action === "save" && body.post?.status === "rejected"
         ? "Changes saved. Approval remains cancelled."
         : body.message ?? okMessage;
-      setNotice(`${message}${body.disclosure ? ` ${body.disclosure}` : ""}`);
+      const full = `${message}${body.disclosure ? ` ${body.disclosure}` : ""}`;
+      // Save and approve are milestones; routine media/format actions stay quiet notices.
+      if (action === "save" || action === "approve") celebrate(full);
+      else setNotice(full);
       if (action === "cancel") window.dispatchEvent(new Event("voom:data-changed"));
       onChanged?.();
     } catch (reason) {
@@ -377,7 +398,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
    * fails, nothing is approved.
    */
   async function approveReviewedPost() {
-    if (!post) return;
+    if (!post || busy !== null) return;
     if (approvalCancelled) {
       setError(cancelledExplanation);
       return;
@@ -399,7 +420,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         onChanged?.();
         if (body.post.status === "approved") {
           // A schedule-only change of an approved post keeps the owner's approval.
-          setNotice("Rescheduled. Your approval still covers this post.");
+          celebrate("Rescheduled. Your approval still covers this post.");
           setBusy(null);
           return;
         }
@@ -416,12 +437,15 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   }
 
   function validatedSchedule(): { body: string; ok: true } | { body: null; ok: false } {
-    if (!date) return { ok: true, body: JSON.stringify(savePayload(null)) };
+    if (!date) { setFieldError(""); return { ok: true, body: JSON.stringify(savePayload(null)) }; }
     const check = checkSchedule({ date, time, timeZone: businessTimeZone, original: post?.scheduledAt });
     if (!check.ok) {
-      setError(check.error);
+      // UX rule 9: the message sits beside the date field and takes focus.
+      setFieldError(check.error);
+      dateRef.current?.focus();
       return { ok: false, body: null };
     }
+    setFieldError("");
     return { ok: true, body: JSON.stringify(savePayload(check.publishAt)) };
   }
 
@@ -443,8 +467,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   }
 
   function submitSave() {
+    if (busy !== null) return;
     setError("");
     setNotice("");
+    setCelebration("");
     const attempt = validatedSchedule();
     if (!attempt.ok) return;
     void send(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: attempt.body }, "save", "Saved as a draft.");
@@ -500,6 +526,15 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const formatChoices = post?.kind === "story" ? (["9:16"] as PostFormat[]) : (POST_FORMATS as readonly PostFormat[]).filter((value) => value !== "9:16");
 
   const isDirty = Boolean(post && hasUnsavedEdits());
+  const nextStep = post
+    ? postEditorNextStep({
+        internalState: post.internalState,
+        approvalCancelled,
+        dirty: isDirty,
+        busy,
+        scheduled: Boolean(post.scheduledAt),
+      })
+    : "";
   useEffect(() => {
     if (!isDirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -526,7 +561,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
               <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
               {post ? <Tag tone={approvalCancelled ? "t-grey" : STATE_TONE[post.internalState]}>{approvalCancelled ? "Approval cancelled" : post.internalStateLabel}</Tag> : null}
               {post ? <Tag tone="t-grey">{post.originLabel}</Tag> : null}
-              {post ? <Tag tone={isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag> : null}
+              {post ? <Tag tone={busy === "save" || busy === "approve" ? "t-brand" : isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : busy === "approve" ? "Approving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag> : null}
             </span>
             <div>{concept || "Untitled"}</div>
           </>
@@ -560,6 +595,22 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         {notice ? (
           <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
             {notice}
+          </div>
+        ) : null}
+        {celebration ? (
+          <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
+            <SuccessCheck size={18} className="mt-0.5" />
+            <span>{celebration}</span>
+          </div>
+        ) : null}
+        {/* State first: the ladder and the next action sit above everything (UX rule 4). */}
+        {post ? (
+          <div className="mb-4">
+            <StateLadder steps={PUBLISH_LADDER} current={postLadderStep({ internalState: post.internalState, approvalCancelled })} note={approvalCancelled ? "Approval cancelled" : undefined} />
+            <p role="status" className="mt-2 flex items-start gap-2 rounded-[12px] border border-[var(--brand-line)] bg-[var(--brand-soft)] px-3 py-2 text-[12.5px] leading-relaxed text-text">
+              <Icon name="spark" size={13} className="mt-0.5 shrink-0 text-[var(--brand-ink)]" />
+              <span>{nextStep}</span>
+            </p>
           </div>
         ) : null}
         {!post && !error ? <div className="py-10 text-center text-sm text-text-3">Loading this post…</div> : null}
@@ -807,17 +858,17 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                 </>
               )}
               <div className="grid gap-2.5 sm:grid-cols-2">
-                <Field label="Schedule date" hint={date === minScheduleDate(new Date(), businessTimeZone) ? "Today — pick a time later than now." : undefined}>
-                  <Input type="date" value={date} min={minScheduleDate(new Date(), businessTimeZone)} onChange={(event) => { setDate(event.target.value); setError(""); }} />
+                <Field label="Schedule date" error={fieldError || undefined} hint={date === minScheduleDate(new Date(), businessTimeZone) ? "Today — pick a time later than now." : undefined}>
+                  <Input ref={dateRef} type="date" value={date} min={minScheduleDate(new Date(), businessTimeZone)} onChange={(event) => { setDate(event.target.value); setError(""); setFieldError(""); }} />
                 </Field>
                 <Field label="Time">
-                  <Input type="time" value={time} min={date ? (minScheduleTime(date, new Date(), businessTimeZone) ?? undefined) : undefined} onChange={(event) => { setTime(event.target.value); setError(""); }} />
+                  <Input type="time" value={time} min={date ? (minScheduleTime(date, new Date(), businessTimeZone) ?? undefined) : undefined} onChange={(event) => { setTime(event.target.value); setError(""); setFieldError(""); }} />
                 </Field>
               </div>
 
               <Card className="border-line bg-surface-2 p-3">
                 <p className="text-[11.5px] leading-relaxed text-text-3">
-                  <b className="text-text-2">How Voom labels this:</b> Draft → Approved → Scheduled → Publishing → Published. With a schedule set and a visual stored, approving lets Voom publish to your connected Instagram account automatically at that time — never before you approve.
+                  Approving never publishes immediately: with a date set and a visual stored, Voom publishes to your connected Instagram account automatically at that time — and only after you approve.
                 </p>
               </Card>
             </div>

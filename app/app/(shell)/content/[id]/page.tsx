@@ -39,8 +39,8 @@ const BUCKET_LABELS: Record<string, string> = { drafts: "Drafts", scheduled: "Sc
 /**
  * Content · Post detail (Figma "32 — Content · Post detail", Keep).
  * Read-only over the post's own record, its durable queue row and stored
- * measurements; Edit / Reschedule open the existing editor, which owns every
- * approval and scheduling rule.
+ * measurements; Edit opens the existing editor, which owns every approval and
+ * scheduling rule and reflects the post's current state.
  */
 export default async function ContentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -157,7 +157,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
               <Icon name="bars" size={14} /> View in Results
             </Link>
           )}
-          <ContentDetailActions id={item.id} editor={item.editor} canReschedule={item.bucket !== "published"} />
+          <ContentDetailActions id={item.id} editor={item.editor} />
         </div>
       </header>
 
@@ -291,7 +291,7 @@ const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTu
 
 /**
  * LinkedIn text post detail (Track A8a). Read-only: the post's own words and
- * the state from the LinkedIn queue; Edit / Reschedule open the existing
+ * the state from the LinkedIn queue; Edit opens the existing
  * LinkedIn editor, which owns every approval and scheduling rule.
  */
 function LinkedInDetail({ item, timeZone }: { item: ContentItem; timeZone: string }) {
@@ -313,7 +313,7 @@ function LinkedInDetail({ item, timeZone }: { item: ContentItem; timeZone: strin
             <span className="flex items-center gap-1.5">· <ChannelGlyph channel="linkedin" size={16} /> {item.typeLabel}</span>
           </div>
         </div>
-        <ContentDetailActions id={item.id} editor="linkedin" canReschedule={item.bucket !== "published"} />
+        <ContentDetailActions id={item.id} editor="linkedin" />
       </header>
       {item.failureMessage && <p role="status" className="mb-5 rounded-[14px] border border-line bg-surface px-4 py-3 text-[14px] text-text">{item.failureMessage}</p>}
       <section className="voom-card p-5 sm:p-6" aria-labelledby="detail-linkedin-text">
