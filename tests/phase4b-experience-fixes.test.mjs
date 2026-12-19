@@ -102,6 +102,10 @@ test("the editor only claims auto-publish for a confirmed channel and renames th
   assert.match(editor, /useIgConnectedOptional\(\)/);
   assert.match(editor, /"Connect to publish"/);
   assert.match(editor, /post\.internalState === "scheduled_internal" \|\| post\.internalState === "ready_to_publish"/);
+  // The disconnected chip wears amber (action needed), never the green
+  // "all good" tone the scheduled states otherwise carry.
+  assert.match(editor, /stateChipNeedsConnect \? "t-amber"/);
+  assert.match(editor, /Boolean\(\s*post && !approvalCancelled && !igConnected/);
   // Outside the confirmed-connected branch the auto-publish words are unreachable.
   const stateView = read("lib/voom/editor/state-view.ts");
   assert.match(stateView, /input\.channelConnected === true/);
@@ -149,14 +153,20 @@ test("VOOM Flight portals to document.body with voom-portal tokens and owns Esca
   assert.match(panel, /if \(!jobInFlight\) setFlightOpen\(false\)/);
 });
 
-// ── Defect 4: generation step chips never clip their labels ──────────────────
+// ── Defect 4: generation step chips never clip or split their labels ─────────
 test("generation step chips fit every phase word at mobile and desktop widths", () => {
-  assert.match(panel, /grid grid-cols-2 gap-1\.5 sm:grid-cols-4/, "narrow screens use two columns");
+  // Layout follows the PANEL's container width (the editor's media column can
+  // be ~266px even on a wide viewport), not the browser viewport.
+  assert.match(panel, /@container/, "the panel establishes its own container");
+  assert.match(panel, /grid grid-cols-2 gap-1\.5 @md:grid-cols-4/,
+    "two columns by default; four only when the container itself is wide");
   const chipLine = panel.split("\n").find((row) => row.includes("rounded-lg border px-1.5 py-1.5 text-center"));
   assert.ok(chipLine, "chip sizing class exists");
   assert.match(chipLine, /text-\[10px\]/);
   assert.match(chipLine, /tracking-tight/);
-  assert.match(chipLine, /break-words/);
+  // A phase word stays whole on one line — never "GENERATIN" + "G".
+  assert.match(chipLine, /whitespace-nowrap/, "phase words never wrap");
+  assert.doesNotMatch(chipLine, /break-words/, "no mid-word breaking");
   assert.match(chipLine, /sm:text-\[10\.5px\]/);
   assert.match(chipLine, /uppercase/, "the four-step uppercase style is preserved");
 });
