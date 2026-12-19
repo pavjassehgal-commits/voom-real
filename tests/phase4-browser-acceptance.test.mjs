@@ -177,16 +177,16 @@ test("Phase 4 browser: PostOnceConnectCard states, error recovery, daily limits,
     __statusMode = "reconnect";
     const retryBtn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Retry");
     retryBtn.click();
-    await __waitFor(() => text().includes("Needs reconnecting") && text().includes("Reconnect through PostOnce"), 3000, "reconnect");
+    await __waitFor(() => text().includes("Needs reconnecting") && text().includes("Reconnect TikTok"), 3000, "reconnect");
     const hasLimitSummary = /1.*3.*10|Free.*1.*Pro.*3.*Max.*10/s.test(text());
 
     __statusMode = "connected";
     __remount("?postonce=connected");
-    await __waitFor(() => text().includes("@ada_shop") && text().includes("TikTok is connected through PostOnce"), 3000, "connected");
+    await __waitFor(() => text().includes("@ada_shop") && text().includes("TikTok is connected"), 3000, "connected");
     await __sleep(40);
     const dataChangedFired = window.__dataChangedCount >= 1;
 
-    const reconnectBtn = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Reconnect through PostOnce"));
+    const reconnectBtn = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Reconnect TikTok"));
     reconnectBtn.click();
     await __waitFor(() => text().includes("couldn't start") && !reconnectBtn.disabled, 3000, "evil url refused");
     const stayedLocal = location.pathname === "/app/connections";

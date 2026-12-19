@@ -73,7 +73,7 @@ type Loaded =
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 const POSTONCE_SHEET_ERRORS: Record<PostOnceSheetErrorCode, [string, number]> = {
-  postonce_not_connected: ["Connect TikTok through PostOnce to post this video this way.", 409],
+  postonce_not_connected: ["Connect your TikTok account to post this video.", 409],
   postonce_reconnect: ["Your PostOnce TikTok connection needs attention. Reconnect it in TikTok settings to continue.", 409],
   postonce_busy: ["PostOnce is busy right now. Please try again in a minute.", 503],
   postonce_unavailable: ["Voom couldn't reach PostOnce for your TikTok account details. Please retry.", 503],

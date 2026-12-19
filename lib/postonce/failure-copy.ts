@@ -14,7 +14,7 @@ const ALLOWED_TIKTOK_HOSTS = new Set([
 
 /** Plain daily-limit note reflecting Free 1 / Pro 3 / Max 10 (rolling 24h, capped by operator ceiling). */
 export const POSTONCE_DAILY_LIMIT_SUMMARY =
-  "Daily TikTok limit through PostOnce: up to 1 post per 24 hours on Free, 3 on Pro, and 10 on Max (within your workspace's active safety ceiling).";
+  "Daily TikTok limit: up to 1 post per 24 hours on Free, 3 on Pro, and 10 on Max (within your workspace's active safety ceiling).";
 
 const FAILURE_MESSAGES: Record<string, string> = {
   daily_send_limit_reached:

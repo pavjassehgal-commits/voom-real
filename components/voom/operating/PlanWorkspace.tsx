@@ -216,7 +216,7 @@ export function PlanWorkspace({
       {snapshot.selectedChannels.length === 0 && (
         <div role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">
           <p className="font-semibold">Choose your marketing channels</p>
-          <p className="mt-0.5 text-text-2">Select at least one social channel before building your Marketing Plan. <Link href="/app/settings" className="font-semibold underline">Update channel preferences</Link>.</p>
+          <p className="mt-0.5 text-text-2">Select at least one social channel before building your plan. <Link href="/app/settings" className="font-semibold underline">Update channel preferences</Link>.</p>
         </div>
       )}
 
@@ -346,7 +346,6 @@ export function PlanWorkspace({
               <p className="text-[14px] font-semibold text-[var(--coral)]">{uncoveredInHorizon.length} uncovered date{uncoveredInHorizon.length === 1 ? "" : "s"} in this horizon</p>
               <p className="mt-1 text-[13.5px] leading-relaxed text-text-2">{uncoveredInHorizon.map((day) => day.label).join(" · ")} — Voom has no executable item on these dates. Replenish asks the existing rolling planner to fill them.</p>
             </div>
-            <button type="button" className={BTN.outline} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} /> Replenish plan</button>
           </div>
         )}
       </section>

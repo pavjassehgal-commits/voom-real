@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
+import { CREDIT_COSTS } from "@/lib/billing/credits";
 
 /**
  * The MARA video generation panel for Post Studio (Reel / Story video).
@@ -172,7 +173,7 @@ export function GenerationPanel({
         </span>
         <div>
           <b className="text-[13.5px]">MARA {kind === "reel" ? "Reel" : "Story"} video</b>
-          <p className="text-[11px] text-text-3">9:16 · stored privately in Voom · nothing published</p>
+          <p className="text-[11px] text-text-3">9:16 · {CREDIT_COSTS.video} credits per video · stored privately in Voom · nothing published</p>
         </div>
       </div>
 
@@ -244,7 +245,7 @@ export function GenerationPanel({
       {generation?.status === "queued" && !preparing ? (
         <div className="mt-3 flex justify-center">
           <Btn size="sm" variant="ghost" disabled={action !== null} onClick={() => void cancel()}>
-            {action === "cancel" ? "Cancelling…" : "Cancel (nothing started yet)"}
+            {action === "cancel" ? "Cancelling…" : "Cancel"}
           </Btn>
         </div>
       ) : null}

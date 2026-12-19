@@ -263,7 +263,7 @@ function MaraInsight({ report }: { report: PerformanceReport }) {
         MARA reads exactly these measured signals — with the sample size and confidence — when it plans your next 7 days.
         They are advisory evidence, never a rule.
       </p>
-      <Link href="/app/plan" className={cx(BTN.outline, "mt-auto w-full")} style={{ marginTop: "1rem" }}>Open Marketing Plan <Icon name="arrow" size={14} /></Link>
+      <Link href="/app/plan" className={cx(BTN.outline, "mt-auto w-full")} style={{ marginTop: "1rem" }}>Open plan <Icon name="arrow" size={14} /></Link>
     </section>
   );
 }
@@ -452,7 +452,7 @@ function EmptyPerformanceState({ report }: { report: PerformanceReport }) {
             : "Voom measures only content it has actually published and Meta has confirmed with a real media id. Approve and schedule content from your plan and its real results will appear here."}
         </p>
       </div>
-      <Link href={waiting ? LIBRARY_CALENDAR_HREF : "/app/plan"} className={BTN.outline}>{waiting ? "Open calendar" : "Open Marketing Plan"}</Link>
+      <Link href={waiting ? LIBRARY_CALENDAR_HREF : "/app/plan"} className={BTN.outline}>{waiting ? "Open calendar" : "Open plan"}</Link>
     </section>
   );
 }

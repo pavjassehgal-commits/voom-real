@@ -193,7 +193,7 @@ test('CONNECT start: refused on any host other than the registered callback orig
     const response = await connectRoute.POST(new Request(`${host}/api/integrations/postonce/connect`, { method: 'POST', headers: { origin: host } }));
     const body = await response.json();
     assert.equal(response.status, 409, host);
-    assert.deepEqual(body, { error: 'Open Voom at https://voom.test to connect TikTok through PostOnce.', code: 'postonce_wrong_host' });
+    assert.deepEqual(body, { error: 'Open Voom at https://voom.test to connect TikTok.', code: 'postonce_wrong_host' });
   }
   assert.equal(jar.sets.length, 0, 'no nonce cookie');
   assert.equal(fake.calls.length, 0, 'PostOnce never called');
@@ -335,7 +335,7 @@ test('POST SHEET GET: PostOnce creator info, audited mode (PostOnce is audited),
   as(OWNER);
   let response = await sheetGet(d.id);
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: 'Connect TikTok through PostOnce to post this video this way.', code: 'postonce_not_connected' });
+  assert.deepEqual(await response.json(), { error: 'Connect your TikTok account to post this video.', code: 'postonce_not_connected' });
   await connectOwner(fake, ext);
   as(OWNER);
   response = await sheetGet(d.id);

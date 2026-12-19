@@ -26,14 +26,14 @@ export async function POST(request: Request) {
   const adapter = createPostOnceTikTokAdapterFromEnv();
   const db = createAdminClient();
   if (!isPostOnceTikTokAvailable() || !redirectUrl || !adapter || !await isPostOncePilotOwnerAllowed(db, user.id)) {
-    return Response.json({ error: "Connecting TikTok through PostOnce isn't available yet." }, { status: 503 });
+    return Response.json({ error: "Connecting TikTok isn't available right now." }, { status: 503 });
   }
   // The nonce cookie is host-only, so the callback must land on the SAME
   // origin that started the connection. Refuse before any state or PostOnce
   // call rather than fail later as an unexplained invalid state.
   if (new URL(redirectUrl).origin !== new URL(request.url).origin) {
     return Response.json(
-      { error: `Open Voom at ${new URL(redirectUrl).origin} to connect TikTok through PostOnce.`, code: "postonce_wrong_host" },
+      { error: `Open Voom at ${new URL(redirectUrl).origin} to connect TikTok.`, code: "postonce_wrong_host" },
       { status: 409, headers: { "Cache-Control": "no-store" } },
     );
   }
