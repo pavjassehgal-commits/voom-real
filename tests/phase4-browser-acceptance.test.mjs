@@ -231,19 +231,21 @@ const TIKTOK_SHEET_ENTRY = `
   );
 `;
 
-test("Phase 4 browser: TikTokPostSheet keeps direct default, shows PostOnce 502 hint, ignores stale race", async (t) => {
+test("Phase 4 browser: TikTokPostSheet keeps the direct account by default, offers a connected account as one explicit action, names no providers", async (t) => {
   const onDocumentStart = `
     ${STRICT_FETCH_PRELUDE}
-    window.__resolvers = [];
     window.__mockFetch = async ({ path }) => {
       if (path === "/api/integrations/instagram/status") return { body: { connected: false } };
+      if (path === "/api/integrations/tiktok/status") {
+        return { body: { connection: { connected: true, configured: true } } };
+      }
       if (path === "/api/integrations/postonce/status") {
         return { body: { available: true, connected: true, status: "connected", username: "ada_tt" } };
       }
       if (path.startsWith("/api/social-drafts/d-1/tiktok-post")) {
         if (!path.includes("provider=postonce")) {
           const directCalls = __fetchLog.filter((f) => f.path === "/api/social-drafts/d-1/tiktok-post").length;
-          if (directCalls === 1) return { status: 502, body: { error: "Direct TikTok gateway timeout." } };
+          if (directCalls === 1) return { status: 409, body: { error: "Connect your TikTok account to post this video.", code: "tiktok_not_connected" } };
           return {
             body: {
               creator: { nickname: "DirectAda", username: "direct_ada", avatarUrl: null, privacyOptions: ["SELF_ONLY"], commentDisabled: false, duetDisabled: false, stitchDisabled: false, maxVideoPostDurationSec: 60 },
@@ -252,33 +254,30 @@ test("Phase 4 browser: TikTokPostSheet keeps direct default, shows PostOnce 502 
             },
           };
         }
-        return new Promise((resolve) => {
-          window.__resolvers.push(() => resolve({
-            body: {
-              provider: "postonce",
-              creator: { nickname: "STALE_POSTONCE", username: "stale_po", avatarUrl: null, privacyOptions: ["SELF_ONLY"], commentDisabled: false, duetDisabled: false, stitchDisabled: false, maxVideoPostDurationSec: 60 },
-              appAudited: false, caption: "Stale", scheduledAt: null, settings: null, contentVersion: 1,
-              video: { previewUrl: null, mimeType: "video/mp4", displayName: "clip.mp4", publishable: true },
-            },
-          }));
-        });
+        return {
+          body: {
+            provider: "postonce",
+            creator: { nickname: "AltAda", username: "ada_tt", avatarUrl: null, privacyOptions: ["SELF_ONLY"], commentDisabled: false, duetDisabled: false, stitchDisabled: false, maxVideoPostDurationSec: 60 },
+            appAudited: false, caption: "Connected caption", scheduledAt: null, settings: null, contentVersion: 1,
+            video: { previewUrl: null, mimeType: "video/mp4", displayName: "clip.mp4", publishable: true },
+          },
+        };
       }
       return null;
     };
   `;
   const evaluate = `(async () => {
     const text = () => document.body.innerText;
-    await __waitFor(() => text().includes("Direct TikTok gateway timeout") && text().includes("won't switch automatically"), 3000, "502 hint");
-    const sawAccountHint = text().includes("@ada_tt");
-    const radios = [...document.querySelectorAll('input[type="radio"][name="tiktok-provider"]')];
-    radios[1].click();
-    await __waitFor(() => window.__resolvers.length === 1, 2000, "postonce inflight");
-    radios[0].click();
-    await __waitFor(() => text().includes("DirectAda"), 3000, "direct reloaded");
-    window.__resolvers.shift()();
-    await __sleep(100);
-    const staleIgnored = text().includes("DirectAda") && !text().includes("STALE_POSTONCE");
-    return { sawAccountHint, staleIgnored, blocked: __blockedRequests };
+    await __waitFor(() => text().includes("Connect your TikTok account to post this video"), 3000, "direct failed");
+    const offered = text().includes("@ada_tt") && [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Continue with @ada_tt"));
+    const radios = document.querySelectorAll('input[type="radio"][name="tiktok-provider"]').length;
+    const noProviderWords = !/PostOnce/i.test(text());
+    const switchedOnItsOwn = __fetchLog.filter((f) => f.path.includes("provider=postonce")).length > 0;
+    [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Continue with @ada_tt")).click();
+    await __waitFor(() => text().includes("AltAda"), 3000, "connected account loaded");
+    const banner = text().includes("Posting to TikTok as") && text().includes("AltAda");
+    const stillNoProviderWords = !/PostOnce/i.test(text());
+    return { offered, radios, noProviderWords, switchedOnItsOwn, banner, stillNoProviderWords, blocked: __blockedRequests };
   })()`;
   const results = await runScenarios(t, async () => [{
     name: "tiktok-sheet-375",
@@ -290,7 +289,15 @@ test("Phase 4 browser: TikTokPostSheet keeps direct default, shows PostOnce 502 
   }]);
   if (!results) return;
   assertClean(results[0], results[0].name);
-  assert.deepEqual(results[0].evaluate, { sawAccountHint: true, staleIgnored: true, blocked: [] });
+  assert.deepEqual(results[0].evaluate, {
+    offered: true,
+    radios: 0,
+    noProviderWords: true,
+    switchedOnItsOwn: false,
+    banner: true,
+    stillNoProviderWords: true,
+    blocked: [],
+  });
 });
 
 const SIDEBAR_ENTRY = `

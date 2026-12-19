@@ -83,7 +83,7 @@ async function readTeachMara(userId: string): Promise<TeachMaraChecklist | null>
   }
 }
 
-/** Real connection state, read alongside PostOnce TikTok status (without mutating direct readiness). */
+/** Real connection state, read alongside the TikTok connection summary (without mutating direct readiness). */
 async function readChannels(userId: string, businessId?: string): Promise<TodayChannel[]> {
   const admin = createAdminClient();
   const [readiness, postOnce] = await Promise.all([
@@ -93,11 +93,13 @@ async function readChannels(userId: string, businessId?: string): Promise<TodayC
   const social = SOCIAL_CHANNEL_READINESS_ORDER.map((id): TodayChannel => {
     const entry = readiness.find((row) => row.channel === id);
     if (id === "tiktok" && (!entry || !entry.connected)) {
+      // One TikTok row either way: the account state is shown, the plumbing
+      // is not. Connected looks identical however the connection is served.
       if (postOnce.state === "connected") {
-        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "connected", detail: "via PostOnce" };
+        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "connected" };
       }
       if (postOnce.state === "reconnect_required") {
-        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "expired", detail: "PostOnce" };
+        return { id, name: PLAN_CHANNEL_LABELS[id], href: `/app/${id}`, state: "expired" };
       }
     }
     return {

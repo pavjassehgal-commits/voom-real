@@ -1,8 +1,11 @@
 /**
- * TikTok post sheet with PostOnce — the REAL component under the editor
- * harness (controlled hooks, fake network). Proves the direct flow is
- * unchanged, PostOnce is only ever an explicit choice, and no privacy or
- * interaction setting is pre-selected.
+ * TikTok post sheet — the REAL component under the editor harness (controlled
+ * hooks, fake network). Proves the single customer flow (Phase 4B / B4):
+ * there is no provider picker, the connected account that will receive the
+ * post is always shown, the direct account wins whenever it is connected, a
+ * connected alternative is only ever an explicit customer action, no privacy
+ * or interaction setting is pre-selected, and the provider field still rides
+ * along on the request so operators keep their routing truth.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -17,13 +20,16 @@ const data = (nickname, provider, interactionsAvailable = false) => ({
   video: { previewUrl: 'https://example.invalid/private.mp4', mimeType: 'video/mp4', displayName: 'Private clip', publishable: true },
 });
 
-async function sheet(status, interactionsAvailable = false) {
+async function sheet(status, interactionsAvailable = false, { directConnected = true, directError = null } = {}) {
   const calls = [];
   const ui = editor('components/voom/modals/TikTokPostSheet.tsx', { draftId: 'video-1', onCancel() {}, onPosted() {} }, async (url, init = {}) => {
     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
+    if (url === '/api/integrations/tiktok/status') return response({ connection: { connected: directConnected, configured: true } });
     if (url === '/api/integrations/postonce/status') return response(status);
     if (init.body) return response({ message: 'Confirmed' });
-    return response(url.endsWith('?provider=postonce') ? data('Via PostOnce', 'postonce', interactionsAvailable) : data('Direct account'));
+    if (url.endsWith('?provider=postonce')) return response(data('Connected alt account', 'postonce', interactionsAvailable));
+    if (directError) return response({ error: directError.message }, directError.status);
+    return response(data('Direct account'));
   });
   await ui.settle(); await ui.settle();
   const radios = () => { ui.render(); return ui.all().filter((n) => n.type === 'input' && n.props.name === 'tiktok-provider'); };
@@ -48,10 +54,11 @@ test('PostOnce unavailable: the direct sheet is unchanged (no switch, no provide
   s.ui.unmount();
 });
 
-test('PostOnce pilot: offered Duet and Stitch ON choices block confirmation until the owner turns both OFF', async () => {
-  const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' }, true);
-  s.radios()[1].props.onChange();
-  await s.ui.settle(); await s.ui.settle();
+test('Pilot guard: offered Duet and Stitch ON choices block confirmation until the owner turns both OFF', async () => {
+  // Direct TikTok is not connected, so the connected alternative serves the
+  // sheet automatically — still with no picker and no pre-selected choices.
+  const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' }, true, { directConnected: false });
+  assert.equal(s.radios().length, 0, 'no provider picker exists');
   s.ready(); s.setPrivacy('SELF_ONLY'); s.confirm();
   const interaction = (label) => { s.ui.render(); return s.ui.all().find((n) => n.type?.name === 'Check' && n.props.label === label); };
   assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
@@ -70,17 +77,14 @@ test('PostOnce pilot: offered Duet and Stitch ON choices block confirmation unti
   s.ui.unmount();
 });
 
-test('PostOnce connected: direct still loads first; PostOnce only by explicit choice, with no defaults', async () => {
+test('Direct connected: the direct account loads with no picker; a connected alternative is only an explicit action', async () => {
   const s = await sheet({ available: true, connected: true, status: 'connected', username: 'synthetic_creator' });
-  const [direct, postonce] = s.radios();
-  assert.deepEqual([direct.props.checked, postonce.props.checked], [true, false]);
+  // Default: direct account, even though an alternative is connected.
+  assert.equal(s.radios().length, 0, 'no provider picker exists');
   assert.deepEqual(s.sheetGets(), ['/api/social-drafts/video-1/tiktok-post']);
-  postonce.props.onChange();
-  await s.ui.settle(); await s.ui.settle();
-  assert.deepEqual(s.sheetGets(), ['/api/social-drafts/video-1/tiktok-post', '/api/social-drafts/video-1/tiktok-post?provider=postonce']);
-  assert.match(s.ui.text(), /Posting to TikTok through PostOnce as/);
-  assert.match(s.ui.text(), /Via PostOnce/);
-  assert.match(s.ui.text(), /Duet and Stitch apply to this post\. TikTok\u2019s broader|Duet and Stitch apply to this post\. TikTok's broader/);
+  assert.match(s.ui.text(), /Posting to TikTok as/);
+  assert.match(s.ui.text(), /Direct account/);
+  assert.doesNotMatch(s.ui.text(), /PostOnce|direct TikTok/i, 'no plumbing in customer copy');
   assert.equal(s.ui.button('Post to TikTok').props.disabled, true, 'no privacy, interaction or consent default');
   s.ready();
   assert.equal(s.ui.button('Post to TikTok').props.disabled, true);
@@ -89,9 +93,43 @@ test('PostOnce connected: direct still loads first; PostOnce only by explicit ch
   s.confirm();
   await s.ui.click('Post to TikTok');
   const [post] = s.calls.filter((c) => c.method === 'POST');
-  assert.equal(post.body.provider, 'postonce');
+  assert.equal('provider' in post.body, false, 'the direct request body is unchanged');
   assert.equal(post.body.privacy, 'SELF_ONLY');
   assert.equal(post.body.consent, true);
   assert.deepEqual([post.body.allowComment, post.body.allowDuet, post.body.allowStitch], [false, false, false], 'interactions stay off unless chosen');
+  s.ui.unmount();
+});
+
+test('Direct unavailable: the connected account is offered as one obvious action — never an automatic switch', async () => {
+  const s = await sheet(
+    { available: true, connected: true, status: 'connected', username: 'synthetic_creator' },
+    false,
+    { directError: { message: 'Connect your TikTok account to post this video.', status: 409 } },
+  );
+  // The direct path failed; the sheet offers the connected account explicitly.
+  assert.match(s.ui.text(), /Connect your TikTok account to post this video\./);
+  assert.match(s.ui.text(), /Your TikTok account \(@synthetic_creator\) is connected to Voom\./);
+  const offer = s.ui.button('Continue with @synthetic_creator');
+  assert.ok(offer, 'the next action is one obvious button');
+  assert.deepEqual(s.sheetGets(), ['/api/social-drafts/video-1/tiktok-post'], 'nothing switched on its own');
+  assert.doesNotMatch(s.ui.text(), /PostOnce/i, 'the offer never names the plumbing');
+  // Explicit customer action loads the connected account and shows it.
+  await s.ui.click('Continue with @synthetic_creator');
+  await s.ui.settle(); await s.ui.settle();
+  assert.deepEqual(s.sheetGets(), [
+    '/api/social-drafts/video-1/tiktok-post',
+    '/api/social-drafts/video-1/tiktok-post?provider=postonce',
+  ]);
+  assert.match(s.ui.text(), /Posting to TikTok as/);
+  assert.match(s.ui.text(), /Connected alt account/);
+  assert.doesNotMatch(s.ui.text(), /PostOnce/i, 'no plumbing after the switch either');
+  // Consent and pilot guards still apply on the alternative path.
+  s.ready(); s.setPrivacy('SELF_ONLY'); s.confirm();
+  assert.equal(s.ui.button('Post to TikTok').props.disabled, false);
+  await s.ui.click('Post to TikTok');
+  const [post] = s.calls.filter((c) => c.method === 'POST');
+  assert.equal(post.body.provider, 'postonce', 'operators keep the routing truth on the request');
+  assert.equal(post.body.privacy, 'SELF_ONLY');
+  assert.equal(post.body.consent, true);
   s.ui.unmount();
 });

@@ -174,14 +174,14 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
       {viaPostOnce && (
         <div role="status" className="mb-5 flex min-w-0 items-start gap-3 rounded-[18px] border border-line bg-surface-2 px-5 py-4 text-[14.5px] text-text">
           <Icon name="check" size={18} className="mt-0.5 shrink-0 text-text-2" />
-          <span>{postOnceTikTokNoticeText(viaPostOnce.username, viaPostOnce.directConfigured)}</span>
+          <span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span>
         </div>
       )}
       {postOnceInactive && (
         <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">
             <Icon name="warn" size={18} className="mt-0.5 shrink-0 text-[var(--coral)]" />
-            <span><b className="font-semibold text-[var(--coral)]">TikTok isn’t active yet.</b> {postOnceInactiveNoticeText(postOnceInactive.username, postOnceInactive.directConfigured)}</span>
+            <span><b className="font-semibold text-[var(--coral)]">TikTok isn’t active yet.</b> {postOnceInactiveNoticeText(postOnceInactive.username)}</span>
           </p>
           <Link href="/app/tiktok" className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">{showTikTokConnect ? "Connect TikTok" : "View TikTok"}</Link>
         </div>
@@ -190,7 +190,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
         <div role="status" className="mb-5 flex min-w-0 flex-col gap-3 rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex min-w-0 items-start gap-3 text-[14.5px] text-text">
             <Icon name="warn" size={18} className="mt-0.5 shrink-0 text-[var(--coral)]" />
-            <span><b className="font-semibold text-[var(--coral)]">TikTok needs reconnection.</b> {postOnceReconnectNoticeText(postOnceReconnect.username, postOnceReconnect.directConfigured)}</span>
+            <span><b className="font-semibold text-[var(--coral)]">TikTok needs reconnection.</b> {postOnceReconnectNoticeText(postOnceReconnect.username)}</span>
           </p>
           <Link href="/app/tiktok" className="inline-flex h-10 shrink-0 items-center justify-center rounded-[12px] border border-line bg-surface px-4 text-[14px] font-semibold text-text hover:bg-surface-2">Reconnect TikTok</Link>
         </div>

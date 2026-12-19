@@ -39,6 +39,14 @@ import { TIKTOK_TITLE_MAX } from "@/lib/tiktok/publishing";
  *
  * Every rule comes from lib/tiktok/post-settings, which the server re-runs
  * against live creator info before it records the consent.
+ *
+ * One TikTok flow (Phase 4B / B4): there is no provider picker here. The
+ * sheet picks a path once from real connection state (direct TikTok when it
+ * is connected; the connected alternative only when direct is known to be
+ * disconnected) and always shows the exact account that will receive the
+ * post. Consent, disclosures, account identity and the no-auto-switch safety
+ * rules are identical on either path; operators still see which adapter
+ * carried the send in the queue API.
  */
 
 type Provider = "direct" | "postonce";
@@ -109,26 +117,52 @@ export function TikTokPostSheet({
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // The direct TikTok flow loads exactly as before. Only when PostOnce is
-  // configured AND connected does the sheet also offer an explicit switch to
-  // post through PostOnce; nothing ever selects PostOnce on its own.
+  // One flow, chosen once from real connection state — never by asking the
+  // customer to pick plumbing. Direct TikTok wins whenever it is connected
+  // (or its state can't be read); the connected alternative is used only
+  // when direct is *known* to be disconnected. The account that will receive
+  // the post is always shown before consent.
   const [provider, setProvider] = useState<Provider>("direct");
+  const [routeReady, setRouteReady] = useState(false);
   const [postOnceAccount, setPostOnceAccount] = useState<string | null>(null);
-  const [loadStatus, setLoadStatus] = useState<number | null>(null);
+  const [alternateOffer, setAlternateOffer] = useState(false);
   const loadSeqRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const response = await fetch("/api/integrations/postonce/status", { cache: "no-store" });
-        const body = response.ok ? await response.json() as { available?: boolean; connected?: boolean; username?: string | null } : null;
-        if (!cancelled && body?.available === true && body.connected === true) {
-          setPostOnceAccount(body.username ? `@${body.username}` : "your PostOnce-connected account");
-        }
-      } catch {
-        // PostOnce stays hidden; the direct flow is unaffected.
-      }
+      let directConnected: boolean | null = null;
+      let alternativeAccount: string | null = null;
+      let alternativeReady = false;
+      await Promise.all([
+        fetch("/api/integrations/tiktok/status", { cache: "no-store" })
+          .then(async (response) => {
+            const body = response.ok ? await response.json().catch(() => null) : null;
+            const connection = body && typeof body === "object" ? (body as { connection?: { connected?: unknown } }).connection : null;
+            if (connection && typeof connection.connected === "boolean") directConnected = connection.connected;
+          })
+          .catch(() => {
+            // Unreadable: stay neutral — the direct load below reports the truth.
+          }),
+        fetch("/api/integrations/postonce/status", { cache: "no-store" })
+          .then(async (response) => {
+            const body = response.ok ? await response.json().catch(() => null) : null;
+            if (body && typeof body === "object") {
+              const status = body as { available?: boolean; connected?: boolean; username?: string | null };
+              if (status.available === true && status.connected === true) {
+                alternativeReady = true;
+                alternativeAccount = status.username ? `@${status.username}` : "your connected TikTok account";
+              }
+            }
+          })
+          .catch(() => {
+            // The alternative stays hidden; the direct flow is unaffected.
+          }),
+      ]);
+      if (cancelled) return;
+      setPostOnceAccount(alternativeReady ? alternativeAccount : null);
+      setProvider(directConnected === false && alternativeReady ? "postonce" : "direct");
+      setRouteReady(true);
     })();
     return () => { cancelled = true; };
   }, []);
@@ -137,22 +171,27 @@ export function TikTokPostSheet({
     if (next === provider) return;
     setData(null);
     setLoadError("");
-    setLoadStatus(null);
     setConfirmed(false);
+    setAlternateOffer(false);
     setProvider(next);
   };
 
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     setLoadError("");
-    setLoadStatus(null);
     try {
       const query = provider === "postonce" ? "?provider=postonce" : "";
       const response = await fetch(`/api/social-drafts/${draftId}/tiktok-post${query}`, { cache: "no-store" });
       const body = (await response.json().catch(() => ({}))) as SheetData & { error?: string };
       if (seq !== loadSeqRef.current) return;
       if (!response.ok) {
-        setLoadStatus(response.status);
+        // The direct path can't serve this post and a connected alternative
+        // exists: offer it as an explicit next action. Nothing switches on
+        // its own — the customer clicks, and the account banner re-appears
+        // with the account that will receive the post.
+        if (postOnceAccount && provider === "direct" && (response.status === 409 || response.status >= 500)) {
+          setAlternateOffer(true);
+        }
         throw new Error(body.error ?? "Voom couldn't prepare this TikTok post.");
       }
       setData(body);
@@ -170,9 +209,14 @@ export function TikTokPostSheet({
       if (seq !== loadSeqRef.current) return;
       setLoadError(reason instanceof Error ? reason.message : "Voom couldn't prepare this TikTok post.");
     }
-  }, [draftId, timeZone, provider]);
+  }, [draftId, timeZone, provider, postOnceAccount]);
 
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
+  // Route choice arrives with the status reads; load only after it is known.
+  useEffect(() => {
+    if (!routeReady) return;
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load, routeReady]);
 
   const set = (patch: Partial<TikTokPostSettings>) => {
     setConfirmed(false);
@@ -240,36 +284,21 @@ export function TikTokPostSheet({
     }
   }
 
-  const providerSwitch = postOnceAccount ? (
-    <fieldset className="mb-4">
-      <legend className="mb-1.5 text-[12.5px] font-semibold text-text-2">Post this video through</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {([
-          ["direct", "Your TikTok connection", "Voom's own TikTok connection."],
-          ["postonce", "PostOnce", `As ${postOnceAccount}. You choose who can see it from the options TikTok offers this account.`],
-        ] as const).map(([value, title, hint]) => (
-          <label key={value} className={`flex cursor-pointer items-start gap-2.5 rounded-[14px] border p-3 text-[13px] ${provider === value ? "border-[var(--brand)] bg-surface" : "border-line bg-surface-2"}`}>
-            <input type="radio" name="tiktok-provider" checked={provider === value} onChange={() => choose(value)} className="mt-[3px] accent-[var(--brand)]" />
-            <span><span className="block font-semibold text-text">{title}</span><span className="block text-xs text-text-3">{hint}</span></span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  ) : null;
-
   if (!data) {
     return (
       <>
         <ModalBody>
-          {providerSwitch}
           {loadError
             ? <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
                 <p>{loadError}</p>
-                {provider === "direct" && postOnceAccount && loadStatus !== null && loadStatus >= 500 && (
-                  <p className="mt-2 text-xs text-text-2">
-                    Your TikTok account ({postOnceAccount}) is connected through PostOnce. Select <b>PostOnce</b> above if you want to post with it instead — Voom won&apos;t switch automatically.
-                  </p>
-                )}
+                {alternateOffer && postOnceAccount ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-text-2">
+                    <span>Your TikTok account ({postOnceAccount}) is connected to Voom.</span>
+                    <Btn variant="outline" size="sm" onClick={() => choose("postonce")}>
+                      Continue with {postOnceAccount}
+                    </Btn>
+                  </div>
+                ) : null}
               </div>
             : <p className="text-sm text-text-3">Checking your TikTok account…</p>}
         </ModalBody>
@@ -287,14 +316,13 @@ export function TikTokPostSheet({
   return (
     <>
       <ModalBody>
-        {providerSwitch}
         <div className="mb-4 flex items-center gap-3 rounded-[14px] border border-line bg-surface-2 p-3">
           {creator.avatarUrl
             // eslint-disable-next-line @next/next/no-img-element -- TikTok's own short-lived avatar URL
             ? <img src={creator.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" referrerPolicy="no-referrer" />
             : <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-surface text-sm font-semibold">TT</span>}
           <div className="min-w-0">
-            <div className="text-[12px] text-text-3">{provider === "postonce" ? "Posting to TikTok through PostOnce as" : "Posting to TikTok as"}</div>
+            <div className="text-[12px] text-text-3">Posting to TikTok as</div>
             <div className="truncate text-[14px] font-semibold text-text">
               {accountName}{creator.username && creator.nickname ? <span className="font-normal text-text-3"> · @{creator.username}</span> : null}
             </div>

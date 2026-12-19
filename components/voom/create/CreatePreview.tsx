@@ -87,24 +87,24 @@ export function CreatePreview({ draft, connected, checks, tikTokNotice = null }:
                 <ChannelGlyph channel={draft.channel} size={24} />
                 <span className="min-w-0"><span className="block font-semibold text-text">{CHANNEL_NAME[draft.channel]}</span><span className="block truncate text-[12.5px] text-text-2">{draft.typeLabel}</span></span>
               </span>
-              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : notConnected ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : postOnceInactive ? "Not active" : postOnceReconnect ? "Reconnect" : tikTokNotConnected && !showConnect ? (tikTokNotConnected.postOnceState === "unreadable" ? "Status unavailable" : "Not configured") : notConnected ? "Not connected" : `${failing} to fix`} small />
+              <StatusChip status={approvalCancelled ? "rejected" : ready ? "published" : notConnected ? "connection_required" : "needs_approval"} label={approvalCancelled ? "Approval cancelled" : ready ? "Ready" : postOnceInactive ? "Not active" : postOnceReconnect ? "Reconnect" : tikTokNotConnected && !showConnect ? (tikTokNotConnected.postOnceState === "unreadable" ? "Status unavailable" : "Unavailable") : notConnected ? "Not connected" : `${failing} to fix`} small />
             </div>
             <p className="mt-4 text-[12.5px] leading-relaxed text-text-3">Each Voom post goes to one channel. To post on another channel, create a separate post for it.</p>
           </section>
           {viaPostOnce && (
             <section role="status" className="rounded-[18px] border border-line bg-surface-2 p-4 text-[13.5px] leading-relaxed text-text">
-              <p className="flex gap-2"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-text-2" /><span>{postOnceTikTokNoticeText(viaPostOnce.username, viaPostOnce.directConfigured)}</span></p>
+              <p className="flex gap-2"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-text-2" /><span>{postOnceTikTokNoticeText(viaPostOnce.username)}</span></p>
             </section>
           )}
           {postOnceInactive && (
             <section role="status" className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
-              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceInactiveNoticeText(postOnceInactive.username, postOnceInactive.directConfigured)}</span></p>
+              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceInactiveNoticeText(postOnceInactive.username)}</span></p>
               <Link href="/app/tiktok" className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">{showConnect ? "Connect TikTok" : "View TikTok"}</Link>
             </section>
           )}
           {postOnceReconnect && (
             <section role="status" className="rounded-[18px] border border-[rgba(198,88,40,0.25)] bg-[var(--coral-soft)] p-4 text-[13.5px] leading-relaxed text-text">
-              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceReconnectNoticeText(postOnceReconnect.username, postOnceReconnect.directConfigured)}</span></p>
+              <p className="flex gap-2"><Icon name="warn" size={16} className="mt-0.5 shrink-0 text-[var(--coral)]" /><span>{postOnceReconnectNoticeText(postOnceReconnect.username)}</span></p>
               <Link href="/app/tiktok" className="mt-3 inline-flex font-semibold text-[var(--coral)] hover:underline">Reconnect TikTok</Link>
             </section>
           )}
