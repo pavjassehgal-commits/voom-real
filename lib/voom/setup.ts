@@ -24,6 +24,31 @@ export function setupBlocker(draft: SetupDraft, step = draft.step): string | nul
   if (step === 2 && !draft.channels.some(channel => ['Instagram', 'TikTok', 'LinkedIn', 'YouTube'].includes(channel))) return 'Choose at least one channel for your first week.';
   return null;
 }
+/**
+ * Per-field validation for the live setup screens (B2). Same rules and the
+ * same wording as `setupBlocker`, split by field so each message can render
+ * beside the input the moment it applies — never a silent or top-only error.
+ */
+export type SetupFieldKey = 'description' | 'name' | 'industry' | 'goal' | 'channels';
+export function setupFieldErrors(draft: SetupDraft, step = draft.step): Partial<Record<SetupFieldKey, string>> {
+  // Render-safe: fixtures and restored drafts may predate newer fields, so every
+  // read falls back the way `localSetupDraft` merges onto a full default.
+  const errors: Partial<Record<SetupFieldKey, string>> = {};
+  const description = draft.description ?? '';
+  const words = description.trim().split(/\s+/).filter(Boolean).length;
+  if (step === 0 && !(draft.site ?? '').trim() && words < 5) errors.description = 'Add a website or describe your business in a sentence or two.';
+  if (step >= 1) {
+    if (!(draft.name ?? '').trim()) errors.name = 'Enter your business name.';
+    if (words < 5) errors.description = 'Tell MARA a little more — a sentence or two.';
+    if (!draft.industry) errors.industry = 'Pick the kind of business.';
+    if (!draft.goal) errors.goal = 'Choose your main marketing goal.';
+  }
+  if (step === 2 && !(draft.channels ?? []).some(channel => ['Instagram', 'TikTok', 'LinkedIn', 'YouTube'].includes(channel))) {
+    errors.channels = 'Choose at least one channel for your first week.';
+  }
+  return errors;
+}
+
 export function setupCacheKey(ownerId: string): string { return `voom:setup:v1:${ownerId}`; }
 /** Local cache is an owner-bound recovery copy, never authority for permissions or completion. */
 export function localSetupDraft(raw: string | null, ownerId: string, saved: SetupDraft): SetupDraft {

@@ -10,7 +10,8 @@ import { extractBrandDescription } from '@/lib/brand/extract-actions';
 import { readBrandWebsiteLook, readBrandWebsiteText } from '@/lib/brand/website-actions';
 import { Q_GOAL, Q_INDUSTRY, Q_CUSTOMER, OB_TONE, onboardingChannels } from '@/lib/voom/onboardingData';
 import { saveSetupProgress, prepareSetupWeek, completeSetupWeek, signOutSetup } from '@/lib/voom/setup-actions';
-import { SETUP_STEPS, emptySetupDraft, setupBlocker, setupCacheKey, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
+import { SETUP_STEPS, emptySetupDraft, setupBlocker, setupCacheKey, setupFieldErrors, localSetupDraft, firstWeekRequest, firstWeekReady, firstWeekFailureMessage, type SetupDraft } from '@/lib/voom/setup';
+import { SetupCelebration } from '@/components/voom/onboarding/SetupCelebration';
 import { signOutAcrossTabs } from '@/lib/voom/account-boundary';
 import { workflowCountStore } from '@/lib/voom/workflow-counts';
 import type { BrandLearned } from '@/lib/voom/types';
@@ -37,6 +38,12 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const signingOut = useRef(false);
   const inFlightRef = useRef(false);
   const [offeringsText, setOfferingsText] = useState(initial.offerings.join(', '));
+  // B2: autosave chip tone, per-step submit attempts, touched fields, completion moment.
+  const [saveState, setSaveState] = useState<'idle' | 'busy' | 'ok' | 'warn'>('idle');
+  const [submittedStep, setSubmittedStep] = useState<number | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [resumed, setResumed] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
 
   useEffect(() => {
     if (completedAtMount) { router.replace('/app/plan'); return; }
@@ -44,24 +51,26 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       let next = initialAtMount.current;
       try { next = localSetupDraft(localStorage.getItem(setupCacheKey(ownerId)), ownerId, initialAtMount.current); } catch { /* Durable server snapshot remains available. */ }
       setDraft(next); setOfferingsText(next.offerings.join(', ')); setResumedYouTube(next.channels.includes('YouTube')); setHydrated(true);
+      if (next.step !== initialAtMount.current.step || next.updatedAt > initialAtMount.current.updatedAt) setResumed(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [completedAtMount, ownerId, router]);
 
   function change<K extends keyof SetupDraft>(key: K, value: SetupDraft[K]) {
+    setTouched(current => current[key as string] ? current : {...current, [key as string]: true});
     setDraft(current => ({...current, [key]: value, updatedAt: Date.now()}));
   }
   async function persist(value: SetupDraft): Promise<boolean> {
     let ok = true;
     const operation = async () => {
       if (finished.current || value.updatedAt <= savedAt.current) return;
-      setProgress('Saving progress…');
+      setSaveState('busy'); setProgress('Saving…');
       try {
         const result = await saveSetupProgress(ownerId, value);
-        if (!result.ok) { ok = false; setProgress(result.error); return; }
+        if (!result.ok) { ok = false; setSaveState('warn'); setProgress(result.error); return; }
         savedAt.current = value.updatedAt;
-        setProgress('Progress saved');
-      } catch { ok = false; setProgress('Progress could not be saved. Your answers are kept on this device. Retry before leaving.'); }
+        setSaveState('ok'); setProgress('Saved just now');
+      } catch { ok = false; setSaveState('warn'); setProgress('Saved on this device — we will keep retrying.'); }
     };
     const next = queue.current.then(operation, operation);
     queue.current = next;
@@ -96,7 +105,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       // Flush the serialized progress queue before clearing the authenticated session.
       if (!await persist(draft)) throw new Error('Save your setup progress before signing out. Retry saving; your answers are kept here.');
       finished.current = true; // Late debounce callbacks cannot save after sign-out starts.
-      setProgress('Signing out…');
+      setSaveState('busy'); setProgress('Signing out…');
       await signOutAcrossTabs(() => signOutSetup(ownerId), ownerId, href => {
         try { localStorage.removeItem(setupCacheKey(ownerId)); } catch { /* Owner-bound cache cannot cross accounts. */ }
         workflowCountStore.setOwner(null);
@@ -106,14 +115,15 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       });
     } catch (reason) {
       finished.current = false; signingOut.current = false; setBusy(false);
-      setProgress('Sign out did not finish. Your setup is kept here.');
+      setSaveState('warn'); setProgress('Sign out did not finish. Your setup is kept here.');
       setError(reason instanceof Error ? reason.message : 'Sign out failed. Please retry.');
     }
   }
   async function readBusiness() {
     if (inFlightRef.current) return;
     const blocker = setupBlocker(draft, 0);
-    if (blocker) { setError(blocker); return; }
+    if (blocker) { setError(blocker); setSubmittedStep(draft.step);
+      if (typeof document !== 'undefined') window.setTimeout(() => { document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, 0); return; }
     inFlightRef.current = true; setBusy(true); setError(''); setNotice('');
     try {
       let next = {...draft};
@@ -151,7 +161,8 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     const cleanedOfferings = offeringsText.split(',').map(item => item.trim()).filter(Boolean).slice(0, 20);
     const candidate = {...draft, offerings: cleanedOfferings};
     const blocker = setupBlocker(candidate, 1);
-    if (blocker) { setError(blocker); return; }
+    if (blocker) { setError(blocker); setSubmittedStep(draft.step);
+      if (typeof document !== 'undefined') window.setTimeout(() => { document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, 0); return; }
     inFlightRef.current = true; setBusy(true); setError('');
     const next = {...candidate, step: 2, updatedAt: Date.now()};
     setDraft(next);
@@ -162,7 +173,8 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   async function buildWeek() {
     if (inFlightRef.current) return;
     const blocker = setupBlocker(draft, 2);
-    if (blocker) { setError(blocker); return; }
+    if (blocker) { setError(blocker); setSubmittedStep(draft.step);
+      if (typeof document !== 'undefined') window.setTimeout(() => { document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, 0); return; }
     inFlightRef.current = true; setBusy(true); setError(''); setNotice('');
     try {
       if (!await persist(draft)) throw new Error('Save your setup progress before building the week.');
@@ -177,10 +189,11 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       if (!done.ok) throw new Error(done.error);
       finished.current = true;
       try { localStorage.removeItem(setupCacheKey(ownerId)); } catch { /* Completed server record is authoritative. */ }
-      setNotice('Your first week is ready. Open your Plan to review it.');
-      // Reload the protected shell so its provider initializes from the saved business/owner.
+      setCelebrating(true);
+      // The celebration owns this completion moment (UX rule 8); the reload that
+      // remounts the root provider from freshly saved owner/business data follows it.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Remount the root provider from freshly saved owner/business data.
-      window.location.assign('/app/plan');
+      window.setTimeout(() => window.location.assign('/app/plan'), 2600);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Your first week could not be built. Your setup is saved; retry safely.'); }
     finally { inFlightRef.current = false; setBusy(false); }
   }
@@ -190,20 +203,32 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   }
   if (completedAtMount) return null;
   const disabled = busy || !hydrated;
+  const fieldErrors = setupFieldErrors(draft, draft.step);
+  // Immediate validation: an error appears once its field has been touched OR
+  // the step has been submitted once — beside the field, never only at the top.
+  const showError = (field: keyof typeof fieldErrors) =>
+    ((submittedStep === draft.step || touched[field]) ? fieldErrors[field] : undefined);
+  const inlineError = (field: keyof typeof fieldErrors) => {
+    const message = showError(field);
+    return message ? <p role="alert" className="mt-1.5 text-[13px] font-medium text-[var(--red)]">{message}</p> : null;
+  };
+  const invalid = (field: keyof typeof fieldErrors) => (showError(field) ? 'true' as const : undefined);
+
   const input = FORM.field;
   return (
     <div className="voom-public min-h-dvh bg-bg text-text">
-      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-3"><VoomLogo /><button type="button" disabled={disabled || assetBusy} onClick={() => void signOut()} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Sign out</button></div><p className="mt-3 text-sm text-text-2">Step {draft.step + 1} of 3</p><div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={3} aria-valuenow={draft.step + 1} aria-valuetext={`Step ${draft.step + 1} of 3`}><div className="h-full rounded-full bg-[var(--brand)] transition-[width] duration-300" style={{ width: `${((draft.step + 1) / 3) * 100}%` }} /></div></header>
+      <header className="border-b border-line bg-surface px-4 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-3"><VoomLogo /><button type="button" disabled={disabled || assetBusy} onClick={() => void signOut()} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50">Sign out</button></div><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-text-2">Step {draft.step + 1} of 3</p><span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-text-2"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${saveState === 'ok' ? 'bg-[var(--green)]' : saveState === 'warn' ? 'bg-[var(--amber)]' : saveState === 'busy' ? 'bg-[var(--brand)]' : 'bg-text-3'}`} />{progress || (hydrated ? (draft.updatedAt > 0 ? 'Up to date' : 'Answers save automatically') : 'Restoring your setup…')}</span></div><div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={3} aria-valuenow={draft.step + 1} aria-valuetext={`Step ${draft.step + 1} of 3`}><div className="h-full rounded-full bg-[var(--brand)] transition-[width] duration-300" style={{ width: `${((draft.step + 1) / 3) * 100}%` }} /></div></header>
       <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-12">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{SETUP_STEPS[draft.step]}</h1>
         <p className="mt-2 text-sm text-text-2">Your progress is saved as you go. You can sign out and return to finish.</p>
-        <p role="status" className="mt-2 text-sm text-text-2">{progress || (hydrated ? 'Ready to save your progress' : 'Restoring your setup…')}</p>
+        {resumed && <div className="mt-4 rounded-xl border-l-4 border-[var(--brand)] bg-[var(--brand)]/5 px-4 py-3 text-sm"><strong className="font-semibold">Welcome back</strong> — your setup was restored to where you left off.</div>}
         {error && <p role="alert" className="mt-4 rounded-xl border border-red p-4 text-sm">{error}</p>}
         {notice && <p role="status" className="mt-4 rounded-xl border border-line p-4 text-sm">{notice}</p>}
-        <fieldset disabled={disabled} className="mt-6 min-w-0 space-y-6 disabled:opacity-70">
+        <fieldset disabled={disabled} className="mt-6 min-w-0 disabled:opacity-70">
+          <div key={draft.step} className="voom-step-enter space-y-6">
           {draft.step === 0 && <>
             <label className="block text-sm font-semibold">Website<input className={input} inputMode="url" maxLength={500} placeholder="beanco.ae" value={draft.site} onChange={event => change('site', event.target.value)} /></label>
-            <label className="block text-sm font-semibold">Or describe it in a few lines<textarea className={FORM.area} rows={4} maxLength={4000} placeholder="We are a small coffee shop in…" value={draft.description} onChange={event => change('description', event.target.value)} /></label>
+            <label className="block text-sm font-semibold">Or describe it in a few lines<textarea className={FORM.area} rows={4} maxLength={4000} placeholder="We are a small coffee shop in…" value={draft.description} aria-invalid={invalid('description')} onChange={event => change('description', event.target.value)} /></label>{inlineError('description')}
             <section><h2 className="mb-3 text-sm font-semibold">Logo, product photos, past posts</h2>
               <BrandAssetsEditor assets={draft.assets} colours={draft.colours} previews={previews} visionEnabled={visionEnabled} disabled={disabled} onBusyChange={setAssetBusy}
                 savedPaths={new Set(draft.assets.map(asset => asset.path))}
@@ -219,13 +244,13 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
           {draft.step === 1 && <>
             <p className="text-sm text-text-2">MARA&apos;s guess from your website or description. Tap any line to fix it. Only the details you confirm are used.</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-semibold">Business name<input className={input} value={draft.name} maxLength={160} onChange={event => change('name', event.target.value)} /></label>
-              <label className="text-sm font-semibold">Type of business<select className={input} value={draft.industry} onChange={event => change('industry', event.target.value)}><option value="">Choose a type</option>{Q_INDUSTRY.map(([, label]) => <option key={label}>{label}</option>)}</select></label>
+              <label className="text-sm font-semibold">Business name<input className={input} value={draft.name} maxLength={160} aria-invalid={invalid('name')} onChange={event => change('name', event.target.value)} /></label>{inlineError('name')}
+              <label className="text-sm font-semibold">Type of business<select className={input} value={draft.industry} aria-invalid={invalid('industry')} onChange={event => change('industry', event.target.value)}><option value="">Choose a type</option>{Q_INDUSTRY.map(([, label]) => <option key={label}>{label}</option>)}</select></label>{inlineError('industry')}
             </div>
-            <label className="block text-sm font-semibold">About your business<textarea className={FORM.area} maxLength={4000} rows={3} value={draft.description} onChange={event => change('description', event.target.value)} /></label>
+            <label className="block text-sm font-semibold">About your business<textarea className={FORM.area} maxLength={4000} rows={3} value={draft.description} aria-invalid={invalid('description')} onChange={event => change('description', event.target.value)} /></label>{inlineError('description')}
             <label className="block text-sm font-semibold">Sells<input className={input} value={offeringsText} maxLength={2000} placeholder="Espresso, sourdough pastries, catering" onChange={event => { const raw = event.target.value; setOfferingsText(raw); change('offerings', raw.split(',').map(item => item.trim()).filter(Boolean).slice(0, 20)); }} /></label>
             <fieldset><legend className="text-sm font-semibold">For</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{Q_CUSTOMER.map(value => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.audience.includes(value)} onChange={() => toggle('audience', value)} />{value}</label>)}</div></fieldset>
-            <label className="block text-sm font-semibold">Goal<select className={input} value={draft.goal} onChange={event => change('goal', event.target.value)}><option value="">Choose a goal</option>{Q_GOAL.map(([,label]) => <option key={label}>{label}</option>)}</select></label>
+            <label className="block text-sm font-semibold">Goal<select className={input} value={draft.goal} aria-invalid={invalid('goal')} onChange={event => change('goal', event.target.value)}><option value="">Choose a goal</option>{Q_GOAL.map(([,label]) => <option key={label}>{label}</option>)}</select></label>{inlineError('goal')}
             <fieldset><legend className="text-sm font-semibold">Sounds</legend><div className="mt-2 flex flex-wrap gap-3">{OB_TONE.map(value => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.tone.includes(value)} onChange={() => toggle('tone', value)} />{value}</label>)}</div></fieldset>
             <details><summary className="cursor-pointer text-sm font-semibold">Brand summary</summary><textarea aria-label="Brand summary" className={FORM.area} maxLength={6000} rows={3} value={draft.brief} onChange={event => change('brief', event.target.value)} /></details>
             {draft.colours && <div className="flex flex-wrap gap-4">
@@ -235,19 +260,20 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
             <p className="text-sm text-text-2">Sample captions, things to avoid, banned words and facts MARA may state can be added on Brand after your first week. Existing Brand Kit answers are kept.</p>
           </>}
           {draft.step === 2 && <>
-            <fieldset><legend className="text-sm font-semibold">Channels</legend><div className="mt-3 grid gap-3 sm:grid-cols-3">{onboardingChannels(draft.channels, hasYouTubeHistory || resumedYouTube || initial.channels.includes('YouTube')).map(({label}) => <label key={label} className="flex min-h-14 items-center gap-3 rounded-xl border border-line p-4 text-sm"><input type="checkbox" checked={draft.channels.includes(label)} onChange={() => toggle('channels', label)} /><ChannelGlyph channel={label} size={24} />{label}</label>)}</div><p className="mt-2 text-sm text-text-2">Choose where to plan. Connect your accounts from Channels after setup. LinkedIn supports personal-profile text posts.</p></fieldset>
+            <fieldset tabIndex={-1} aria-invalid={invalid('channels')}><legend className="text-sm font-semibold">Channels</legend><div className="mt-3 grid gap-3 sm:grid-cols-3">{onboardingChannels(draft.channels, hasYouTubeHistory || resumedYouTube || initial.channels.includes('YouTube')).map(({label}) => <label key={label} className="flex min-h-14 items-center gap-3 rounded-xl border border-line p-4 text-sm"><input type="checkbox" checked={draft.channels.includes(label)} onChange={() => toggle('channels', label)} /><ChannelGlyph channel={label} size={24} />{label}</label>)}</div><p className="mt-2 text-sm text-text-2">Choose where to plan. Connect your accounts from Channels after setup. LinkedIn supports personal-profile text posts.</p>{inlineError('channels')}</fieldset>
             <fieldset><legend className="text-sm font-semibold">How often?</legend><div className="mt-3 flex flex-wrap gap-3">{[['weekly','1 a week'],['3x_week','3 a week'],['daily','Daily']].map(([value,label]) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-xl border border-line px-4"><input type="radio" name="cadence" value={value} checked={draft.cadence === value} onChange={() => change('cadence', value)} />{label}</label>)}</div></fieldset>
             <label className="block text-sm font-semibold">Anything to feature this week? (optional)<textarea className={FORM.area} rows={3} maxLength={800} placeholder="Opening our terrace on Saturday…" value={draft.weekNote} onChange={event => change('weekNote', event.target.value)} /></label>
             <p className="text-sm text-text-2">This button asks MARA to draft real ideas and captions. No pictures or videos are generated, no image or video credits are spent, and nothing is approved, scheduled or published. Your current plan&apos;s automation limits stay in place.</p>
           </>}
+          </div>
         </fieldset>
         <div className="mt-8 flex flex-wrap gap-3">
           {draft.step > 0 && <button type="button" className="min-h-11 rounded-full border border-line px-5" disabled={disabled} onClick={() => {setError(''); change('step', draft.step - 1);}}>Back</button>}
           <button type="button" className="voom-create-btn min-h-11 rounded-full px-6 font-semibold text-white disabled:opacity-60" disabled={disabled || assetBusy} onClick={() => void (draft.step === 0 ? readBusiness() : draft.step === 1 ? confirmBusiness() : buildWeek())}>
             {busy ? (draft.step === 0 ? 'MARA is reading…' : draft.step === 2 ? 'Building your first week…' : 'Saving…') : ['Let MARA read it', 'Looks right', 'Build my first week'][draft.step]}
           </button>
-          <button type="button" className="min-h-11 px-3 text-sm underline" disabled={disabled || assetBusy} onClick={() => void persist(draft)}>Save progress</button>
         </div>
+        {celebrating && <SetupCelebration onOpen={() => window.location.assign('/app/plan')} />}
       </main>
     </div>
   );

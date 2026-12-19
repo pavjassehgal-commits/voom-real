@@ -48,7 +48,8 @@ const MODULE_DOUBLES = {
   "server-only": "data:text/javascript,export{}",
   "next/navigation": `data:text/javascript,${encodeURIComponent(`
     export const usePathname = () => "/app/today";
-    export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} });
+    const stableRouter = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} };
+  export const useRouter = () => stableRouter;
     export const useSearchParams = () => new URLSearchParams();
     export function redirect() {}
     export function notFound() { throw new Error("notFound"); }
