@@ -96,7 +96,7 @@ export function ModalHost() {
       aria-modal="true"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 outline-none backdrop-blur-[6px] sm:p-5"
+      className="voom-portal voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 outline-none backdrop-blur-[6px] sm:p-5"
       onClick={(e) => {
         if (e.target !== e.currentTarget) return;
         const dialog = dialogRef.current;
@@ -142,9 +142,9 @@ export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: Rea
   // Sticky inside the shell's scroll area: context (title, state tags, close)
   // stays reachable while a long editor body scrolls beneath it.
   return (
-    // Solid, not var(--surface) (82% white): body copy scrolling beneath a
-    // sticky head must never bleed through the title and state tags.
-    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-white px-6 pb-3 pt-6">
+    // Opaque and theme-aware: body copy scrolling beneath a sticky head must
+    // never bleed through the title and state tags, in light or dark.
+    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-6 pb-3 pt-6">
       <div className="min-w-0">
         <h2 id={titleId} className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
         {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-3">{sub}</p>}
@@ -165,7 +165,7 @@ export function ModalBody({ className, children }: { className?: string; childre
  * (UX rule 6). Opaque so content never shows through under the buttons.
  */
 export function ModalFoot({ className, children }: { className?: string; children: ReactNode }) {
-  // Solid surfaces (var(--surface*) are 82–88% white — content would show
-  // through a sticky bar). These match surface / surface-2 exactly, opaque.
-  return <div className={cx("sticky bottom-0 z-10 flex flex-wrap justify-end gap-2.5 border-t border-line bg-[#f7f8fc] px-6 py-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)]", className)}>{children}</div>;
+  // Opaque, theme-aware siblings of surface / surface-2: content would show
+  // through a sticky bar otherwise. Tokens follow light and dark with the shell.
+  return <div className={cx("sticky bottom-0 z-10 flex flex-wrap justify-end gap-2.5 border-t border-line bg-[var(--surface-2-solid)] px-6 py-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)]", className)}>{children}</div>;
 }

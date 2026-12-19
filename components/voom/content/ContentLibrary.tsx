@@ -362,7 +362,7 @@ function ItemMenu({ item, onEdit }: { item: ContentItem; onEdit: () => void }) {
           ref={menuRef}
           role="menu"
           style={{ position: "fixed", left: menu.left, top: menu.top, bottom: menu.bottom, width: ITEM_MENU_WIDTH }}
-          className="z-[55] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
+          className="voom-portal z-[55] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
         >
           <Link role="menuitem" href={`/app/content/${item.id}`} onClick={() => setMenu(null)} className="flex items-center gap-2 rounded-[10px] px-3 py-2 text-[13.5px] text-text hover:bg-surface-3"><Icon name="eye" size={14} /> Open details</Link>
           <button role="menuitem" type="button" onClick={() => { setMenu(null); onEdit(); }} className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left text-[13.5px] text-text hover:bg-surface-3"><Icon name="pencil" size={14} /> Edit</button>
