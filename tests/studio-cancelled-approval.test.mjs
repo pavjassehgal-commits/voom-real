@@ -57,7 +57,7 @@ for(const status of ['rejected','draft','approved'])test(`Studio Schedule handle
   fetch:async(url,opts)=>{const body=JSON.parse(opts.body);calls.push(body);return {ok:true,json:async()=>({post:{contentVersion:8},scheduled:true})};},
   require(name){
    if(name==='react/jsx-runtime')return jsx;
-   if(name==='react')return {useEffect(){},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=v;}];}};
+   if(name==='react')return {useEffect(){},useRef(initial){return {current:initial};},useState(initial){const i=cursor++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=v;}];}};
    if(name==='next/navigation')return {useRouter:()=>({push:p=>routes.push(p)})};
    if(name.endsWith('/modal'))return {useModal:()=>({open(){}})};
    if(name.endsWith('/create-readiness'))return readiness;

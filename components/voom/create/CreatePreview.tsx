@@ -120,7 +120,7 @@ export function CreatePreview({ draft, connected, checks, tikTokNotice = null }:
       <StepFooter>
         <button type="button" onClick={openEditor} className="inline-flex items-center gap-2 text-[14px] font-medium text-text-2 hover:text-text"><Icon name="back" size={15} /> Back to compose</button>
         <div className="flex gap-2.5">
-          <Link href={`/app/content/${draft.id}`} className={cx(BTN.quiet, "rounded-full")}>{approvalCancelled ? "View saved content" : "Save draft"}</Link>
+          <Link href={`/app/content/${draft.id}`} className={cx(BTN.quiet, "rounded-full")}>{approvalCancelled ? "View saved content" : "View saved post"}</Link>
           {approvalCancelled ? <button type="button" disabled className={BTN.primary}>Approval cancelled</button> : <Link href={`/app/studio/${draft.id}/schedule`} className={BTN.primary}>Continue to schedule <Icon name="arrow" size={15} /></Link>}
         </div>
       </StepFooter>

@@ -3,12 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
+import { Icon } from "@/components/voom/icons";
 import { TikTokPostSheet } from "@/components/voom/modals/TikTokPostSheet";
 import { TIKTOK_PRIVACY_LABELS, isTikTokPrivacy } from "@/lib/tiktok/publishing";
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
 import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { primaryApproveLabel } from "@/lib/voom/editor/channel-rules";
+import { socialEditorNextStep, socialLadderStep, PUBLISH_LADDER } from "@/lib/voom/editor/state-view";
+import { StateLadder } from "@/components/voom/editor/EditorState";
+import { SuccessCheck } from "@/components/voom/feedback/SuccessCheck";
+import { successChime } from "@/lib/voom/sound";
+import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { TikTokVideoUpload } from "./TikTokVideoUpload";
 import { YouTubeVideoUpload } from "./YouTubeVideoUpload";
 
@@ -69,10 +75,18 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   const [synthetic, setSynthetic] = useState("");
   const [posting, setPosting] = useState(false);
   const [notice, setNotice] = useState("");
+  /** Milestone confirmation (save/approve): animated check + optional chime. */
+  const [celebration, setCelebration] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  function celebrate(message: string) {
+    setCelebration(message);
+    successChime();
+    haptic("success", beginHapticGesture());
+  }
 
   const load = useCallback(async () => {
     try {
@@ -97,10 +111,11 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
   async function save(decision?: "approved" | "draft"): Promise<boolean> {
-    if (!draft) return false;
+    if (!draft || busy) return false;
     setBusy(true);
     setError("");
     setNotice("");
+    setCelebration("");
     try {
       const response = await fetch(`/api/social-drafts/${draftId}`, {
         method: "PATCH",
@@ -132,6 +147,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       setConfirmDiscard(false);
       setMadeForKids(body.draft.madeForKids === null || body.draft.madeForKids === undefined ? "" : String(body.draft.madeForKids));
       setPrivacy(body.draft.privacy ?? "");
+      celebrate(decision === "approved" ? "Approved inside Voom." : "Saved as a draft.");
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
       return true;
@@ -242,6 +258,29 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
     || effectiveState === "send_uncertain"
     || effectiveState === "unresolved";
 
+  // UX rule 9: a malformed YouTube time is shown beside the field and blocks
+  // save/approve instead of failing later inside a generic error.
+  let youtubeScheduleError = "";
+  if (draft.channel === "youtube" && schedule) {
+    try {
+      editorScheduleInstant(schedule, timeZone, draft.scheduledAt);
+    } catch (reason) {
+      youtubeScheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time.";
+    }
+  }
+  const nextStep = socialEditorNextStep({
+    channel: draft.channel,
+    channelName: draft.channel === "tiktok" ? "TikTok" : "YouTube",
+    dirty,
+    busy,
+    uploading,
+    locked,
+    hasAsset: Boolean(draft.asset),
+    status: draft.status,
+    effectiveState,
+    scheduleError: youtubeScheduleError || undefined,
+  });
+
   if (posting && draft.channel === "tiktok") {
     return (
       <ModalShell wide maxWidth={640} escapeToClose={false}>
@@ -303,6 +342,21 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
 
         {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
         {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-green">{notice}</div> : null}
+        {celebration ? (
+          <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-green">
+            <SuccessCheck size={18} className="mt-0.5" />
+            <span>{celebration}</span>
+          </div>
+        ) : null}
+
+        {/* State first: ladder and next action above the fields (UX rule 4). */}
+        <div className="mb-3">
+          <StateLadder steps={PUBLISH_LADDER} current={socialLadderStep({ effectiveState, status: draft.status })} />
+          <p role="status" className="mt-2 flex items-start gap-2 rounded-[12px] border border-[var(--brand-line)] bg-[var(--brand-soft)] px-3 py-2 text-[12.5px] leading-relaxed text-text">
+            <Icon name="spark" size={13} className="mt-0.5 shrink-0 text-[var(--brand-ink)]" />
+            <span>{nextStep}</span>
+          </p>
+        </div>
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Tag tone="t-grey">{draft.typeLabel}</Tag>
@@ -410,6 +464,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
         {draft.channel !== "tiktok" && <Field
           label="Schedule (optional)"
           hint={`Business time · ${timeZone}`}
+          error={youtubeScheduleError || undefined}
         >
           <Input type="datetime-local" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
         </Field>}
@@ -417,7 +472,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       <ModalFoot className="justify-between">
         <div className="flex gap-2">
           <Btn variant="ghost" disabled={busy || uploading} onClick={requestClose}>Close</Btn>
-          <Btn variant="outline" disabled={busy || uploading || locked} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
+          <Btn variant="outline" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
         </div>
         <div className="flex gap-2">
           {draft.status === "approved" && !locked
@@ -428,7 +483,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
                 {draft.tiktokPost ? "Review TikTok post" : "Post to TikTok…"}
               </Btn>
             : draft.status !== "approved"
-              ? <Btn variant="primary" disabled={busy || uploading || locked} onClick={() => void save("approved")}>{primaryApproveLabel({ dirty })}</Btn>
+              ? <Btn variant="primary" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} onClick={() => void save("approved")}>{primaryApproveLabel({ dirty })}</Btn>
               : null}
         </div>
       </ModalFoot>

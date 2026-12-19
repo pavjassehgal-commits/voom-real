@@ -353,7 +353,6 @@ body::before {
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
-  border-radius: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1061,6 +1060,25 @@ html[data-interacted] :is(.voom-shell, .voom-public) :is(button[aria-pressed="tr
 :is(.voom-shell, .voom-public) :is(input, textarea, select)[aria-invalid="true"] { animation: voom-m-nudge 260ms var(--motion-ease); }
 .voom-m-nudge { animation: voom-m-nudge 260ms var(--motion-ease); }
 .voom-toast--ok .voom-toast__icon { animation: voom-m-confirm 320ms var(--motion-ease-out) both; }
+
+/* ── Phase 4B: success checkmark for milestone confirmations (UX rule 8) ──
+   The ring pops and the tick draws once; reduced motion shows it static. */
+@keyframes voom-check-pop {
+  0% { transform: scale(0.55); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes voom-check-draw {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+.voom-success-check { animation: voom-check-pop 0.45s cubic-bezier(0.2, 0.85, 0.3, 1.15) both; }
+.voom-success-check__mark { stroke-dasharray: 26; animation: voom-check-draw 0.34s 0.1s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .voom-success-check, .voom-success-check__mark { animation: none; stroke-dashoffset: 0; }
+}
+html[data-motion="reduce"] .voom-success-check,
+html[data-motion="reduce"] .voom-success-check__mark { animation: none; stroke-dashoffset: 0; }
 
 /* ── Calendar: the grid slides in the direction of travel ── */
 .voom-m-slide-next { animation: voom-m-slide-next var(--motion-enter) var(--motion-ease-out) both; }

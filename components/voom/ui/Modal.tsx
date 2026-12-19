@@ -139,8 +139,12 @@ export function ModalShell({
 
 export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: ReactNode; onClose: () => void }) {
   const titleId = useContext(ModalTitleId);
+  // Sticky inside the shell's scroll area: context (title, state tags, close)
+  // stays reachable while a long editor body scrolls beneath it.
   return (
-    <div className="flex items-start justify-between gap-4 px-6 pt-6">
+    // Solid, not var(--surface) (82% white): body copy scrolling beneath a
+    // sticky head must never bleed through the title and state tags.
+    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-white px-6 pb-3 pt-6">
       <div className="min-w-0">
         <h2 id={titleId} className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
         {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-3">{sub}</p>}
@@ -156,6 +160,12 @@ export function ModalBody({ className, children }: { className?: string; childre
   return <div className={cx("px-6 py-4", className)}>{children}</div>;
 }
 
+/**
+ * Sticky action bar: the primary actions stay on screen while the body scrolls
+ * (UX rule 6). Opaque so content never shows through under the buttons.
+ */
 export function ModalFoot({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx("flex flex-wrap justify-end gap-2.5 border-t border-line bg-surface-2/60 px-6 py-4", className)}>{children}</div>;
+  // Solid surfaces (var(--surface*) are 82–88% white — content would show
+  // through a sticky bar). These match surface / surface-2 exactly, opaque.
+  return <div className={cx("sticky bottom-0 z-10 flex flex-wrap justify-end gap-2.5 border-t border-line bg-[#f7f8fc] px-6 py-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)]", className)}>{children}</div>;
 }

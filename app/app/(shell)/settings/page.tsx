@@ -23,6 +23,7 @@ import { logout as logoutAction } from "@/app/app/actions";
 import { navigateAcrossAccountBoundary, signOutAcrossTabs } from "@/lib/voom/account-boundary";
 import { workflowCountStore } from "@/lib/voom/workflow-counts";
 import { HAPTICS_STORAGE_KEY, MOTION_STORAGE_KEY, applyMotionPreference, beginHapticGesture, haptic, hapticsSupported } from "@/lib/voom/haptics";
+import { SOUND_STORAGE_KEY, successChime } from "@/lib/voom/sound";
 
 /**
  * Settings — redesign Batch 4C (Figma "Workspace settings", PDF pages
@@ -515,16 +516,18 @@ function subscribePrefs(listener: () => void) {
 function prefsSnapshot() {
   let motion = "full";
   let haptics = "on";
+  let sound = "off";
   try {
     if (window.localStorage.getItem(MOTION_STORAGE_KEY) === "reduce") motion = "reduce";
     if (window.localStorage.getItem(HAPTICS_STORAGE_KEY) === "off") haptics = "off";
+    if (window.localStorage.getItem(SOUND_STORAGE_KEY) === "on") sound = "on";
   } catch { /* storage unavailable: defaults */ }
-  return `${motion}|${haptics}|${hapticsSupported() ? "1" : "0"}`;
+  return `${motion}|${haptics}|${sound}|${hapticsSupported() ? "1" : "0"}`;
 }
 
 function MotionPreferences() {
   // Browser-only facts: the server snapshot is the default, so hydration matches.
-  const [motion, haptics, supportedFlag] = useSyncExternalStore(subscribePrefs, prefsSnapshot, () => "full|on|0").split("|");
+  const [motion, haptics, sound, supportedFlag] = useSyncExternalStore(subscribePrefs, prefsSnapshot, () => "full|on|off|0").split("|");
   const supported = supportedFlag === "1";
   function save(key: string, value: string | null) {
     try {
@@ -555,6 +558,18 @@ function MotionPreferences() {
         <Segmented value={haptics} options={[["on", "On"], ["off", "Off"]]} onChange={(value) => {
           const next = value === "off" ? "off" : "on";
           save(HAPTICS_STORAGE_KEY, next === "off" ? "off" : null);
+        }} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-5 py-5 sm:px-6">
+        <div className="min-w-0 max-w-md">
+          <b className="text-[14px] font-semibold text-text">Confirmation chime</b>
+          <p className="text-[12.5px] text-text-2">A short original tone when a save, approval or schedule succeeds. Off by default; nothing plays unless you turn it on.</p>
+        </div>
+        <Segmented value={sound} options={[["on", "On"], ["off", "Off"]]} onChange={(value) => {
+          const next = value === "on" ? "on" : "off";
+          save(SOUND_STORAGE_KEY, next === "on" ? "on" : null);
+          // Preview the cue with the new preference already stored.
+          if (next === "on") successChime();
         }} />
       </div>
     </>

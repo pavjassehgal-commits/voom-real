@@ -53,6 +53,9 @@ changes so I can change it myself later.
 - `ARCHITECTURE.md`: how the app is built. Update it in the same change when structure changes.
 - `DECISIONS.md`: log every important decision (template inside). Add an entry when we decide
   something about architecture, scope, a library/provider, or a trade-off.
+- `docs/UX_RULES.md`: how Voom interfaces must behave (buttons, states, feedback, copy,
+  accessibility). Read it before building or restyling any screen; update it in the same
+  change when a rule changes.
 
 ## Commands
 - `npm run dev`: run locally at http://localhost:3000

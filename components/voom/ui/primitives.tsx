@@ -1,6 +1,6 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ComponentPropsWithRef, ReactNode, TextareaHTMLAttributes } from "react";
 import { Icon } from "../icons";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
@@ -221,17 +221,19 @@ export function MaraStatus({
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <label className="mb-4 block">
       <span className="mb-1.5 block text-[12.5px] font-semibold tracking-[0.01em] text-text-2">{label}</span>
       {children}
+      {/* UX rule 9: validation sits beside the affected input. */}
+      {error ? <span role="alert" className="mt-1.5 block text-xs font-medium leading-relaxed text-red">{error}</span> : null}
       {hint && <span className="mt-1.5 block text-xs leading-relaxed text-text-3">{hint}</span>}
     </label>
   );
 }
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
   return (
     <input
       className={cx(
