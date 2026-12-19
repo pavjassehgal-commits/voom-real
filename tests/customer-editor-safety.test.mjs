@@ -207,7 +207,7 @@ async function tiktokSheet(instant,timeZone='Asia/Dubai',settings=tiktokSettings
     appAudited:false,caption:'Reviewed caption',scheduledAt:instant,settings,contentVersion:7,video:{previewUrl:'https://example.invalid/private.mp4',mimeType:'video/mp4',displayName:'Private clip',publishable:true}};
   const ui=editor('components/voom/modals/TikTokPostSheet.tsx',{draftId:'video-1',onCancel(){},onPosted(message){posted.push(message);}},async(url,init={})=>{
     if(init.body){requests.push(JSON.parse(init.body));return response({message:'Confirmed'});}return response(data);
-  },timeZone);await ui.settle();
+  },timeZone);await ui.settle();await ui.settle();
   const input=()=>{ui.render();return ui.all().find(n=>n.props['aria-label']==='Scheduled time');};
   const check=()=>{ui.render();return ui.all().find(n=>String(n.props.label).startsWith("I've reviewed this video"));};
   function setPrivacy(value){ui.render();ui.all().find(n=>n.type==='select').props.onChange({target:{value}});ui.render();}

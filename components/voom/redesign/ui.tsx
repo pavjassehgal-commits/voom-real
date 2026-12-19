@@ -149,9 +149,9 @@ export function EmptyPanel({ icon, title, children, actions }: { icon: string; t
 
 /** Shared button looks for redesigned screens (links or buttons pass className). */
 export const BTN = {
-  primary: "voom-create-btn inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(140,82,240,.85)] transition hover:brightness-[1.04] disabled:cursor-not-allowed disabled:opacity-50",
-  outline: "inline-flex h-11 items-center justify-center gap-2 rounded-full border border-[var(--brand-line)] bg-surface px-5 text-[14.5px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)] disabled:cursor-not-allowed disabled:opacity-50",
-  quiet: "inline-flex h-11 items-center justify-center gap-2 rounded-[14px] border border-line bg-surface px-4 text-[14px] font-semibold text-text transition hover:border-[var(--line-2)] hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50",
+  primary: "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg voom-create-btn inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(140,82,240,.85)] transition hover:brightness-[1.04] disabled:cursor-not-allowed disabled:opacity-50",
+  outline: "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg inline-flex h-11 items-center justify-center gap-2 rounded-full border border-[var(--brand-line)] bg-surface px-5 text-[14.5px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)] disabled:cursor-not-allowed disabled:opacity-50",
+  quiet: "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg inline-flex h-11 items-center justify-center gap-2 rounded-[14px] border border-line bg-surface px-4 text-[14px] font-semibold text-text transition hover:border-[var(--line-2)] hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50",
   field: "h-11 rounded-[14px] border border-line bg-surface px-3.5 text-[14px] text-text outline-none transition focus:border-[var(--brand-line)] focus:shadow-[0_0_0_4px_var(--brand-soft)]",
 } as const;
 

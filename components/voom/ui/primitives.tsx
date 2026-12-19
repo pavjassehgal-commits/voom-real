@@ -57,14 +57,16 @@ type BtnSize = "sm" | "md" | "lg";
 
 /**
  * Voom 2.0 Buttons — restrained, premium
- * primary = graphite (operational)
+ * primary/dark = the VOOM purple create gradient (one primary colour app-wide,
+ *                 Phase 4B / B5 — no more black/graphite CTAs)
  * brand = the unified Voom iridescent spectrum for rare key CTAs
  * ghost/outline = neutral secondary
  */
 const VARIANT_CLASSES: Record<BtnVariant, string> = {
-  // Primary — graphite, restrained, premium
-  primary: "bg-text text-surface shadow-[var(--shadow-sm)] hover:brightness-[1.08] active:brightness-[0.96]",
-  dark: "bg-text text-surface shadow-[var(--shadow-sm)] hover:brightness-[1.08]",
+  // Primary — the VOOM purple create gradient, identical to BTN.primary so
+  // adjacent flows never alternate black and purple (Phase 4B / B5, F2).
+  primary: "voom-create-btn text-white shadow-[0_8px_20px_-10px_rgba(140,82,240,.85)] hover:brightness-[1.04] active:brightness-[0.98]",
+  dark: "voom-create-btn text-white shadow-[0_8px_20px_-10px_rgba(140,82,240,.85)] hover:brightness-[1.04]",
   // Brand — use sparingly for key actions (Create, etc)
   brand: "voom-grad text-white shadow-[0_8px_24px_-10px_rgba(105,75,255,.72)] hover:brightness-110",
   ghost: "bg-surface-2 text-text border border-line hover:bg-surface-3 hover:border-line-2",
@@ -74,9 +76,10 @@ const VARIANT_CLASSES: Record<BtnVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<BtnSize, string> = {
-  sm: "h-[34px] px-3.5 text-[13px] rounded-[10px] gap-1.5",
-  md: "h-[40px] px-4 text-[13.5px] rounded-[11px] gap-2",
-  lg: "h-[46px] px-6 text-[14.5px] rounded-[12px] gap-2",
+  // Pill geometry, matching BTN.* / Chip / StatusChip — one button shape.
+  sm: "h-[34px] px-3.5 text-[13px] rounded-full gap-1.5",
+  md: "h-[40px] px-4 text-[13.5px] rounded-full gap-2",
+  lg: "h-[46px] px-6 text-[14.5px] rounded-full gap-2",
 };
 
 export function Btn({
@@ -119,7 +122,7 @@ export function IconBtn({
       className={cx(
         "grid h-[38px] w-[38px] place-items-center rounded-[11px] text-text-2 transition",
         "hover:bg-surface-2 hover:text-text",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-1",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
         "active:scale-[0.96]",
         className,
       )}
@@ -144,7 +147,7 @@ export function Chip({
           ? "border-transparent voom-grad font-semibold text-white shadow-[0_8px_22px_-12px_rgba(104,79,255,.7)]"
           : "border-line bg-surface-2 text-text-2 hover:border-line-2 hover:text-text hover:bg-surface-3",
         "disabled:pointer-events-none disabled:opacity-40",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text focus-visible:ring-offset-1",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
         className,
       )}
       {...props}
@@ -169,7 +172,7 @@ export function Tag({ tone = "t-grey", className, children }: { tone?: string; c
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 rounded-[8px] px-2.5 py-[3px] text-[11px] font-semibold tracking-[0.02em]",
+        "inline-flex items-center gap-1 rounded-full px-2.5 py-[3px] text-[11px] font-semibold tracking-[0.02em]",
         TAG_CLASSES[tone] ?? TAG_CLASSES["t-grey"],
         className,
       )}
@@ -237,8 +240,8 @@ export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
   return (
     <input
       className={cx(
-        "h-[44px] w-full rounded-[12px] border border-line bg-surface-2 px-3.5 text-[14px] text-text outline-none placeholder:text-text-3",
-        "transition focus:border-text focus:bg-surface focus:shadow-[0_0_0_4px_var(--brand-soft)]",
+        "h-[44px] w-full rounded-[12px] border border-line bg-surface px-3.5 text-[14px] text-text outline-none placeholder:text-text-3",
+        "transition focus:border-[var(--brand-line)] focus:shadow-[0_0_0_4px_var(--brand-soft)]",
         className,
       )}
       {...props}
@@ -250,8 +253,8 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cx(
-        "w-full rounded-[12px] border border-line bg-surface-2 px-3.5 py-3 text-[14px] leading-[1.6] text-text outline-none placeholder:text-text-3",
-        "transition focus:border-text focus:bg-surface focus:shadow-[0_0_0_4px_var(--brand-soft)]",
+        "w-full rounded-[12px] border border-line bg-surface px-3.5 py-3 text-[14px] leading-[1.6] text-text outline-none placeholder:text-text-3",
+        "transition focus:border-[var(--brand-line)] focus:shadow-[0_0_0_4px_var(--brand-soft)]",
         className,
       )}
       {...props}
