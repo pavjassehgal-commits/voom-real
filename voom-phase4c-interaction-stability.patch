@@ -1,0 +1,1532 @@
+diff --git a/app/app/(shell)/calendar/page.tsx b/app/app/(shell)/calendar/page.tsx
+index 5388806f1e7822582755fb228249474dc3e430a0..ab824e10f2e7051f3b413531802454af4aab85f2 100644
+--- a/app/app/(shell)/calendar/page.tsx
++++ b/app/app/(shell)/calendar/page.tsx
+@@ -5,6 +5,7 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+ import { useRouter } from "next/navigation";
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+ import { useModal } from "@/lib/voom/modal";
++import { useVoomState } from "@/lib/voom/store";
+ import { Icon } from "@/components/voom/icons";
+ import { oneOffCreateHref } from "@/lib/voom/create/one-off";
+ import { SavedCalendarDetailModal } from "@/components/voom/modals/SavedCalendarDetailModal";
+@@ -110,6 +111,7 @@ type CalendarMode = "month" | "week";
+ 
+ export default function CalendarPage() {
+   const { open } = useModal();
++  const { timeZone } = useVoomState();
+   const router = useRouter();
+   const [snapshot, setSnapshot] = useState<WorkflowSnapshot | null>(null);
+   const [scheduledPosts, setScheduledPosts] = useState<ScheduledPost[]>([]);
+@@ -120,6 +122,7 @@ export default function CalendarPage() {
+   // The local-date window the last successful read covered, and the one on screen.
+   const [loadedWindow, setLoadedWindow] = useState<CalendarWindow | null>(null);
+   const windowRef = useRef<CalendarWindow | null>(null);
++  const firstCalendarRead = useRef(true);
+   const requestSeq = useRef(0);
+   const [request, setRequest] = useState<{ window: CalendarWindow | null; pending: boolean; error: string | null } | null>(null);
+   const [filter, setFilter] = useState<string>("All");
+@@ -132,10 +135,13 @@ export default function CalendarPage() {
+   // Direction of the last month/week move, so the grid slides the way you travelled.
+   const [travel, setTravel] = useState<"next" | "prev" | null>(null);
+ 
+-  const load = useCallback(async () => {
++  const load = useCallback(async (useServerCurrentWindow = false) => {
+     // Only the newest request may update the screen (fast month changes).
+     const seq = ++requestSeq.current;
+-    const range = windowRef.current;
++    // The first response carries the authoritative account-local `today` and
++    // its bounded default month. Avoid requesting a guessed client month first;
++    // that used to switch the visible period at account-timezone boundaries.
++    const range = useServerCurrentWindow ? null : windowRef.current;
+     setRequest({ window: range, pending: true, error: null });
+     try {
+       const query = range ? `&from=${range.from}&until=${range.until}` : "";
+@@ -157,7 +163,11 @@ export default function CalendarPage() {
+       setStandaloneTruncated(Boolean(body.standaloneTruncated));
+       setLoadedWindow(body.window ?? null);
+       setRequest({ window: range, pending: false, error: null });
+-      // The calendar always opens on the real current local month.
++      // First paint uses the account timezone from the shell provider, and the
++      // first read returns the server's authoritative local date. Preserve any
++      // intentional navigation made while loading; otherwise align the month
++      // without a Dubai/UTC boundary jump. An unselected week continues to
++      // follow the authoritative `today` value.
+       setCursor((current) => current ?? monthOf(body.snapshot!.today));
+     } catch {
+       if (seq !== requestSeq.current) return;
+@@ -192,7 +202,8 @@ export default function CalendarPage() {
+ 
+   // Fallback before the first snapshot arrives: the real current local date,
+   // not a hardcoded month and not the device's UTC date.
+-  const view = cursor ?? monthOf(currentScheduleDate());
++  const provisionalToday = currentScheduleDate(new Date(), timeZone);
++  const view = cursor ?? monthOf(provisionalToday);
+   const cells = useMemo(() => buildCells(view.year, view.month), [view.year, view.month]);
+   const month = useMemo(() => calendarSummary(cells.flatMap((cell) => byDate.get(cell.date) ?? [])), [cells, byDate]);
+ 
+@@ -208,7 +219,7 @@ export default function CalendarPage() {
+   );
+   const visibleAttention = showAllPending ? attention : attention.slice(0, 3);
+ 
+-  const today = snapshot?.today ?? currentScheduleDate();
++  const today = snapshot?.today ?? provisionalToday;
+   const selectedDay = weekDay ?? today;
+   const week = useMemo(() => weekOf(selectedDay), [selectedDay]);
+ 
+@@ -222,7 +233,9 @@ export default function CalendarPage() {
+   // to a previously loaded period. Cleanup also rejects replies after unmount.
+   useEffect(() => {
+     windowRef.current = { from, until };
+-    const timer = window.setTimeout(() => void load(), 0);
++    const useServerCurrentWindow = firstCalendarRead.current;
++    firstCalendarRead.current = false;
++    const timer = window.setTimeout(() => void load(useServerCurrentWindow), 0);
+     return () => { window.clearTimeout(timer); requestSeq.current += 1; };
+   }, [from, until, load]);
+   const currentRequest = request && sameWindow(request.window, visibleWindow) ? request : null;
+diff --git a/app/app/(shell)/plan/page.tsx b/app/app/(shell)/plan/page.tsx
+index 9039b2c493a2fe58a4e98eb6cc0fddd5d7195be4..6fa78d3ce2d83604fdca69ba3772ffd519036306 100644
+--- a/app/app/(shell)/plan/page.tsx
++++ b/app/app/(shell)/plan/page.tsx
+@@ -8,6 +8,9 @@ import { getCurrentUser } from "@/lib/voom/server-data";
+ import { createAdminClient } from "@/utils/supabase/admin";
+ import { attentionDecisions, attentionPlanFacts } from "@/lib/voom/attention-server";
+ import { getDiscoveryUsage } from "@/lib/voom/discovery-usage";
++import { readPlanWeeklyNote } from "@/lib/voom/workflow/weekly-note-service";
++import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
++import { localToUtcIso } from "@/lib/voom/timezone";
+ 
+ export const dynamic = "force-dynamic";
+ 
+@@ -23,13 +26,29 @@ export default async function PlanPage() {
+   // with the shared operating-data read instead of after it.
+   const user = await getCurrentUser();
+   const admin = user ? createAdminClient() : null;
+-  const [data, readiness, postOnce, discovery] = await Promise.all([
++  const [data, readiness, postOnce, discovery, weeklyNote] = await Promise.all([
+     getOperatingData(),
+     user && admin ? readSocialChannelReadiness(admin, user.id) : Promise.resolve(null),
+     user && admin ? readPostOnceTikTokSummary(admin, user.id, isPostOnceTikTokAvailable()) : Promise.resolve(null),
+     getDiscoveryUsage(),
++    user && admin ? readPlanWeeklyNote(admin, user.id).catch(() => null) : Promise.resolve(null),
+   ]);
+   if (!data) return null;
++
++  // The note's client endpoint used to be the first source of its date and
++  // content, so the editor appeared tall and then collapsed after hydration.
++  // Reuse a week-aligned read in the RSC payload; only retry if midnight split
++  // the concurrent workflow and note reads across two account-local weeks.
++  let initialWeeklyNote = weeklyNote;
++  const expectedNoteWeek = planNoteWeek(data.snapshot.today);
++  if (admin && (!initialWeeklyNote || initialWeeklyNote.week !== expectedNoteWeek)) {
++    try {
++      const localNoon = new Date(localToUtcIso(data.snapshot.today, 12 * 60, data.snapshot.timeZone));
++      initialWeeklyNote = await readPlanWeeklyNote(admin, data.user.id, localNoon);
++    } catch {
++      initialWeeklyNote = null;
++    }
++  }
+   const effectiveReadiness = (readiness ?? []).map((entry) =>
+     entry.channel === "tiktok" && !entry.connected && postOnce?.state === "connected" && postOnce.businessId === data.business.id
+       ? { ...entry, connected: true }
+@@ -43,6 +62,7 @@ export default async function PlanPage() {
+       key={data.user.id}
+       ownerId={data.user.id}
+       initial={snapshot}
++      initialWeeklyNote={initialWeeklyNote}
+       uncoveredDates={(data.coordinator?.gaps ?? []).map((gap) => gap.date)}
+       channelReadiness={effectiveReadiness}
+       campaignsInUse={discovery.campaigns}
+diff --git a/components/voom/automations/AutomationPauseControl.tsx b/components/voom/automations/AutomationPauseControl.tsx
+index 6173152e51e946dcc54a267f085ab96680af9d48..1bbe45f71cb09aacb23a34e7995005e7ce73ae6d 100644
+--- a/components/voom/automations/AutomationPauseControl.tsx
++++ b/components/voom/automations/AutomationPauseControl.tsx
+@@ -6,6 +6,7 @@ import { automationPauseUiReducer, type AutomationPauseSnapshot, type Automation
+ import { Icon } from "@/components/voom/icons";
+ import { BTN, StatCard } from "@/components/voom/redesign/ui";
+ import { cx } from "@/lib/voom/cx";
++import { DialogBoundary } from "@/lib/voom/dialog-boundary";
+ 
+ const PauseContext = createContext<{ state: AutomationPauseUiState; dispatch: Dispatch<AutomationPauseUiAction> } | null>(null);
+ 
+@@ -50,6 +51,8 @@ export function AutomationPauseControl() {
+   const router = useRouter();
+   const [dialog, setDialog] = useState<"pause" | "resume" | null>(null);
+   const [busy, setBusy] = useState(false);
++  const dialogRef = useRef<HTMLDivElement>(null);
++  const requestClose = () => { if (!busy) setDialog(null); };
+   const [error, setError] = useState("");
+   const submitting = useRef(false);
+ 
+@@ -103,9 +106,18 @@ export function AutomationPauseControl() {
+         ? <button type="button" className={BTN.primary} disabled={busy} onClick={() => { setError(""); setDialog("resume"); }}><Icon name="play" size={14} /> Resume automation</button>
+         : <button type="button" className={cx(BTN.outline, "border-[var(--coral)]/40 text-[var(--coral)] hover:bg-[var(--coral-soft)]")} disabled={busy} onClick={() => { setError(""); setDialog("pause"); }}><Icon name="x" size={14} /> Pause all</button>}
+       {dialog && (
+-        <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="pause-dialog-title">
+-          <div className="w-full max-w-[480px] rounded-[24px] bg-surface p-6 shadow-[var(--shadow-lg)]">
+-            <h2 id="pause-dialog-title" className="text-[20px] font-bold tracking-[-0.02em] text-text">{dialog === "pause" ? "Pause all automation?" : "Resume automation?"}</h2>
++        <DialogBoundary
++          rootRef={dialogRef}
++          ariaLabelledBy="pause-dialog-title"
++          active={dialog !== null}
++          onRequestClose={requestClose}
++          escapeToClose={!busy}
++          backdropDismiss={!busy}
++          className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]"
++          initialFocus={(root) => root.querySelector<HTMLElement>("[data-dialog-initial-focus]")}
++        >
++          <div data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[480px] overflow-y-auto overscroll-contain rounded-[24px] bg-surface p-4 shadow-[var(--shadow-lg)] sm:p-6">
++            <h2 id="pause-dialog-title" tabIndex={-1} data-dialog-initial-focus="" className="text-[20px] font-bold tracking-[-0.02em] text-text">{dialog === "pause" ? "Pause all automation?" : "Resume automation?"}</h2>
+             {dialog === "pause" ? (
+               <ul className="mt-3 space-y-2 text-[14px] leading-relaxed text-text-2">
+                 <li>• MARA stops starting new automatic work.</li>
+@@ -128,7 +140,7 @@ export function AutomationPauseControl() {
+               </button>
+             </div>
+           </div>
+-        </div>
++        </DialogBoundary>
+       )}
+     </>
+   );
+diff --git a/components/voom/create/CreateSchedule.tsx b/components/voom/create/CreateSchedule.tsx
+index 2eb6444378e08313beff7a12fa1a1cceea76cdc3..8f15b0429bab7246cfaee799626b89431a7e57fe 100644
+--- a/components/voom/create/CreateSchedule.tsx
++++ b/components/voom/create/CreateSchedule.tsx
+@@ -18,6 +18,7 @@ import { cx } from "@/lib/voom/cx";
+ import { StepFooter } from "./CreatePreview";
+ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+ import { WaitingMessage } from "@/components/voom/feedback/Waiting";
++import { DialogBoundary } from "@/lib/voom/dialog-boundary";
+ 
+ const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
+ 
+@@ -235,9 +236,17 @@ function Row({ label, value }: { label: string; value: string }) {
+ 
+ /** Figma "26 — Scheduled confirmation": shown only after the approve call succeeded. */
+ function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string; connected: boolean | null }) {
++  const dialogRef = useRef<HTMLDivElement>(null);
+   return (
+-    <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="scheduled-title">
+-      <div className="w-full max-w-[480px] rounded-[24px] bg-surface p-6 text-center shadow-[var(--shadow-lg)] sm:p-7">
++    <DialogBoundary
++      rootRef={dialogRef}
++      ariaLabelledBy="scheduled-title"
++      escapeToClose={false}
++      backdropDismiss={false}
++      className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]"
++      initialFocus={(root) => root.querySelector<HTMLElement>('a[href]')}
++    >
++      <div data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[480px] overflow-y-auto overscroll-contain rounded-[24px] bg-surface p-4 text-center shadow-[var(--shadow-lg)] sm:p-7">
+         <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--green-soft)] text-[var(--green)]"><SuccessCheck size={30} /></span>
+         <h2 id="scheduled-title" className="mt-4 text-[22px] font-bold leading-tight tracking-[-0.03em] text-text">Scheduled for {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)}</h2>
+         <p className="mt-2 text-[14px] leading-relaxed text-text-2">Your {draft.typeLabel} will publish to {CHANNEL_NAME[draft.channel]}. It shows “Published” only after {CHANNEL_NAME[draft.channel]} confirms.</p>
+@@ -246,12 +255,12 @@ function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string
+           <StatusChip status="scheduled" label="Scheduled" small />
+         </div>
+         {connected === false && <p className="mt-3 rounded-[14px] bg-[var(--coral-soft)] px-4 py-3 text-left text-[13.5px] text-[var(--coral)]">Connect {CHANNEL_NAME[draft.channel]} before {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)} so this post can go out on time.</p>}
+-        <div className="mt-5 grid grid-cols-2 gap-3">
+-          <Link href="/app/studio" className={cx(BTN.quiet, "rounded-full")}>Create another</Link>
+-          <Link href={LIBRARY_CALENDAR_HREF} className={BTN.primary}>View in calendar <Icon name="arrow" size={14} /></Link>
++        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
++          <Link href="/app/studio" className={cx(BTN.quiet, "w-full justify-center rounded-full")}>Create another</Link>
++          <Link href={LIBRARY_CALENDAR_HREF} className={cx(BTN.primary, "w-full justify-center")}>View in calendar <Icon name="arrow" size={14} /></Link>
+         </div>
+       </div>
+-    </div>
++    </DialogBoundary>
+   );
+ }
+ 
+diff --git a/components/voom/modals/PostEditorModal.tsx b/components/voom/modals/PostEditorModal.tsx
+index 8608e28c62844c0d12670073da6bf38a0b8d7de3..9ba20681bb2c89b46a6255e2ebe9b23ac0825748 100644
+--- a/components/voom/modals/PostEditorModal.tsx
++++ b/components/voom/modals/PostEditorModal.tsx
+@@ -636,8 +636,8 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+         {!post && !error ? <div className="py-10 text-center text-sm text-text-3">Loading this post…</div> : null}
+ 
+         {post ? (
+-          <div className="grid gap-5 md:grid-cols-[300px_1fr]">
+-            <div>
++          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
++            <div className="min-w-0">
+               <h3 className="mb-2 text-xs font-semibold text-text-2">Preview</h3>
+               <div className="overflow-hidden rounded-2xl border border-line bg-surface-2">
+                 <div className={`grid w-full place-items-center bg-black/90 ${isStory ? "mx-auto max-w-[260px]" : ""}`} style={{ aspectRatio: formatAspectRatio(format) }}>
+@@ -846,7 +846,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+               </p>
+             </div>
+ 
+-            <div>
++            <div className="min-w-0">
+               {post.origin === "existing_content" && !isStory ? (
+                 <Field label="What is this post for?" hint="The caption serves this. Saved with the draft. Max 800 characters.">
+                   <Textarea rows={3} maxLength={800} value={mediaBrief} onChange={(event) => setMediaBrief(event.target.value)} placeholder="e.g. Introducing our new sandwich to Gurgaon, or a weekend brunch reminder" />
+diff --git a/components/voom/modals/SocialEditorModal.tsx b/components/voom/modals/SocialEditorModal.tsx
+index 90b122293dd987f1fc6b3006302c319aab4c752c..88a52b09d29dd8b9cdc2ba9c8437648db441d9c1 100644
+--- a/components/voom/modals/SocialEditorModal.tsx
++++ b/components/voom/modals/SocialEditorModal.tsx
+@@ -321,7 +321,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
+         {confirmDiscard ? (
+           <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
+             <span>You have unsaved changes. Close and discard them?</span>
+-            <div className="flex gap-2">
++            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+               <Btn variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>Keep editing</Btn>
+               <Btn variant="danger" size="sm" onClick={close}>Discard changes</Btn>
+             </div>
+@@ -469,12 +469,12 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
+           <Input type="datetime-local" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+         </Field>}
+       </ModalBody>
+-      <ModalFoot className="justify-between">
+-        <div className="flex gap-2">
++      <ModalFoot className="justify-between sm:flex-row">
++        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+           <Btn variant="ghost" disabled={busy || uploading} onClick={requestClose}>Close</Btn>
+           <Btn variant="outline" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
+         </div>
+-        <div className="flex gap-2">
++        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+           {draft.status === "approved" && !locked
+             ? <Btn variant="ghost" disabled={busy || uploading} onClick={() => void save("draft")}>Move back to draft</Btn>
+             : null}
+diff --git a/components/voom/operating/PlanWeeklyNote.tsx b/components/voom/operating/PlanWeeklyNote.tsx
+index ad1746122ab6183832b179ecf2809662a1db5aaa..e7f80b32b66965335f65ea86dcc6ba79e942ff93 100644
+--- a/components/voom/operating/PlanWeeklyNote.tsx
++++ b/components/voom/operating/PlanWeeklyNote.tsx
+@@ -8,17 +8,20 @@ import {WEEKLY_NOTE_LIMIT, type PlanWeeklyNote as Note} from '@/lib/voom/workflo
+ 
+ export type PlanWeeklyNoteStatus = 'loading' | 'ready' | 'unsaved' | 'error';
+ 
+-export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
++export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatusChange}: {
+   ownerId: string;
++  week: string;
++  initial?: Note | null;
+   onReady: (week: string | null) => void;
+   onStatusChange?: (status: PlanWeeklyNoteStatus) => void;
+ }) {
+-  const [saved, setSaved] = useState<Note | null>(null);
+-  const [note, setNote] = useState('');
+-  const [busy, setBusy] = useState(true);
++  const firstRead = initial?.ownerId === ownerId && initial.week === week ? initial : null;
++  const [saved, setSaved] = useState<Note | null>(firstRead);
++  const [note, setNote] = useState(firstRead?.note ?? '');
++  const [busy, setBusy] = useState(!firstRead);
+   const [error, setError] = useState('');
+   const [message, setMessage] = useState('');
+-  const [expanded, setExpanded] = useState(false);
++  const [expanded, setExpanded] = useState(Boolean(firstRead && firstRead.note.length === 0));
+   const alive = useRef(false);
+   const dirty = saved !== null && note !== saved.note;
+   const load = useCallback(async () => {
+@@ -35,9 +38,10 @@ export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
+   }, [ownerId]);
+   useEffect(() => {
+     alive.current = true;
++    if (firstRead) return () => {alive.current = false;};
+     const timer = window.setTimeout(() => {void load();}, 0);
+     return () => {alive.current = false; window.clearTimeout(timer);};
+-  }, [load]);
++  }, [load, firstRead]);
+   useEffect(() => {onReady(saved && !dirty && !busy && !error ? saved.week : null);}, [saved, dirty, busy, error, onReady]);
+   useEffect(() => {
+     onStatusChange?.(busy ? 'loading' : dirty ? 'unsaved' : error ? 'error' : saved ? 'ready' : 'loading');
+diff --git a/components/voom/operating/PlanWorkspace.tsx b/components/voom/operating/PlanWorkspace.tsx
+index 39655ae46d05b4eb24bf29c04c446894d684e5dd..eedffeda7dddfa7196f99e14ae92244f2250a386 100644
+--- a/components/voom/operating/PlanWorkspace.tsx
++++ b/components/voom/operating/PlanWorkspace.tsx
+@@ -2,7 +2,7 @@
+ 
+ import { featureVisible } from "@/lib/voom/feature-visibility";
+ import { OneOffPlanPosts } from "@/components/voom/operating/OneOffPlanPosts";
+-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
++import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+ import Link from "next/link";
+ import { useRouter } from "next/navigation";
+ import { ModalFoot } from "@/components/voom/ui/Modal";
+@@ -15,7 +15,7 @@ import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
+ import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
+ import { PlanWordsReview, type PlanWordsPrimaryAction } from "@/components/voom/operating/PlanWordsReview";
+ import { PlanWeeklyNote, type PlanWeeklyNoteStatus } from "@/components/voom/operating/PlanWeeklyNote";
+-import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
++import { planNoteWeek, type PlanWeeklyNote as WeeklyNote } from "@/lib/voom/workflow/weekly-note";
+ // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
+ // lib/voom/planning-only-preview.ts when the experiment ends.
+ import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
+@@ -28,8 +28,7 @@ import { cx } from "@/lib/voom/cx";
+ import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
+ import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
+ import { WaitingMessage } from "@/components/voom/feedback/Waiting";
+-import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
+-import { acquirePageScrollLock } from "@/lib/voom/scroll-lock";
++import { DialogBoundary } from "@/lib/voom/dialog-boundary";
+ 
+ /**
+  * The preview control is a developer/test-only affordance. It stays available
+@@ -64,6 +63,7 @@ export interface ChannelReadiness {
+  */
+ export function PlanWorkspace({
+   initial,
++  initialWeeklyNote = null,
+   ownerId = "",
+   uncoveredDates = [],
+   channelReadiness = [],
+@@ -72,6 +72,7 @@ export function PlanWorkspace({
+   campaignsInUse = false,
+ }: {
+   initial: WorkflowSnapshot;
++  initialWeeklyNote?: WeeklyNote | null;
+   ownerId?: string;
+   /** Open/failed decision cards (no content), from the shared attention read. */
+   attentionDecisions?: AttentionDecision[];
+@@ -262,7 +263,7 @@ export function PlanWorkspace({
+         </div>}
+       />
+ 
+-      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
++      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
+ 
+       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}
+       {snapshot.selectedChannels.includes("linkedin") && channelReadiness.find((entry) => entry.channel === "linkedin")?.connected === false && (
+@@ -500,7 +501,6 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
+ }) {
+   const titleId=useId();
+   const dialogRef=useRef<HTMLDivElement>(null);
+-  const openerRef=useRef<HTMLElement|null>(null);
+   const keepEditingRef=useRef<HTMLButtonElement>(null);
+   const [dirty,setDirty]=useState(false);
+   const [confirmClose,setConfirmClose]=useState(false);
+@@ -513,51 +513,16 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
+   },[dirty,onClose]);
+   useEffect(()=>{if(confirmClose)keepEditingRef.current?.focus({preventScroll:true});},[confirmClose]);
+ 
+-  useLayoutEffect(()=>{
+-    const dialog=dialogRef.current;
+-    if(!dialog)return;
+-    const releasePageScroll=acquirePageScrollLock();
+-    const active=document.activeElement;
+-    openerRef.current=active instanceof HTMLElement&&active!==document.body?active:null;
+-    (dialog.querySelector<HTMLElement>('[data-plan-dialog-close]')??dialog.querySelector<HTMLElement>('h2'))?.focus({preventScroll:true});
+-    return()=>{
+-      releasePageScroll();
+-      const opener=openerRef.current;
+-      openerRef.current=null;
+-      if(opener?.isConnected)opener.focus({preventScroll:true});
+-    };
+-  },[]);
+-
+-  useEffect(()=>{
+-    const onKeyDown=(event:KeyboardEvent)=>{
+-      const dialog=dialogRef.current;
+-      if(!dialog)return;
+-      // A platform editor opened from this dialog owns the next keyboard event.
+-      if(document.querySelector<HTMLElement>('.voom-m-backdrop[role="dialog"]'))return;
+-      if(event.key==='Tab'){
+-        const focusables=focusableWithin(dialog);
+-        const current=focusables.indexOf(document.activeElement as HTMLElement);
+-        const outside=!dialog.contains(document.activeElement)||document.activeElement===dialog;
+-        const atEdge=current===(event.shiftKey?0:focusables.length-1);
+-        if(!outside&&!atEdge)return;
+-        event.preventDefault();
+-        const index=outside?nextFocusIndex(-1,focusables.length,event.shiftKey):nextFocusIndex(current,focusables.length,event.shiftKey);
+-        (index<0?dialog:focusables[index]).focus();
+-        return;
+-      }
+-      if(!isPlainEscape(event))return;
+-      event.preventDefault();
+-      requestClose();
+-    };
+-    document.addEventListener('keydown',onKeyDown);
+-    return()=>document.removeEventListener('keydown',onKeyDown);
+-  },[requestClose]);
+-
+-  return <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={event=>{if(event.target===event.currentTarget)requestClose();}}>
+-    <div ref={dialogRef} tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[88dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
++  return <DialogBoundary
++    rootRef={dialogRef}
++    ariaLabelledBy={titleId}
++    onRequestClose={requestClose}
++    className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4"
++  >
++    <div tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
+       <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:px-6 sm:pt-6">
+         <h2 id={titleId} tabIndex={-1} className="min-w-0 break-words font-display text-[18px] font-semibold tracking-tight text-text">{item.concept}</h2>
+-        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><Icon name="x" size={14} /></button>
++        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-11 w-11 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:h-9 sm:w-9"><Icon name="x" size={14} /></button>
+       </div>
+       <div className="min-w-0 px-4 py-3 sm:px-6 sm:py-4">
+         {confirmClose&&<p role="alert" className="mb-3 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-3.5 py-2.5 text-sm text-text">Unsaved word changes will be discarded if you close this item. Save them first, or keep editing.</p>}
+@@ -578,7 +543,7 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
+         </div>
+       </ModalFoot>
+     </div>
+-  </div>;
++  </DialogBoundary>;
+ }
+ 
+ function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {
+diff --git a/components/voom/shell/Sidebar.tsx b/components/voom/shell/Sidebar.tsx
+index 8948f885c88b5979ed4504772c79bba4915b9545..68dd36726cf2824aff6cd711b9aad0a81ec64618 100644
+--- a/components/voom/shell/Sidebar.tsx
++++ b/components/voom/shell/Sidebar.tsx
+@@ -7,7 +7,7 @@ import { useVoomActions, useVoomState, navPath } from "@/lib/voom/store";
+ import { Icon } from "../icons";
+ import { IconBtn, cx } from "../ui/primitives";
+ import { automationModeStatusLine } from "@/lib/voom/automation";
+-import { isPlainEscape } from "@/lib/voom/focus-trap";
++import { useDialogBoundary } from "@/lib/voom/dialog-boundary";
+ import { UTILITY_NAV, navFor, primaryNavId } from "./nav";
+ import { sidebarChannelCount, type ChannelStatuses } from "./channel-count";
+ import { NO_DISCOVERY_USAGE, type DiscoveryUsage } from "@/lib/voom/feature-visibility";
+@@ -38,23 +38,14 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
+   const asideRef = useRef<HTMLElement>(null);
+   const desktop = useDesktopLayout();
+ 
+-  // Phone drawer: Escape closes it, focus moves in on open and back to the
+-  // Open navigation button on close, and while hidden off-screen its links
+-  // are inert so Tab cannot reach invisible navigation. The md+ sticky
+-  // sidebar is never inert.
+-  useEffect(() => {
+-    if (!sideOpen || desktop) return;
+-    asideRef.current?.querySelector<HTMLElement>('[aria-label="Close navigation"]')?.focus({ preventScroll: true });
+-    function onKeyDown(event: KeyboardEvent) {
+-      if (isPlainEscape(event)) toggleSidebar(false);
+-    }
+-    document.addEventListener("keydown", onKeyDown);
+-    const aside = asideRef.current;
+-    return () => {
+-      document.removeEventListener("keydown", onKeyDown);
+-      if (aside?.contains(document.activeElement)) document.querySelector<HTMLElement>('[aria-label="Open navigation"]')?.focus({ preventScroll: true });
+-    };
+-  }, [sideOpen, desktop, toggleSidebar]);
++  // The mobile navigation uses the same focus, background-isolation and
++  // nested-scroll boundary as editors and Plan dialogs. Its nav list remains
++  // the independently scrollable touch region.
++  useDialogBoundary(asideRef, {
++    active: sideOpen && !desktop,
++    onRequestClose: () => toggleSidebar(false),
++    initialFocus: (root) => root.querySelector<HTMLElement>('[aria-label="Close navigation"]'),
++  });
+ 
+   const planLabel = plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
+   const workspaceName = brand.name?.trim() || displayName || "Your";
+@@ -67,6 +58,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
+           className="fixed inset-0 z-[85] bg-[rgba(26,31,48,0.32)] backdrop-blur-[2px] md:hidden"
+           onClick={() => toggleSidebar(false)}
+           aria-hidden="true"
++          data-dialog-dismiss-area=""
+         />
+       )}
+       <aside
+@@ -77,6 +69,8 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
+           sideOpen && "translate-x-0",
+         )}
+         aria-label="Primary navigation"
++        role={sideOpen && !desktop ? "dialog" : undefined}
++        aria-modal={sideOpen && !desktop ? true : undefined}
+         ref={asideRef}
+         inert={!desktop && !sideOpen ? true : undefined}
+       >
+@@ -87,7 +81,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
+               <VoomLogo />
+             </Link>
+             <IconBtn
+-              className="md:hidden !h-8 !w-8 !text-[var(--sidebar-text-3)] hover:!bg-[var(--sidebar-bg-hover)]"
++              className="md:hidden !h-11 !w-11 !text-[var(--sidebar-text-3)] hover:!bg-[var(--sidebar-bg-hover)] md:!h-8 md:!w-8"
+               onClick={() => toggleSidebar(false)}
+               aria-label="Close navigation"
+             >
+@@ -96,7 +90,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
+           </div>
+ 
+           {/* Navigation */}
+-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
++          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3" data-page-scroll-lock-scrollable="">
+             <nav className="flex flex-col gap-4" aria-label="Main">
+               {nav.map((group) => (
+                 <div key={group.g}>
+diff --git a/components/voom/ui/Modal.tsx b/components/voom/ui/Modal.tsx
+index 8749328125b3d57db14aee14b8cba2b68e19262b..de4e844c1b1e1059747db4f4845176c2f28a49f1 100644
+--- a/components/voom/ui/Modal.tsx
++++ b/components/voom/ui/Modal.tsx
+@@ -1,9 +1,8 @@
+ "use client";
+ 
+-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
++import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+ import { useModal } from "@/lib/voom/modal";
+-import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
+-import { acquirePageScrollLock } from "@/lib/voom/scroll-lock";
++import { DialogBoundary } from "@/lib/voom/dialog-boundary";
+ import { Icon } from "../icons";
+ import { IconBtn, cx } from "./primitives";
+ 
+@@ -11,41 +10,14 @@ import { IconBtn, cx } from "./primitives";
+ const ModalTitleId = createContext<string | undefined>(undefined);
+ 
+ /**
+- * The single host every Voom dialog renders into. It is announced as a modal
+- * dialog, moves focus inside on open, keeps Tab / Shift+Tab inside, returns
+- * focus to whatever opened it, and closes on Escape — except in dialogs whose
+- * ModalShell opts out (the content editors, where Escape could lose unsaved
+- * work). Escape presses the dialog's own × button when it has one, so it
+- * closes exactly the way that button already does; otherwise it closes like a
+- * backdrop click. Backdrop behaviour itself is unchanged.
++ * The single host every Voom dialog renders into. Shared behavior lives in
++ * DialogBoundary so Plan sheets and navigation drawers use the same focus,
++ * background-isolation, viewport and nested-scroll rules.
+  */
+ export function ModalHost() {
+   const { content, close } = useModal();
+   const titleId = useId();
+   const dialogRef = useRef<HTMLDivElement>(null);
+-  const openerRef = useRef<HTMLElement | null>(null);
+-  const isOpen = Boolean(content);
+-
+-  // Lock both viewport scrolling surfaces before paint while a dialog is open.
+-  // The shared lock is reference-counted so nested editors cannot unlock one another.
+-  useLayoutEffect(() => {
+-    if (!isOpen) return;
+-    return acquirePageScrollLock();
+-  }, [isOpen]);
+-
+-  // Remember the opener before focus moves, and give it back on close.
+-  useLayoutEffect(() => {
+-    if (!isOpen) return;
+-    const active = document.activeElement;
+-    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+-    return () => {
+-      const opener = openerRef.current;
+-      openerRef.current = null;
+-      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+-    };
+-  }, [isOpen]);
+-
+-  // Move focus inside whenever new dialog content appears (unless it already has focus).
+   useEffect(() => {
+     const dialog = dialogRef.current;
+     if (!content || !dialog) return;
+@@ -53,64 +25,24 @@ export function ModalHost() {
+       const heading = dialog.querySelector<HTMLElement>("h1, h2, h3");
+       if (heading) dialog.setAttribute("aria-labelledby", heading.id || (heading.id = `${titleId}-h`));
+     } else dialog.setAttribute("aria-labelledby", titleId);
+-    if (dialog.contains(document.activeElement)) return;
+-    const focusables = focusableWithin(dialog);
+-    const field = focusables.find((el) => el.matches("input, textarea, select, [contenteditable='true']"));
+-    (field ?? focusables.find((el) => !el.hasAttribute("data-modal-close")) ?? focusables[0] ?? dialog).focus({ preventScroll: true });
++    // The boundary focuses a safe close/heading control on open. If one modal
++    // replaces another in the same host, move focus into the new content too.
++    const closeButton = dialog.querySelector<HTMLElement>("[data-modal-close]:not([disabled])");
++    const target = closeButton ?? dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]") ?? dialog;
++    target.focus({ preventScroll: true });
+   }, [content, titleId]);
+ 
+-  useEffect(() => {
+-    if (!isOpen) return;
+-    function onKeyDown(event: KeyboardEvent) {
+-      const dialog = dialogRef.current;
+-      if (!dialog) return;
+-      if (event.key === "Tab") {
+-        // Only the edges are handled, so native Tab inside a field (date-input
+-        // segments, rich text) keeps working; focus never leaves the dialog.
+-        const focusables = focusableWithin(dialog);
+-        const current = focusables.indexOf(document.activeElement as HTMLElement);
+-        const outside = !dialog.contains(document.activeElement) || document.activeElement === dialog;
+-        const atEdge = current === (event.shiftKey ? 0 : focusables.length - 1);
+-        if (!outside && !atEdge) return;
+-        event.preventDefault();
+-        const index = outside ? nextFocusIndex(-1, focusables.length, event.shiftKey) : nextFocusIndex(current, focusables.length, event.shiftKey);
+-        (index < 0 ? dialog : focusables[index]).focus();
+-        return;
+-      }
+-      if (!isPlainEscape(event)) return;
+-      if (dialog.querySelector("[data-escape-close='false']")) return;
+-      event.preventDefault();
+-      const closeButton = dialog.querySelector<HTMLButtonElement>("[data-modal-close]:not([disabled])");
+-      if (closeButton) closeButton.click();
+-      else close();
+-    }
+-    document.addEventListener("keydown", onKeyDown);
+-    return () => document.removeEventListener("keydown", onKeyDown);
+-  }, [isOpen, close]);
+-
+   if (!content) return null;
+   return (
+-    <div
+-      ref={dialogRef}
+-      role="dialog"
+-      aria-modal="true"
+-      aria-labelledby={titleId}
+-      tabIndex={-1}
++    <DialogBoundary
++      rootRef={dialogRef}
++      ariaLabelledBy={titleId}
++      initialFocus={(root) => root.querySelector<HTMLElement>("[data-modal-close]") ?? root.querySelector<HTMLElement>("[data-dialog-initial-focus]") ?? root}
++      onRequestClose={close}
+       className="voom-portal voom-m-backdrop fixed inset-0 z-[100] grid place-items-center bg-[rgba(10,14,13,0.52)] p-4 outline-none backdrop-blur-[6px] sm:p-5"
+-      onClick={(e) => {
+-        if (e.target !== e.currentTarget) return;
+-        const dialog = dialogRef.current;
+-        if (dialog?.querySelector("[data-escape-close='false']")) {
+-          const closeButton = dialog.querySelector<HTMLButtonElement>("[data-modal-close]:not([disabled])");
+-          if (closeButton) closeButton.click();
+-          // Never force-close a guarded editor when its close button is disabled or absent (e.g. mid-save/upload).
+-          return;
+-        }
+-        close();
+-      }}
+     >
+       <ModalTitleId.Provider value={titleId}>{content}</ModalTitleId.Provider>
+-    </div>
++    </DialogBoundary>
+   );
+ }
+ 
+@@ -128,7 +60,7 @@ export function ModalShell({
+ }) {
+   return (
+     <div
+-      className="max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
++      className="voom-dialog-shell max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full min-w-0 overflow-y-auto overscroll-contain rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
+       data-page-scroll-lock-scrollable=""
+       style={{ maxWidth: maxWidth ?? (wide ? 640 : 480) }}
+       data-escape-close={escapeToClose ? undefined : "false"}
+@@ -145,12 +77,12 @@ export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: Rea
+   return (
+     // Opaque and theme-aware: body copy scrolling beneath a sticky head must
+     // never bleed through the title and state tags, in light or dark.
+-    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-6 pb-3 pt-6">
++    <div className="sticky top-0 z-10 flex min-w-0 items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:gap-4 sm:px-6 sm:pt-6">
+       <div className="min-w-0">
+-        <h2 id={titleId} className="font-display text-[18px] font-semibold tracking-tight">{title}</h2>
++        <h2 id={titleId} className="break-words font-display text-[18px] font-semibold tracking-tight">{title}</h2>
+         {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{sub}</p>}
+       </div>
+-      <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-8 !w-8 rounded-[9px] border border-line bg-surface-2">
++      <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-11 !w-11 shrink-0 rounded-[9px] border border-line bg-surface-2 sm:!h-9 sm:!w-9">
+         <Icon name="x" size={14} />
+       </IconBtn>
+     </div>
+@@ -158,7 +90,7 @@ export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: Rea
+ }
+ 
+ export function ModalBody({ className, children }: { className?: string; children: ReactNode }) {
+-  return <div className={cx("px-6 py-4", className)}>{children}</div>;
++  return <div className={cx("min-w-0 px-4 py-4 sm:px-6", className)}>{children}</div>;
+ }
+ 
+ /**
+@@ -168,5 +100,5 @@ export function ModalBody({ className, children }: { className?: string; childre
+ export function ModalFoot({ className, children }: { className?: string; children: ReactNode }) {
+   // Opaque, theme-aware siblings of surface / surface-2: content would show
+   // through a sticky bar otherwise. Tokens follow light and dark with the shell.
+-  return <div className={cx("sticky bottom-0 z-10 flex flex-col items-stretch justify-end gap-2.5 border-t border-line bg-[var(--surface-2-solid)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)] sm:flex-row sm:flex-wrap sm:items-center sm:px-6 sm:pb-4", className)}>{children}</div>;
++  return <div className={cx("sticky bottom-0 z-10 flex min-w-0 flex-col items-stretch justify-end gap-2.5 border-t border-line bg-[var(--surface-2-solid)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)] sm:flex-row sm:flex-wrap sm:items-center sm:px-6 sm:pb-4", className)}>{children}</div>;
+ }
+diff --git a/components/voom/ui/primitives.tsx b/components/voom/ui/primitives.tsx
+index ade912ee50fc67ff8c0dacfc8df92a03f011a07d..28d7d678a7eb133415a4ce7ac8e97fc75341f601 100644
+--- a/components/voom/ui/primitives.tsx
++++ b/components/voom/ui/primitives.tsx
+@@ -102,7 +102,7 @@ export function Btn({
+         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
+         VARIANT_CLASSES[variant],
+         SIZE_CLASSES[size],
+-        block && "w-full",
++        block && "w-full !whitespace-normal !h-auto !min-h-11 py-2",
+         className,
+       )}
+       {...props}
+diff --git a/docs/UX_RULES.md b/docs/UX_RULES.md
+index 0423faa5fc6c7bf26947849bb5925c2651f0f37d..e3349b5f47848b3623546331bc7846ca23148f24 100644
+--- a/docs/UX_RULES.md
++++ b/docs/UX_RULES.md
+@@ -112,3 +112,29 @@ Gurnoor owns Track B (Creative Director / media-engine). Do not modify or duplic
+ `lib/creative*`, `api/creative`, or media-engine surfaces from UX work. Feedback
+ chrome that wraps generation (chips, panels, the optional mini-game) is coordinated
+ first.
++
++## 16. Interaction stability is part of the interface
++
++Every modal, drawer and confirmation uses `lib/voom/dialog-boundary.tsx` (or its
++`DialogBoundary` component): one topmost focus trap, a labelled modal surface,
++inert/hidden background siblings, Escape/backdrop behavior that respects unsaved
++work and in-flight operations, nested reference-counted page locking, and focus plus
++scroll-position restoration. A nested editor must not release its parent's lock or
++restore focus behind it. Long surfaces keep one deliberate, touch-scrollable content
++region; sticky headers/actions stay inside that region, and nested controls only get
++independent scrolling when the interaction requires it.
++
++Use the visual viewport for constrained overlays when the on-screen keyboard changes
++the available height. Keep safe-area padding on fixed/sticky actions and reachable
++44 px touch targets. Preserve native momentum/touch scrolling, text selection,
++pinch-to-zoom and focus scrolling; do not add scroll delays, global `touch-action`
++restrictions, or decorative movement as a workaround. Use `min-width: 0` and
++shrinkable grid tracks for mobile content, and test actual rendered scroll widths—not
++just the outer page width.
++
++Before changing a loading transition, reproduce it with delayed, realistic data and
++measure which element moves. Reserve stable space or keep the authoritative initial
++period when that is the cause; do not mask an unconfirmed shift with a redesign.
++Profile before optimizing. Browser/device emulation is useful regression evidence,
++not a substitute for real iPhone Safari, keyboard, safe-area or assistive-technology
++checks; report the two kinds of evidence separately.
+diff --git a/lib/voom/dialog-boundary.tsx b/lib/voom/dialog-boundary.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f95e53e0de78a22b6ba29ce48476a69275e170e6
+--- /dev/null
++++ b/lib/voom/dialog-boundary.tsx
+@@ -0,0 +1,263 @@
++"use client";
++
++import { useLayoutEffect, useRef, type RefObject } from "react";
++import { focusableWithin, isPlainEscape, nextFocusIndex } from "./focus-trap";
++import { acquirePageScrollLock } from "./scroll-lock";
++
++export type DialogBoundaryOptions = {
++  active: boolean;
++  onRequestClose?: () => void;
++  initialFocus?: (root: HTMLElement) => HTMLElement | null;
++  /** Page/editor scroll is locked by default while the surface is open. */
++  lockScroll?: boolean;
++  /** Return keyboard focus to the element that opened this surface. */
++  restoreFocus?: boolean;
++  /** Keep Tab/Shift+Tab and programmatic focus inside the topmost surface. */
++  trapFocus?: boolean;
++  escapeToClose?: boolean;
++  backdropDismiss?: boolean;
++};
++
++type ActiveBoundary = { root: HTMLElement; doc: Document; lastFocused: HTMLElement | null };
++type InertSnapshot = { count: number; inert: boolean; ariaHidden: string | null };
++
++const activeBoundaries: ActiveBoundary[] = [];
++const isolatedElements = new Map<HTMLElement, InertSnapshot>();
++
++function topBoundary(doc: Document): ActiveBoundary | undefined {
++  for (let index = activeBoundaries.length - 1; index >= 0; index -= 1) {
++    if (activeBoundaries[index].doc === doc) return activeBoundaries[index];
++  }
++  return undefined;
++}
++
++function lockInert(element: HTMLElement) {
++  const saved = isolatedElements.get(element);
++  if (saved) saved.count += 1;
++  else isolatedElements.set(element, {
++    count: 1,
++    inert: element.inert,
++    ariaHidden: element.getAttribute("aria-hidden"),
++  });
++  element.inert = true;
++  element.setAttribute("aria-hidden", "true");
++}
++
++function unlockInert(element: HTMLElement) {
++  const saved = isolatedElements.get(element);
++  if (!saved) return;
++  saved.count -= 1;
++  if (saved.count > 0) return;
++  element.inert = saved.inert;
++  if (saved.ariaHidden === null) element.removeAttribute("aria-hidden");
++  else element.setAttribute("aria-hidden", saved.ariaHidden);
++  isolatedElements.delete(element);
++}
++
++/**
++ * Isolates the active surface from its DOM siblings without hiding an ancestor
++ * that contains the dialog itself. Reference counts make nested dialogs safe:
++ * closing the child restores only the state it added, not the parent lock.
++ */
++function isolateOutside(root: HTMLElement, doc: Document): () => void {
++  const affected = new Set<HTMLElement>();
++  let branch: Element = root;
++  while (branch.parentElement) {
++    const parent = branch.parentElement;
++    for (const sibling of parent.children) {
++      if (sibling === branch || sibling.hasAttribute("data-dialog-dismiss-area")) continue;
++      if (sibling instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)) {
++        const element = sibling as HTMLElement;
++        if (affected.has(element)) continue;
++        affected.add(element);
++        lockInert(element);
++      }
++    }
++    if (parent === doc.body) break;
++    branch = parent;
++  }
++  return () => { for (const element of affected) unlockInert(element); };
++}
++
++function preferredFocus(root: HTMLElement, choose?: (root: HTMLElement) => HTMLElement | null): HTMLElement {
++  const chosen = choose?.(root);
++  if (chosen?.isConnected && root.contains(chosen)) return chosen;
++  const explicit = root.querySelector<HTMLElement>("[data-dialog-initial-focus]");
++  if (explicit) return explicit;
++  const focusables = focusableWithin(root);
++  const safeControl = focusables.find((element) => element.matches("[data-modal-close], [data-plan-dialog-close]"))
++    ?? focusables.find((element) => !element.matches("input, textarea, select, [contenteditable='true']"));
++  return safeControl ?? focusables[0] ?? root;
++}
++
++function focusWithoutScroll(element: HTMLElement) {
++  element.focus({ preventScroll: true });
++}
++
++/**
++ * Shared focus, background-isolation, viewport and scroll-lock behavior for
++ * dialogs and drawers. Only the topmost open boundary owns keyboard focus.
++ */
++export function useDialogBoundary(ref: RefObject<HTMLElement | null>, options: DialogBoundaryOptions) {
++  const latest = useRef(options);
++  latest.current = options;
++  const { active, lockScroll = true, restoreFocus = true, trapFocus = true } = options;
++
++  useLayoutEffect(() => {
++    const root = ref.current;
++    if (!active || !root) return;
++    const doc = root.ownerDocument;
++    const view = doc.defaultView;
++    const activeElement = doc.activeElement;
++    const opener = activeElement instanceof (view?.HTMLElement ?? HTMLElement) && activeElement !== doc.body
++      ? activeElement as HTMLElement
++      : null;
++    const record: ActiveBoundary = { root, doc, lastFocused: null };
++    activeBoundaries.push(record);
++    const releaseScroll = lockScroll ? acquirePageScrollLock(doc) : () => {};
++    const releaseIsolation = isolateOutside(root, doc);
++
++    const focusInside = (target?: HTMLElement | null) => {
++      const fallback = preferredFocus(root, latest.current.initialFocus);
++      const next = target && target.isConnected && root.contains(target) ? target : fallback;
++      record.lastFocused = next;
++      focusWithoutScroll(next);
++    };
++
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (topBoundary(doc) !== record) return;
++      if (event.key === "Tab" && trapFocus) {
++        const focusables = focusableWithin(root);
++        const current = focusables.indexOf(doc.activeElement as HTMLElement);
++        const outside = !root.contains(doc.activeElement) || doc.activeElement === root;
++        const atEdge = current === (event.shiftKey ? 0 : focusables.length - 1);
++        if (!outside && !atEdge && focusables.length > 0) return;
++        event.preventDefault();
++        const index = nextFocusIndex(outside ? -1 : current, focusables.length, event.shiftKey);
++        focusInside(index < 0 ? root : focusables[index]);
++        return;
++      }
++      if (!isPlainEscape(event)) return;
++      const config = latest.current;
++      if (config.escapeToClose === false || root.querySelector("[data-escape-close='false']")) return;
++      event.preventDefault();
++      config.onRequestClose?.();
++    };
++
++    const onFocusIn = (event: FocusEvent) => {
++      if (topBoundary(doc) !== record || !trapFocus) return;
++      const target = event.target;
++      if (target instanceof (view?.Node ?? Node) && root.contains(target)) {
++        if (target instanceof (view?.HTMLElement ?? HTMLElement)) record.lastFocused = target as HTMLElement;
++        return;
++      }
++      focusInside(record.lastFocused);
++    };
++
++    const syncVisualViewport = () => {
++      const visual = view?.visualViewport;
++      const height = visual?.height || view?.innerHeight || 0;
++      const top = visual?.offsetTop ?? 0;
++      if (height > 0) root.style.setProperty("--voom-visual-viewport-height", `${height}px`);
++      root.style.setProperty("--voom-visual-viewport-top", `${top}px`);
++    };
++
++    doc.addEventListener("keydown", onKeyDown);
++    doc.addEventListener("focusin", onFocusIn, true);
++    view?.addEventListener("resize", syncVisualViewport);
++    view?.visualViewport?.addEventListener("resize", syncVisualViewport);
++    view?.visualViewport?.addEventListener("scroll", syncVisualViewport, { passive: true });
++    syncVisualViewport();
++    focusInside();
++
++    return () => {
++      doc.removeEventListener("keydown", onKeyDown);
++      doc.removeEventListener("focusin", onFocusIn, true);
++      view?.removeEventListener("resize", syncVisualViewport);
++      view?.visualViewport?.removeEventListener("resize", syncVisualViewport);
++      view?.visualViewport?.removeEventListener("scroll", syncVisualViewport);
++      const index = activeBoundaries.indexOf(record);
++      if (index >= 0) activeBoundaries.splice(index, 1);
++      releaseIsolation();
++      releaseScroll();
++      root.style.removeProperty("--voom-visual-viewport-height");
++      root.style.removeProperty("--voom-visual-viewport-top");
++      if (restoreFocus && opener?.isConnected && !opener.closest("[inert]")) focusWithoutScroll(opener);
++    };
++  }, [active, lockScroll, ref, restoreFocus, trapFocus]);
++}
++
++export type DialogBoundaryProps = Omit<DialogBoundaryOptions, "active"> & {
++  active?: boolean;
++  children: React.ReactNode;
++  rootRef?: RefObject<HTMLDivElement | null>;
++  className?: string;
++  id?: string;
++  ariaLabelledBy?: string;
++  ariaLabel?: string;
++  style?: React.CSSProperties;
++};
++
++/** Shared, labelled modal backdrop/panel boundary used by non-host dialogs too. */
++export function DialogBoundary({
++  active = true,
++  onRequestClose,
++  initialFocus,
++  lockScroll,
++  restoreFocus,
++  trapFocus,
++  escapeToClose,
++  backdropDismiss,
++  children,
++  className,
++  id,
++  ariaLabelledBy,
++  ariaLabel,
++  style,
++  rootRef,
++}: DialogBoundaryProps) {
++  const localRef = useRef<HTMLDivElement>(null);
++  const ref = rootRef ?? localRef;
++  const options: DialogBoundaryOptions = {
++    active,
++    onRequestClose,
++    initialFocus,
++    lockScroll,
++    restoreFocus,
++    trapFocus,
++    escapeToClose,
++    backdropDismiss,
++  };
++  useDialogBoundary(ref, options);
++
++  return (
++    <div
++      ref={ref}
++      id={id}
++      role="dialog"
++      aria-modal="true"
++      aria-labelledby={ariaLabelledBy}
++      aria-label={ariaLabel}
++      tabIndex={-1}
++      data-dialog-layer=""
++      className={["voom-dialog-boundary", className].filter(Boolean).join(" ")}
++      style={{
++        top: "var(--voom-visual-viewport-top, 0px)",
++        height: "var(--voom-visual-viewport-height, 100dvh)",
++        ...style,
++      }}
++      onClick={(event) => {
++        if (event.target !== event.currentTarget || backdropDismiss === false) return;
++        const root = ref.current;
++        if (!root) return;
++        if (root.querySelector("[data-escape-close='false']")) {
++          root.querySelector<HTMLButtonElement>("[data-modal-close]:not([disabled])")?.click();
++          return;
++        }
++        onRequestClose?.();
++      }}
++    >
++      {children}
++    </div>
++  );
++}
+diff --git a/tests/helpers/rendered-surface.mjs b/tests/helpers/rendered-surface.mjs
+index e6c3d31694d604d9719b7f0bcc5729e72710f29a..6f8fe7c3af47557145b04cfd20552df99af25344 100644
+--- a/tests/helpers/rendered-surface.mjs
++++ b/tests/helpers/rendered-surface.mjs
+@@ -481,6 +481,8 @@ async function disposeServer(server, directory) {
+  *   html        the document to load
+  *   width       viewport width in CSS pixels (default 354 — the reported case)
+  *   height      viewport height in CSS pixels (default 900)
++ *   mobile      enable Chromium mobile viewport and touch emulation (default false)
++ *   deviceScaleFactor  emulated device scale factor (default 1)
+  *   evaluate    expression evaluated in the page after load; its value is returned
+  *   beforeLoad  expression run on the origin BEFORE the document loads
+  *               (used to seed persisted state, e.g. localStorage)
+@@ -488,6 +490,9 @@ async function disposeServer(server, directory) {
+  *   trustedClicks  CSS selectors to click with REAL input (CDP mouse events,
+  *               so `event.isTrusted` is true and user activation is granted),
+  *               in order, after load and before `evaluate`
++ *   touchSwipes    CDP touch gestures `{ startX, startY, endX, endY, steps? }`
++ *   keyPresses     CDP key events (e.g. `"Tab"`, `"Escape"`, or `{ key, shift }`)
++ *   viewportChanges  CDP viewport resizes after other actions (keyboard-size emulation)
+  *
+  * Each result is
+  *   { name, innerWidth, bodyScrollWidth, documentScrollWidth, overflowing,
+@@ -511,7 +516,7 @@ export async function measureRenderedPages(scenarios) {
+     client = await connect(launched.wsUrl);
+     const results = [];
+     for (const [index, scenario] of scenarios.entries()) {
+-      const { width = 354, height = 900 } = scenario;
++      const { width = 354, height = 900, mobile = false, deviceScaleFactor = 1 } = scenario;
+       const { browserContextId } = await client.send("Target.createBrowserContext", { disposeOnDetach: true });
+       const { targetId } = await client.send("Target.createTarget", { url: "about:blank", browserContextId });
+       const { sessionId } = await client.send("Target.attachToTarget", { targetId, flatten: true });
+@@ -533,7 +538,8 @@ export async function measureRenderedPages(scenarios) {
+             });
+           }
+         });
+-        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
++        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile }, sessionId);
++        if (mobile) await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+         if (scenario.onDocumentStart) {
+           // Runs at document start of EVERY document in this scenario, so page
+           // scripts (including the app's own hydration bundle) see it.
+@@ -563,6 +569,39 @@ export async function measureRenderedPages(scenarios) {
+             await client.send("Input.dispatchMouseEvent", { type, x: point.value.x, y: point.value.y, button: "left", clickCount: 1 }, sessionId);
+           }
+         }
++        for (const swipe of scenario.touchSwipes ?? []) {
++          const steps = Math.max(2, swipe.steps ?? 8);
++          const point = (progress) => ({
++            id: 0,
++            x: swipe.startX + (swipe.endX - swipe.startX) * progress,
++            y: swipe.startY + (swipe.endY - swipe.startY) * progress,
++            radiusX: 2,
++            radiusY: 2,
++            force: 1,
++          });
++          await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(0)] }, sessionId);
++          for (let step = 1; step <= steps; step += 1) {
++            await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(step / steps)] }, sessionId);
++          }
++          await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sessionId);
++        }
++        for (const keypress of scenario.keyPresses ?? []) {
++          const key = typeof keypress === "string" ? keypress : keypress.key;
++          const code = typeof keypress === "string" ? key : keypress.code ?? key;
++          const keyCode = typeof keypress === "string" ? (key === "Tab" ? 9 : key === "Escape" ? 27 : 0) : keypress.keyCode ?? 0;
++          const modifiers = typeof keypress === "string" ? 0 : keypress.shift ? 8 : 0;
++          await client.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
++          await client.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
++        }
++        for (const viewport of scenario.viewportChanges ?? []) {
++          await client.send("Emulation.setDeviceMetricsOverride", {
++            width: viewport.width ?? width,
++            height: viewport.height ?? height,
++            deviceScaleFactor: viewport.deviceScaleFactor ?? deviceScaleFactor,
++            mobile: viewport.mobile ?? mobile,
++          }, sessionId);
++          await client.send("Runtime.evaluate", { expression: "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))", awaitPromise: true }, sessionId);
++        }
+         const measurement = await client.send(
+           "Runtime.evaluate",
+           {
+diff --git a/tests/phase4b-editor-browser.test.mjs b/tests/phase4b-editor-browser.test.mjs
+index 7069d6d77a4915d9c4ca4d26a9eb125e83d46d22..61df5980ef9717a2a0d0b9488391255ad1722d42 100644
+--- a/tests/phase4b-editor-browser.test.mjs
++++ b/tests/phase4b-editor-browser.test.mjs
+@@ -23,6 +23,7 @@ import { buildClientBundle } from "./helpers/client-bundle.mjs";
+ 
+ mkdirSync("artifacts/phase4b", { recursive: true });
+ mkdirSync("artifacts/phase4b-corrective", { recursive: true });
++mkdirSync("artifacts/phase4c-after", { recursive: true });
+ 
+ let browserChecked = false;
+ let browserAvailable = false;
+@@ -315,24 +316,68 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+         name: "post-editor-320",
+         html: postPage,
+         width: 320,
+-        height: 844,
++        height: 812,
++        mobile: true,
++        deviceScaleFactor: 3,
++        trustedClicks: ["#open-btn"],
++        touchSwipes: [{ startX: 160, startY: 760, endX: 160, endY: 275, steps: 14 }],
+         onDocumentStart: POST_ON_START,
+-        screenshot: "artifacts/phase4b-corrective/post-editor-320.png",
++        screenshot: "artifacts/phase4c-after/editor-scroll-mobile-320.png",
+         evaluate: `(async () => {
+-          ${OPEN_POST}
++          await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Morning espresso"), 6000, "editor never opened");
+           const dialog = document.querySelector('[role="dialog"]');
++          const shell = dialog.querySelector(".voom-dialog-shell");
++          const grid = [...dialog.querySelectorAll("div")].find((element) => element.className.includes("md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]"));
+           const foot = dialog.querySelector("div.sticky.bottom-0");
+           const approve = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Approve");
+           const footRect = foot.getBoundingClientRect();
+           const footStyle = getComputedStyle(foot);
+           const footContentWidth = foot.clientWidth - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
++          const generate = [...dialog.querySelectorAll("button")].find((button) => button.textContent.includes("Generate image with MARA"));
+           return {
+             overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
++            modalOverflow: shell.scrollWidth > shell.clientWidth + 1,
++            previewOverflow: Boolean(grid && grid.scrollWidth > grid.clientWidth + 1),
+             focused: document.activeElement !== document.body && dialog.contains(document.activeElement),
++            touchScrolled: shell.scrollTop > 0,
++            touchScrollTop: Math.round(shell.scrollTop),
+             stickyFooter: footRect.height > 0 && footRect.bottom <= window.innerHeight + 1,
+             primaryFullWidth: Boolean(approve && approve.offsetWidth >= footContentWidth - 2),
+             primaryWidth: approve ? approve.offsetWidth : 0,
+             footContentWidth: Math.round(footContentWidth),
++            generateButtonWraps: Boolean(generate && getComputedStyle(generate).whiteSpace !== "nowrap"),
++          };
++        })()`,
++      },
++      {
++        name: "post-editor-keyboard-size-emulation-320",
++        html: postPage,
++        width: 320,
++        height: 812,
++        mobile: true,
++        deviceScaleFactor: 3,
++        trustedClicks: ["#open-btn"],
++        viewportChanges: [{ width: 320, height: 500, mobile: true }],
++        onDocumentStart: POST_ON_START,
++        screenshot: "artifacts/phase4c-after/editor-keyboard-size-emulation-320.png",
++        evaluate: `(async () => {
++          await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Morning espresso"), 6000, "editor never opened");
++          const dialog = document.querySelector('[role="dialog"]');
++          const shell = dialog.querySelector(".voom-dialog-shell");
++          const field = [...shell.querySelectorAll("textarea")][0];
++          field.focus();
++          await __sleep(60);
++          const foot = dialog.querySelector("div.sticky.bottom-0");
++          const footRect = foot.getBoundingClientRect();
++          return {
++            innerHeight: window.innerHeight,
++            visualViewportHeight: Math.round(window.visualViewport?.height ?? 0),
++            overlayHeight: Math.round(dialog.getBoundingClientRect().height),
++            shellBottom: Math.round(shell.getBoundingClientRect().bottom),
++            stickyFooterBottom: Math.round(footRect.bottom),
++            stickyFooterVisible: footRect.bottom <= window.innerHeight + 1,
++            focusedField: document.activeElement === field,
++            focusStaysInDialog: dialog.contains(document.activeElement),
+           };
+         })()`,
+       },
+@@ -538,7 +583,7 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+   });
+   if (!results) return;
+ 
+-  const [desktop, mobile, mobile320, scrollLock, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
++  const [desktop, mobile, mobile320, keyboardEmulation, scrollLock, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
+ 
+   assertClean(desktop, "post-editor-desktop");
+   assert.deepEqual(
+@@ -560,9 +605,16 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+ 
+   assertClean(mobile320, "post-editor-320");
+   assert.deepEqual(
+-    { overflow: mobile320.evaluate.overflow, focused: mobile320.evaluate.focused, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth },
+-    { overflow: false, focused: true, stickyFooter: true, primaryFullWidth: true },
+-    `320px editor state: ${JSON.stringify(mobile320.evaluate)}`,
++    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
++    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primaryFullWidth: true, generateButtonWraps: true },
++    `320px real touch-emulated editor: ${JSON.stringify(mobile320.evaluate)}`,
++  );
++
++  assertClean(keyboardEmulation, "post-editor-keyboard-size-emulation-320");
++  assert.deepEqual(
++    { innerHeight: keyboardEmulation.evaluate.innerHeight, visualViewportHeight: keyboardEmulation.evaluate.visualViewportHeight, overlayHeight: keyboardEmulation.evaluate.overlayHeight, stickyFooterVisible: keyboardEmulation.evaluate.stickyFooterVisible, focusedField: keyboardEmulation.evaluate.focusedField, focusStaysInDialog: keyboardEmulation.evaluate.focusStaysInDialog },
++    { innerHeight: 500, visualViewportHeight: 500, overlayHeight: 500, stickyFooterVisible: true, focusedField: true, focusStaysInDialog: true },
++    `500px keyboard-size emulation (not a physical device keyboard): ${JSON.stringify(keyboardEmulation.evaluate)}`,
+   );
+ 
+   assertClean(scrollLock, "post-editor-scroll-lock-restores");
+diff --git a/tests/phase4b-editor-experience.test.mjs b/tests/phase4b-editor-experience.test.mjs
+index 902f2688aa2a9e8a68dc3599f0be57c432d165b6..2b3f9d82c51011f3f4e6e4c013fd6dbefe2f8327 100644
+--- a/tests/phase4b-editor-experience.test.mjs
++++ b/tests/phase4b-editor-experience.test.mjs
+@@ -528,9 +528,12 @@ test("modal chrome keeps the primary actions visible while the body scrolls", ()
+   assert.match(modal.slice(footAt, footAt + 600), /bg-\[var\(--surface-2-solid\)\]/, "sticky foot is opaque and theme-aware");
+   assert.match(modal.slice(headAt, headAt + 600), /sticky top-0/);
+   assert.match(modal.slice(headAt, headAt + 600), /bg-\[var\(--surface-solid\)\]/, "sticky head is opaque and theme-aware");
+-  // Escape opt-out pin from phase4-customer-experience must stay.
+-  assert.match(modal, /\[data-escape-close='false'\]/);
+-  assert.match(modal, /document\.body\.style\.overflow = "hidden"/);
++  // The shell marks protected editors, and the shared boundary honors that
++  // marker for both Escape and backdrop dismissal.
++  assert.match(modal, /data-escape-close=\{escapeToClose \? undefined : "false"\}/);
++  assert.match(read("lib/voom/dialog-boundary.tsx"), /\[data-escape-close='false'\]/);
++  assert.match(modal, /data-page-scroll-lock-scrollable/);
++  assert.match(read("lib/voom/scroll-lock.ts"), /body\.style\.overflow = "hidden"/);
+ });
+ 
+ test("focus rings stay visible without forcing a radius, and the check animation respects reduced motion", () => {
+diff --git a/tests/phase4c-loading-stability-browser.test.mjs b/tests/phase4c-loading-stability-browser.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6941ddbffbe6bf19fbe8f762dd8afecc21331fa
+--- /dev/null
++++ b/tests/phase4c-loading-stability-browser.test.mjs
+@@ -0,0 +1,212 @@
++/**
++ * Phase 4C: regression coverage for loading transitions that used to move the
++ * Calendar month and Plan content after first paint. These are Chromium
++ * browser-emulation checks, not physical iPhone Safari measurements.
++ */
++import assert from "node:assert/strict";
++import test from "node:test";
++import { mkdirSync, readFileSync } from "node:fs";
++import {
++  RenderedSurfaceUnavailable,
++  documentFrom,
++  findBrowser,
++  measureRenderedPages,
++  withClientBundle,
++} from "./helpers/rendered-surface.mjs";
++import { buildClientBundle } from "./helpers/client-bundle.mjs";
++
++mkdirSync("artifacts/phase4c-after", { recursive: true });
++
++function assertClean(result, label) {
++  assert.equal(result.evaluateError, null,
++    `${label}: ${JSON.stringify(result.evaluateError)} | console=${JSON.stringify(result.consoleMessages.slice(-4))}`);
++  const failures = result.consoleMessages.filter((message) => message.level === "exception" || message.level === "error");
++  assert.deepEqual(failures, [], `${label}: unexpected browser errors`);
++  assert.ok(result.documentScrollWidth <= result.innerWidth + 1,
++    `${label}: viewport overflow ${result.documentScrollWidth}px > ${result.innerWidth}px`);
++}
++
++const NOTE_ENTRY = `
++  import { createRoot } from "react-dom/client";
++  import { PlanWeeklyNote } from "@/components/voom/operating/PlanWeeklyNote";
++  const initial = { ownerId: "owner-a", week: "2026-12-14", until: "2026-12-20", note: "A winter menu launches Saturday." };
++  createRoot(document.getElementById("root")).render(
++    <main className="p-4">
++      <h1>Plan</h1>
++      <PlanWeeklyNote ownerId="owner-a" week="2026-12-14" initial={initial} onReady={() => {}} />
++      <div id="after-note">The weekly plan</div>
++    </main>,
++  );
++`;
++
++const CALENDAR_ENTRY = `
++  import { createRoot } from "react-dom/client";
++  import { Providers } from "@/app/app/Providers";
++  import CalendarPage from "@/app/app/(shell)/calendar/page";
++  const business = { owner_user_id: "owner-a", timezone: "America/New_York", preferred_channels: [] };
++  createRoot(document.getElementById("root")).render(
++    <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={business}>
++      <CalendarPage />
++    </Providers>,
++  );
++`;
++
++const CALENDAR_ON_START = `
++  // The browser's UTC date is already January 1 while this account is still on December 31.
++  const fixedInstant = Date.parse("2027-01-01T00:30:00.000Z");
++  const NativeDate = Date;
++  class FrozenDate extends NativeDate {
++    constructor(...args) { super(...(args.length ? args : [fixedInstant])); }
++    static now() { return fixedInstant; }
++  }
++  Object.setPrototypeOf(FrozenDate, NativeDate);
++  window.Date = FrozenDate;
++  window.__calendarCalls = [];
++  window.__calendarErrors = [];
++  window.addEventListener("error", (event) => window.__calendarErrors.push(String(event.error || event.message)));
++  window.addEventListener("unhandledrejection", (event) => window.__calendarErrors.push(String(event.reason)));
++  window.__resolveCalendar = null;
++  const snapshot = {
++    today: "2026-12-31", timeZone: "America/New_York", items: [], planDraftIds: [],
++    selectedChannels: [], cadence: "3x_week", mode: "manual", planId: null,
++    planValidFrom: null, planValidUntil: null,
++  };
++  const defaultWindow = { from: "2026-11-24", until: "2027-01-19" };
++  window.fetch = async (input) => {
++    const url = new URL(typeof input === "string" ? input : input.url, location.origin);
++    const path = url.pathname + url.search;
++    window.__calendarCalls.push(path);
++    if (url.pathname === "/api/voom/workflow" && url.searchParams.get("view") === "calendar") {
++      let windowRange = defaultWindow;
++      if (url.searchParams.has("from") && url.searchParams.has("until")) {
++        windowRange = { from: url.searchParams.get("from"), until: url.searchParams.get("until") };
++      }
++      const body = { snapshot, socialItems: [], scheduledPosts: [], standaloneItems: [], savedEntries: [], standaloneTruncated: false, window: windowRange };
++      const response = new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
++      const workflowCallIndex = window.__calendarCalls.filter((call) => call.startsWith("/api/voom/workflow?view=calendar")).length;
++      if (workflowCallIndex === 1) {
++        return new Promise((resolve) => { window.__resolveCalendar = () => resolve(response); });
++      }
++      return response;
++    }
++    if (url.pathname === "/api/instagram/publishing-queue") {
++      return new Response(JSON.stringify({ connected: false, items: [] }), { headers: { "Content-Type": "application/json" } });
++    }
++    return new Response("{}", { headers: { "Content-Type": "application/json" } });
++  };
++`;
++
++const calendarBundle = buildClientBundle(CALENDAR_ENTRY);
++
++const noteBundle = buildClientBundle(NOTE_ENTRY);
++const noteHtml = withClientBundle(await documentFrom('<div id="root"></div>'), noteBundle);
++const calendarHtml = withClientBundle(await documentFrom('<div id="root"></div>'), calendarBundle);
++
++function rendered(t, scenarios) {
++  if (!findBrowser()) {
++    t.skip("no Chromium available for Phase 4C loading-stability browser checks");
++    return null;
++  }
++  return measureRenderedPages(scenarios).catch((error) => {
++    if (error instanceof RenderedSurfaceUnavailable) {
++      t.skip("no Chromium available for Phase 4C loading-stability browser checks");
++      return null;
++    }
++    throw error;
++  });
++}
++
++test("Plan note arrives in its settled shape; Calendar starts in the account-local period", { timeout: 60000 }, async (t) => {
++  let results;
++  try {
++    results = await rendered(t, [
++      {
++        name: "plan-weekly-note-initial-rsc-shape",
++        html: noteHtml,
++        width: 390,
++        height: 844,
++        onDocumentStart: `window.__noteFetches=[];window.fetch=async(...args)=>{window.__noteFetches.push(String(args[0]));return new Response("{}");};`,
++        screenshot: "artifacts/phase4c-after/plan-weekly-note-initial.png",
++        evaluate: `(async () => {
++          const wait = async (fn) => { for (let index=0; index<150; index++) { const value=fn(); if(value) return value; await new Promise(resolve=>setTimeout(resolve,10)); } throw new Error("Plan note did not render"); };
++          const note = await wait(() => document.querySelector('section[aria-label="Week in words"]'));
++          const after = document.getElementById("after-note");
++          const first = { noteTop: note.getBoundingClientRect().top, noteHeight: note.getBoundingClientRect().height, afterTop: after.getBoundingClientRect().top };
++          await new Promise(resolve=>setTimeout(resolve,160));
++          const settled = { noteTop: note.getBoundingClientRect().top, noteHeight: note.getBoundingClientRect().height, afterTop: after.getBoundingClientRect().top };
++          return {
++            settledNoteVisible: note.textContent.includes("A winter menu launches Saturday."),
++            noLoadingEditor: !note.textContent.includes("Loading your saved note"),
++            noClientRead: window.__noteFetches.length === 0,
++            sectionHeight: Math.round(settled.noteHeight),
++            followingContentTop: Math.round(settled.afterTop),
++            geometryStable: Math.abs(first.noteTop-settled.noteTop) <= 1 && Math.abs(first.noteHeight-settled.noteHeight) <= 1 && Math.abs(first.afterTop-settled.afterTop) <= 1,
++            textAreaHiddenUntilEdit: !note.querySelector("textarea"),
++          };
++        })()`,
++      },
++      {
++        name: "calendar-account-timezone-boundary",
++        html: calendarHtml,
++        width: 390,
++        height: 844,
++        onDocumentStart: CALENDAR_ON_START,
++        screenshot: "artifacts/phase4c-after/calendar-account-timezone-boundary.png",
++        evaluate: `(async () => {
++          const wait = async (fn, message) => { for (let index=0; index<250; index++) { const value=fn(); if(value) return value; await new Promise(resolve=>setTimeout(resolve,10)); } throw new Error(message); };
++          await wait(() => typeof window.__resolveCalendar === "function", "Calendar workflow read did not start");
++          const before = document.querySelector("h1")?.textContent.trim() ?? null;
++          const firstRequest = window.__calendarCalls.find(path=>path.startsWith("/api/voom/workflow?view=calendar")) ?? null;
++          window.__resolveCalendar();
++          await wait(() => document.body.innerText.includes("0 items"), "Calendar workflow read did not settle");
++          await new Promise(resolve=>setTimeout(resolve,180));
++          return {
++            initialHeading: before,
++            finalHeading: document.querySelector("h1")?.textContent.trim() ?? null,
++            firstRequest,
++            workflowRequests: window.__calendarCalls.filter(path=>path.startsWith("/api/voom/workflow?view=calendar")),
++            errors: window.__calendarErrors,
++            accountLocalToday: "2026-12-31",
++            contentReady: document.body.innerText.includes("0 items"),
++            noMonthJump: before === document.querySelector("h1")?.textContent.trim(),
++          };
++        })()`,
++      },
++    ]);
++  } catch (error) {
++    if (error instanceof RenderedSurfaceUnavailable) {
++      t.skip(String(error));
++      return;
++    }
++    throw error;
++  }
++  if (!results) return;
++  const [note, calendar] = results;
++  assertClean(note, "Plan weekly note");
++  assert.equal(note.evaluate.settledNoteVisible, true);
++  assert.equal(note.evaluate.noLoadingEditor, true);
++  assert.equal(note.evaluate.noClientRead, true);
++  assert.equal(note.evaluate.geometryStable, true, JSON.stringify(note.evaluate));
++  assert.equal(note.evaluate.textAreaHiddenUntilEdit, true);
++  assert.ok(note.evaluate.sectionHeight > 0);
++  assert.ok(note.evaluate.followingContentTop > 0);
++
++  assertClean(calendar, "Calendar timezone boundary");
++  assert.deepEqual(calendar.evaluate.errors, []);
++  assert.deepEqual(calendar.evaluate.workflowRequests, ["/api/voom/workflow?view=calendar"]);
++  assert.equal(calendar.evaluate.firstRequest, "/api/voom/workflow?view=calendar");
++  assert.equal(calendar.evaluate.initialHeading, "December 2026");
++  assert.equal(calendar.evaluate.finalHeading, "December 2026");
++  assert.equal(calendar.evaluate.contentReady, true);
++  assert.equal(calendar.evaluate.accountLocalToday, "2026-12-31");
++  assert.equal(calendar.evaluate.noMonthJump, true);
++});
++
++test("the Plan page supplies its week-aligned note in the initial render", () => {
++  const page = readFileSync(new URL("../app/app/(shell)/plan/page.tsx", import.meta.url), "utf8");
++  const workspace = readFileSync(new URL("../components/voom/operating/PlanWorkspace.tsx", import.meta.url), "utf8");
++  assert.match(page, /readPlanWeeklyNote\(admin, user\.id\)/);
++  assert.match(page, /planNoteWeek\(data\.snapshot\.today\)/);
++  assert.match(page, /initialWeeklyNote=\{initialWeeklyNote\}/);
++  assert.match(workspace, /initial=\{initialWeeklyNote\}/);
++});
+diff --git a/tests/prod-qa-fixes.test.mjs b/tests/prod-qa-fixes.test.mjs
+index 81c9d4be2ec8b3fb9aa49ff5c8a5cadb557b8bf2..68f281f5afc99c1a01ce95cd9fb7b38caf1c761a 100644
+--- a/tests/prod-qa-fixes.test.mjs
++++ b/tests/prod-qa-fixes.test.mjs
+@@ -131,11 +131,12 @@ test('F2: exactly the five content editors opt out of Escape; ordinary dialogs d
+   }
+ });
+ 
+-test('F2: the phone drawer and account menu close on Escape and manage focus', () => {
++test('F2: the phone drawer and account menu use the shared boundary and close on Escape', () => {
+   const sidebar = source('components/voom/shell/Sidebar.tsx');
+-  assert.match(sidebar, /if \(isPlainEscape\(event\)\) toggleSidebar\(false\)/);
+-  assert.match(sidebar, /querySelector<HTMLElement>\('\[aria-label="Close navigation"\]'\)\?\.focus/, 'focus moves into the drawer');
+-  assert.match(sidebar, /querySelector<HTMLElement>\('\[aria-label="Open navigation"\]'\)\?\.focus/, 'focus returns to the menu button');
++  assert.match(sidebar, /useDialogBoundary\(asideRef,[\s\S]{0,240}active: sideOpen && !desktop/, 'the mobile drawer shares focus, background and scroll behavior');
++  assert.match(sidebar, /initialFocus: \(root\) => root\.querySelector<HTMLElement>\('\[aria-label="Close navigation"\]'\)/, 'focus moves into the drawer');
++  assert.match(sidebar, /data-dialog-dismiss-area/, 'the scrim remains clickable while other background content is inert');
++  assert.match(sidebar, /data-page-scroll-lock-scrollable/, 'the drawer navigation retains its own touch scrolling');
+   assert.match(sidebar, /inert=\{!desktop && !sideOpen \? true : undefined\}/, 'hidden phone drawer is not tabbable');
+   assert.match(sidebar, /useSyncExternalStore\(subscribeDesktop, \(\) => window\.matchMedia\(DESKTOP_QUERY\)\.matches, \(\) => true\)/, 'the desktop sidebar is never inert, including before hydration');
+   assert.match(sidebar, /const DESKTOP_QUERY = "\(min-width: 768px\)"/, 'matches the md breakpoint the drawer uses');
+@@ -168,15 +169,16 @@ test('F2: a real dialog is announced, traps Tab, closes on Escape and returns fo
+       const dialog = () => document.querySelector('[role=dialog]');
+       const out = {};
+       const opener = document.getElementById('open-ordinary'); opener.focus(); opener.click();
+-      await wait(() => dialog() && document.activeElement.id === 'first');
++      await wait(() => dialog() && document.activeElement.matches('[data-modal-close]'));
+       out.aria = { modal: dialog().getAttribute('aria-modal'), label: document.getElementById(dialog().getAttribute('aria-labelledby'))?.innerText, close: dialog().querySelector('[data-modal-close]')?.getAttribute('aria-label') };
+-      out.initialFocus = document.activeElement.id;
++      out.initialFocus = document.activeElement.getAttribute('aria-label');
+       document.getElementById('save').focus(); key('Tab'); out.tabFromLast = document.activeElement.getAttribute('aria-label') || document.activeElement.id;
+       key('Tab', true); out.shiftTabFromFirst = document.activeElement.id;
+       key('Escape'); await wait(() => !dialog());
+       out.focusAfterEscape = document.activeElement.id;
+       const editorOpener = document.getElementById('open-editor'); editorOpener.focus(); editorOpener.click();
+-      await wait(() => dialog() && document.activeElement.id === 'caption');
++      await wait(() => dialog() && document.activeElement.matches('[data-modal-close]'));
++      out.editorOpensWithoutKeyboardFocus = document.activeElement.id !== 'caption';
+       key('Escape'); await new Promise((r) => setTimeout(r, 150));
+       out.editorStillOpen = Boolean(dialog()); out.editorText = document.getElementById('caption')?.value;
+       dialog().querySelector('[data-modal-close]').click(); await wait(() => !dialog());
+@@ -186,11 +188,12 @@ test('F2: a real dialog is announced, traps Tab, closes on Escape and returns fo
+   assert.equal(result.evaluateError, null, JSON.stringify(result.evaluateError));
+   const v = result.evaluate;
+   assert.deepEqual(v.aria, { modal: 'true', label: 'Add contact', close: 'Close' });
+-  assert.equal(v.initialFocus, 'first', 'focus moves to the first field');
++  assert.equal(v.initialFocus, 'Close', 'focus starts on the close control so a phone editor does not open its keyboard on launch');
+   assert.equal(v.tabFromLast, 'Close', 'Tab from the last control wraps inside the dialog');
+   assert.equal(v.shiftTabFromFirst, 'save', 'Shift+Tab from the first control wraps to the last');
+   assert.equal(v.focusAfterEscape, 'open-ordinary', 'Escape closes and focus returns to the opener');
+   assert.equal(v.editorStillOpen, true, 'Escape never closes a content editor');
++  assert.equal(v.editorOpensWithoutKeyboardFocus, true);
+   assert.equal(v.editorText, 'unsaved words');
+   assert.equal(v.focusAfterEditorClose, 'open-editor');
+ });
