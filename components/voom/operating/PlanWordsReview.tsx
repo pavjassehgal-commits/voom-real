@@ -1,15 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FORM } from '@/components/voom/redesign/ui';
 import { PlanItemCard } from './PlanItemCard';
 import type { WorkflowSnapshot, WorkflowView } from '@/lib/voom/workflow/read';
 import { canMakePlanPicture, wordsChanged, wordsForm, type PlanWords, type WordsForm } from '@/lib/voom/workflow/words';
 import { creditCostForMedia } from '@/lib/billing/credits';
 
-export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged}: {
+export type PlanWordsPrimaryAction = {label:string; disabled:boolean; onClick:()=>void} | null;
+
+export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyChange,onPrimaryAction}: {
   item:WorkflowView; ownerId:string; mode:WorkflowSnapshot['mode']; timeZone:string;
   onChanged:(snapshot:WorkflowSnapshot,passive?:boolean)=>void;
+  onDirtyChange?:(dirty:boolean)=>void;
+  onPrimaryAction?:(action:PlanWordsPrimaryAction)=>void;
 }) {
   const [saved,setSaved]=useState<PlanWords|null>(null);
   const [form,setForm]=useState<WordsForm>({title:item.concept,caption:item.caption,mediaBrief:''});
@@ -32,10 +36,10 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged}: {
   },[endpoint,ownerId,item.contentVersion]);
 
   const protectedItem=item.approvalGranted||['scheduled','publishing','published','waiting_for_media','missed'].includes(item.status)||item.failedStage==='rejected';
-  if(protectedItem)return <PlanItemCard item={item} mode={mode} timeZone={timeZone} onChanged={onChanged}/>;
   const dirty=saved?wordsChanged(form,saved):false;
   const stale=saved!==null&&baseVersion!==saved.version;
-  async function run(action:'save'|'review'|'suggest'|'image') {
+  useEffect(()=>{onDirtyChange?.(protectedItem?false:dirty);},[dirty,onDirtyChange,protectedItem]);
+  const run=useCallback(async(action:'save'|'review'|'suggest'|'image')=>{
     if(!saved||baseVersion===null)return;
     setBusy(true);setError('');setMessage('');
     try{
@@ -53,7 +57,16 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged}: {
       }
     }catch(reason){setError(reason instanceof Error?reason.message:'That request failed. Your saved words and edits are kept.');}
     finally{setBusy(false);}
-  }
+  },[baseVersion,endpoint,form,instruction,onChanged,ownerId,saved]);
+  useEffect(()=>{
+    if(protectedItem||!saved){onPrimaryAction?.(null);return;}
+    const action:PlanWordsPrimaryAction=dirty
+      ?{label:busy?'Saving…':'Save words',disabled:busy||stale,onClick:()=>void run('save')}
+      :!saved.reviewed
+        ?{label:busy?'Checking…':'Confirm words only',disabled:busy||stale,onClick:()=>void run('review')}
+        :null;
+    onPrimaryAction?.(action);
+  },[baseVersion,busy,dirty,form,onPrimaryAction,protectedItem,run,saved,stale]);
   async function reloadSaved() {
     setBusy(true);
     try {
@@ -64,6 +77,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged}: {
     }catch(reason){setError(reason instanceof Error?reason.message:'Your typing is kept; retry loading the saved words.');}
     finally{setBusy(false);}
   }
+  if(protectedItem)return <PlanItemCard item={item} mode={mode} timeZone={timeZone} onChanged={onChanged}/>;
   return <li className="min-w-0 py-3">
     <h2 className="font-semibold">1. Review the words</h2>
     <p className="mt-2 text-sm text-text-2">{saved?.reviewed&&!dirty&&!stale?'Words confirmed':'Words need your review'} · Final approval is separate.</p>
@@ -77,9 +91,8 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged}: {
       {saved?.description&&<p className="whitespace-pre-wrap text-sm">Description: {saved.description}</p>}
       {Boolean(saved?.script.length)&&<p className="whitespace-pre-wrap text-sm">Script: {saved!.script.join('\n')}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="min-h-11 rounded-full border border-line px-4 text-sm" disabled={!dirty||stale} onClick={()=>void run('save')}>Save words</button>
-        <button type="button" className="min-h-11 rounded-full border border-line px-4 text-sm" disabled={dirty||stale||saved?.reviewed} onClick={()=>void run('review')}>Confirm words only</button>
-        <button type="button" className="min-h-11 px-3 text-sm underline" onClick={()=>void reloadSaved()}>Reload saved words</button>
+        <button type="button" className="min-h-11 rounded-full border border-line px-4 text-sm" disabled={busy||!saved} onClick={()=>void reloadSaved()}>Reload saved words</button>
+        {dirty&&<p role="status" className="self-center text-sm text-text-2">Save these edits before confirming the words.</p>}
       </div>
       <label className="block text-sm font-semibold">Change idea<textarea className={FORM.area} rows={2} maxLength={800} placeholder="Make this about the new oat milk…" value={instruction} onChange={event=>setInstruction(event.target.value)}/></label>
       <p className="text-sm text-text-2">Save your edits first. Suggestions use no media credits and never replace saved words automatically.</p>

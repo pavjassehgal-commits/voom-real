@@ -22,6 +22,7 @@ import {
 import { buildClientBundle } from "./helpers/client-bundle.mjs";
 
 mkdirSync("artifacts/phase4b", { recursive: true });
+mkdirSync("artifacts/phase4b-corrective", { recursive: true });
 
 let browserChecked = false;
 let browserAvailable = false;
@@ -311,6 +312,65 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
         })()`,
       },
       {
+        name: "post-editor-320",
+        html: postPage,
+        width: 320,
+        height: 844,
+        onDocumentStart: POST_ON_START,
+        screenshot: "artifacts/phase4b-corrective/post-editor-320.png",
+        evaluate: `(async () => {
+          ${OPEN_POST}
+          const dialog = document.querySelector('[role="dialog"]');
+          const foot = dialog.querySelector("div.sticky.bottom-0");
+          const approve = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Approve");
+          const footRect = foot.getBoundingClientRect();
+          const footStyle = getComputedStyle(foot);
+          const footContentWidth = foot.clientWidth - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
+          return {
+            overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+            focused: document.activeElement !== document.body && dialog.contains(document.activeElement),
+            stickyFooter: footRect.height > 0 && footRect.bottom <= window.innerHeight + 1,
+            primaryFullWidth: Boolean(approve && approve.offsetWidth >= footContentWidth - 2),
+            primaryWidth: approve ? approve.offsetWidth : 0,
+            footContentWidth: Math.round(footContentWidth),
+          };
+        })()`,
+      },
+      {
+        name: "post-editor-scroll-lock-restores",
+        html: postPage,
+        width: 390,
+        height: 844,
+        onDocumentStart: POST_ON_START,
+        evaluate: `(async () => {
+          const open = document.getElementById("open-btn");
+          const previous = {
+            rootOverflow: document.documentElement.style.overflow,
+            bodyOverflow: document.body.style.overflow,
+            rootOverscroll: document.documentElement.style.overscrollBehavior,
+            bodyOverscroll: document.body.style.overscrollBehavior,
+          };
+          open.focus();
+          ${OPEN_POST}
+          const locked = {
+            rootOverflow: document.documentElement.style.overflow === "hidden",
+            bodyOverflow: document.body.style.overflow === "hidden",
+            rootOverscroll: document.documentElement.style.overscrollBehavior === "none",
+            bodyOverscroll: document.body.style.overscrollBehavior === "none",
+          };
+          document.querySelector('[role="dialog"] [data-modal-close]').click();
+          await __waitFor(() => !document.querySelector('[role="dialog"]'), 3000, "editor close did not release the page lock");
+          return {
+            ...locked,
+            restored: document.documentElement.style.overflow === previous.rootOverflow
+              && document.body.style.overflow === previous.bodyOverflow
+              && document.documentElement.style.overscrollBehavior === previous.rootOverscroll
+              && document.body.style.overscrollBehavior === previous.bodyOverscroll,
+            focusReturned: document.activeElement === open,
+          };
+        })()`,
+      },
+      {
         name: "post-editor-inline-error",
         html: postPage,
         width: 1440,
@@ -456,7 +516,7 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
   });
   if (!results) return;
 
-  const [desktop, mobile, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
+  const [desktop, mobile, mobile320, scrollLock, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
 
   assertClean(desktop, "post-editor-desktop");
   assert.deepEqual(
@@ -474,6 +534,20 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
     { ladder: mobile.evaluate.ladder, banner: mobile.evaluate.banner, overflow: mobile.evaluate.overflow, focused: mobile.evaluate.focused },
     { ladder: true, banner: true, overflow: false, focused: true },
     `mobile state: ${JSON.stringify(mobile.evaluate)}`,
+  );
+
+  assertClean(mobile320, "post-editor-320");
+  assert.deepEqual(
+    { overflow: mobile320.evaluate.overflow, focused: mobile320.evaluate.focused, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth },
+    { overflow: false, focused: true, stickyFooter: true, primaryFullWidth: true },
+    `320px editor state: ${JSON.stringify(mobile320.evaluate)}`,
+  );
+
+  assertClean(scrollLock, "post-editor-scroll-lock-restores");
+  assert.deepEqual(
+    { rootOverflow: scrollLock.evaluate.rootOverflow, bodyOverflow: scrollLock.evaluate.bodyOverflow, rootOverscroll: scrollLock.evaluate.rootOverscroll, bodyOverscroll: scrollLock.evaluate.bodyOverscroll, restored: scrollLock.evaluate.restored, focusReturned: scrollLock.evaluate.focusReturned },
+    { rootOverflow: true, bodyOverflow: true, rootOverscroll: true, bodyOverscroll: true, restored: true, focusReturned: true },
+    `global editor scroll lock: ${JSON.stringify(scrollLock.evaluate)}`,
   );
 
   assertClean(inlineError, "post-editor-inline-error");

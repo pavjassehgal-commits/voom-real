@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
+import { acquirePageScrollLock } from "@/lib/voom/scroll-lock";
 import { Icon } from "../icons";
 import { IconBtn, cx } from "./primitives";
 
@@ -25,12 +26,11 @@ export function ModalHost() {
   const openerRef = useRef<HTMLElement | null>(null);
   const isOpen = Boolean(content);
 
-  // Lock background scroll while a dialog is open.
-  useEffect(() => {
+  // Lock both viewport scrolling surfaces before paint while a dialog is open.
+  // The shared lock is reference-counted so nested editors cannot unlock one another.
+  useLayoutEffect(() => {
     if (!isOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
+    return acquirePageScrollLock();
   }, [isOpen]);
 
   // Remember the opener before focus moves, and give it back on close.
@@ -128,7 +128,7 @@ export function ModalShell({
 }) {
   return (
     <div
-      className="max-h-[88dvh] w-full overflow-y-auto rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
+      className="max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
       style={{ maxWidth: maxWidth ?? (wide ? 640 : 480) }}
       data-escape-close={escapeToClose ? undefined : "false"}
     >
@@ -167,5 +167,5 @@ export function ModalBody({ className, children }: { className?: string; childre
 export function ModalFoot({ className, children }: { className?: string; children: ReactNode }) {
   // Opaque, theme-aware siblings of surface / surface-2: content would show
   // through a sticky bar otherwise. Tokens follow light and dark with the shell.
-  return <div className={cx("sticky bottom-0 z-10 flex flex-wrap justify-end gap-2.5 border-t border-line bg-[var(--surface-2-solid)] px-6 py-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)]", className)}>{children}</div>;
+  return <div className={cx("sticky bottom-0 z-10 flex flex-col items-stretch justify-end gap-2.5 border-t border-line bg-[var(--surface-2-solid)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_20px_-18px_rgba(32,42,68,0.45)] sm:flex-row sm:flex-wrap sm:items-center sm:px-6 sm:pb-4", className)}>{children}</div>;
 }

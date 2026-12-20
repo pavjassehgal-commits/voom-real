@@ -785,6 +785,18 @@ body:has(.voom-public) { background: #f6f6f7; color: #1a1f30; }
 }
 
 .voom-create-btn { background: var(--create); }
+
+/* Keep the explicit discard action legible on the light and dark modal footers. */
+.voom-plan-item-discard {
+  color: #c0352d;
+  background-color: #fdecea;
+  border-color: rgba(192, 45, 40, 0.35);
+}
+:root[data-theme="dark"] .voom-plan-item-discard {
+  color: #f0766e;
+  background-color: rgba(240, 118, 110, 0.14);
+  border-color: rgba(240, 118, 110, 0.35);
+}
 .voom-hero-card { background: var(--hero); }
 .voom-shell .voom-card,
 .voom-public .voom-card,

@@ -2,9 +2,10 @@
 
 import { featureVisible } from "@/lib/voom/feature-visibility";
 import { OneOffPlanPosts } from "@/components/voom/operating/OneOffPlanPosts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ModalFoot } from "@/components/voom/ui/Modal";
 import { Icon } from "@/components/voom/icons";
 import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
@@ -12,8 +13,8 @@ import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
-import { PlanWordsReview } from "@/components/voom/operating/PlanWordsReview";
-import { PlanWeeklyNote } from "@/components/voom/operating/PlanWeeklyNote";
+import { PlanWordsReview, type PlanWordsPrimaryAction } from "@/components/voom/operating/PlanWordsReview";
+import { PlanWeeklyNote, type PlanWeeklyNoteStatus } from "@/components/voom/operating/PlanWeeklyNote";
 import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
 // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
 // lib/voom/planning-only-preview.ts when the experiment ends.
@@ -27,6 +28,8 @@ import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
+import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
+import { acquirePageScrollLock } from "@/lib/voom/scroll-lock";
 
 /**
  * The preview control is a developer/test-only affordance. It stays available
@@ -107,6 +110,9 @@ export function PlanWorkspace({
   const noteReady = noteState?.ownerId === ownerId ? noteState.week : null;
   const setNoteReady = useCallback((week: string | null) => setNoteState({ownerId, week}), [ownerId]);
   const noteWeek = planNoteWeek(snapshot.today);
+  const [noteStatusState, setNoteStatusState] = useState<{ownerId: string; week: string; status: PlanWeeklyNoteStatus} | null>(null);
+  const noteStatus = noteStatusState?.ownerId === ownerId && noteStatusState.week === noteWeek ? noteStatusState.status : "loading";
+  const setNoteStatus = useCallback((status: PlanWeeklyNoteStatus) => setNoteStatusState({ownerId, week: noteWeek, status}), [noteWeek, ownerId]);
   const [error, setError] = useState("");
   // AI Media Spend Control: the truthful reason a run left items waiting for
   // media (automatic generation off, or the month's budget reached).
@@ -185,7 +191,23 @@ export function PlanWorkspace({
     && (statusFilter === "all" || stateGroup(item.status) === statusFilter));
   const statusOptions = [...new Set(snapshot.items.map((item) => stateGroup(item.status)))];
   const selected = openId ? snapshot.items.find((item) => item.draftId === openId) ?? null : null;
-  const buildLabel = busy ? "Building…" : outcome?.state === "already_up_to_date" ? "✓ Plan up to date" : snapshot.items.length ? "Replenish plan" : "Build plan";
+  const closePlanItem = useCallback(() => setOpenId(null), []);
+  const buildLabel = busy
+    ? "Building…"
+    : noteReady !== noteWeek && noteStatus === "loading"
+      ? "Checking note…"
+      : outcome?.state === "already_up_to_date"
+        ? "✓ Plan up to date"
+        : snapshot.items.length
+          ? "Replenish plan"
+          : "Build plan";
+  const noteBlockedHint = noteReady === noteWeek
+    ? ""
+    : noteStatus === "loading"
+      ? "Checking this week’s note…"
+      : noteStatus === "error"
+        ? "Reload the weekly note before building or replenishing."
+        : "Save the weekly note before building or replenishing.";
   // Track A8a: "Create post" leads to the one Create screen (a post outside the plan).
   const addContent = () => router.push(oneOffCreateHref());
 
@@ -199,18 +221,19 @@ export function PlanWorkspace({
         subtitle={snapshot.items.length
           ? "One plan across every channel. Review it, edit it, or let MARA replenish it."
           : "One plan across every channel. Build it, review it, or let MARA replenish it."}
-        actions={<>
-          <span className="voom-card flex items-center gap-3 px-4 py-2.5">
-            <Icon name="cal" size={18} className="text-text-2" />
-            <span><span className="block text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} post{snapshot.items.length === 1 ? "" : "s"} · {modeLabel(snapshot.mode)} · {snapshot.timeZone.replace("_", " ")}</span></span>
+        actions={<div className="flex w-full min-w-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+          <span className="voom-card flex w-full min-w-0 items-center gap-3 px-4 py-2.5 sm:w-auto">
+            <Icon name="cal" size={18} className="shrink-0 text-text-2" />
+            <span className="min-w-0"><span className="block break-words text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} post{snapshot.items.length === 1 ? "" : "s"} · {modeLabel(snapshot.mode)} · {snapshot.timeZone.replace("_", " ")}</span></span>
           </span>
-          <button type="button" className={BTN.primary} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
-        </>}
+          <button type="button" className={cx(BTN.primary, "w-full sm:w-auto")} disabled={busy || noteReady !== noteWeek} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
+          {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 sm:max-w-[19rem]">{noteBlockedHint}</p>}
+        </div>}
       />
 
       <OneOffPlanPosts key={`one-off:${ownerId}`} ownerId={ownerId} timeZone={snapshot.timeZone} />
 
-      <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} />
+      <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} onStatusChange={setNoteStatus} />
       <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
 
       {snapshot.selectedChannels.length === 0 && (
@@ -399,13 +422,7 @@ export function PlanWorkspace({
         <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.</>}
       </p>
 
-      {selected && (
-        <PlanItemDialog onClose={() => setOpenId(null)} title={selected.concept}>
-          <ul className="min-w-0 divide-y divide-line">
-            <PlanWordsReview key={`${ownerId}:${selected.draftId}`} ownerId={ownerId} item={selected} mode={snapshot.mode} timeZone={snapshot.timeZone} onChanged={refresh} />
-          </ul>
-        </PlanItemDialog>
-      )}
+      {selected && <PlanItemDialog key={`${ownerId}:${selected.draftId}`} item={selected} ownerId={ownerId} mode={snapshot.mode} timeZone={snapshot.timeZone} onClose={closePlanItem} onChanged={refresh} />}
     </div>
   );
 }
@@ -441,23 +458,91 @@ function Thumb({ item }: { item: WorkflowView }) {
   );
 }
 
-function PlanItemDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div className="max-h-[88vh] w-full max-w-[720px] overflow-y-auto rounded-[22px] bg-surface p-4 shadow-[var(--shadow-lg)] sm:p-5" onClick={(event) => event.stopPropagation()}>
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="truncate text-[17px] font-semibold text-text">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-text-2 hover:bg-surface-3"><Icon name="x" size={16} /></button>
-        </div>
-        {children}
+function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
+  item:WorkflowView; ownerId:string; mode:WorkflowSnapshot['mode']; timeZone:string;
+  onClose:()=>void; onChanged:(snapshot:WorkflowSnapshot,passive?:boolean)=>void;
+}) {
+  const titleId=useId();
+  const dialogRef=useRef<HTMLDivElement>(null);
+  const openerRef=useRef<HTMLElement|null>(null);
+  const keepEditingRef=useRef<HTMLButtonElement>(null);
+  const [dirty,setDirty]=useState(false);
+  const [confirmClose,setConfirmClose]=useState(false);
+  const [primaryAction,setPrimaryAction]=useState<PlanWordsPrimaryAction>(null);
+  const setDirtyState=useCallback((value:boolean)=>setDirty(value),[]);
+  const setPrimaryActionState=useCallback((value:PlanWordsPrimaryAction)=>setPrimaryAction(value),[]);
+  const requestClose=useCallback(()=>{
+    if(dirty){setConfirmClose(true);return;}
+    onClose();
+  },[dirty,onClose]);
+  useEffect(()=>{if(confirmClose)keepEditingRef.current?.focus({preventScroll:true});},[confirmClose]);
+
+  useLayoutEffect(()=>{
+    const dialog=dialogRef.current;
+    if(!dialog)return;
+    const releasePageScroll=acquirePageScrollLock();
+    const active=document.activeElement;
+    openerRef.current=active instanceof HTMLElement&&active!==document.body?active:null;
+    (dialog.querySelector<HTMLElement>('[data-plan-dialog-close]')??dialog.querySelector<HTMLElement>('h2'))?.focus({preventScroll:true});
+    return()=>{
+      releasePageScroll();
+      const opener=openerRef.current;
+      openerRef.current=null;
+      if(opener?.isConnected)opener.focus({preventScroll:true});
+    };
+  },[]);
+
+  useEffect(()=>{
+    const onKeyDown=(event:KeyboardEvent)=>{
+      const dialog=dialogRef.current;
+      if(!dialog)return;
+      // A platform editor opened from this dialog owns the next keyboard event.
+      if(document.querySelector<HTMLElement>('.voom-m-backdrop[role="dialog"]'))return;
+      if(event.key==='Tab'){
+        const focusables=focusableWithin(dialog);
+        const current=focusables.indexOf(document.activeElement as HTMLElement);
+        const outside=!dialog.contains(document.activeElement)||document.activeElement===dialog;
+        const atEdge=current===(event.shiftKey?0:focusables.length-1);
+        if(!outside&&!atEdge)return;
+        event.preventDefault();
+        const index=outside?nextFocusIndex(-1,focusables.length,event.shiftKey):nextFocusIndex(current,focusables.length,event.shiftKey);
+        (index<0?dialog:focusables[index]).focus();
+        return;
+      }
+      if(!isPlainEscape(event))return;
+      event.preventDefault();
+      requestClose();
+    };
+    document.addEventListener('keydown',onKeyDown);
+    return()=>document.removeEventListener('keydown',onKeyDown);
+  },[requestClose]);
+
+  return <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={event=>{if(event.target===event.currentTarget)requestClose();}}>
+    <div ref={dialogRef} tabIndex={-1} className="max-h-[88dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:px-6 sm:pt-6">
+        <h2 id={titleId} tabIndex={-1} className="min-w-0 break-words font-display text-[18px] font-semibold tracking-tight text-text">{item.concept}</h2>
+        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><Icon name="x" size={14} /></button>
       </div>
+      <div className="min-w-0 px-4 py-3 sm:px-6 sm:py-4">
+        {confirmClose&&<p role="alert" className="mb-3 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-3.5 py-2.5 text-sm text-text">Unsaved word changes will be discarded if you close this item. Save them first, or keep editing.</p>}
+        <ul className="min-w-0 divide-y divide-line">
+          <PlanWordsReview key={`${ownerId}:${item.draftId}`} ownerId={ownerId} item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onDirtyChange={setDirtyState} onPrimaryAction={setPrimaryActionState} />
+        </ul>
+      </div>
+      <ModalFoot className="flex-col items-stretch px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p className="text-sm leading-relaxed text-text-2">{dirty?'Unsaved changes · final approval stays separate.':primaryAction?.label==='Confirm words only'?'Review this exact version; final approval stays separate.':'Final approval always stays separate.'}</p>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          {confirmClose?<>
+            <button ref={keepEditingRef} type="button" className={cx(BTN.quiet,'w-full sm:w-auto')} onClick={()=>setConfirmClose(false)}>Keep editing</button>
+            <button type="button" className="voom-plan-item-discard inline-flex min-h-11 w-full items-center justify-center rounded-full border px-5 text-sm font-semibold transition hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:w-auto" onClick={onClose}>Discard changes</button>
+          </>:<>
+            <button type="button" className={cx(BTN.outline,'w-full sm:w-auto')} onClick={requestClose}>Close</button>
+            {primaryAction&&<button type="button" className={cx(BTN.primary,'w-full sm:w-auto')} disabled={primaryAction.disabled} onClick={primaryAction.onClick}>{primaryAction.label}</button>}
+          </>}
+        </div>
+      </ModalFoot>
     </div>
-  );
+  </div>;
 }
 
 function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {

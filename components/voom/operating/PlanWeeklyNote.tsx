@@ -5,7 +5,13 @@ import {BTN, FORM} from '@/components/voom/redesign/ui';
 import {formatLocalDate} from '@/lib/voom/timezone';
 import {WEEKLY_NOTE_LIMIT, type PlanWeeklyNote as Note} from '@/lib/voom/workflow/weekly-note';
 
-export function PlanWeeklyNote({ownerId, onReady}: {ownerId: string; onReady: (week: string | null) => void}) {
+export type PlanWeeklyNoteStatus = 'loading' | 'ready' | 'unsaved' | 'error';
+
+export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
+  ownerId: string;
+  onReady: (week: string | null) => void;
+  onStatusChange?: (status: PlanWeeklyNoteStatus) => void;
+}) {
   const [saved, setSaved] = useState<Note | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(true);
@@ -30,6 +36,9 @@ export function PlanWeeklyNote({ownerId, onReady}: {ownerId: string; onReady: (w
     return () => {alive.current = false; window.clearTimeout(timer);};
   }, [load]);
   useEffect(() => {onReady(saved && !dirty && !busy && !error ? saved.week : null);}, [saved, dirty, busy, error, onReady]);
+  useEffect(() => {
+    onStatusChange?.(busy ? 'loading' : dirty ? 'unsaved' : error ? 'error' : saved ? 'ready' : 'loading');
+  }, [busy, dirty, error, saved, onStatusChange]);
 
   async function save() {
     if (!saved || busy) return;
