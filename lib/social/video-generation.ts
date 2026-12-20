@@ -93,8 +93,11 @@ export function nativeVideoPorts(admin: AdminClient, base: VideoGenerationPorts,
         p_owner: ownerId, p_generation: id, p_path: input.storagePath, p_bytes: input.byteSize,
         p_duration: input.durationSeconds, p_name: input.displayName,
       });
-      // A transport/database error may hide a committed attachment. Only an
-      // explicit false is a definite refusal; uncertainty must not clean up.
+      // A transport/database error may hide a committed attachment. An
+      // explicit false or a rolled-back constraint/data/P0xx failure is a
+      // definite refusal; class 08 connection failures stay uncertain because
+      // their acknowledgement may have been lost after commit.
+      if (result.error && typeof result.error.code === "string" && /^(?:22|23|P0)[0-9A-Z]{3}$/i.test(result.error.code)) return null;
       if (result.error || typeof result.data !== "boolean") throw new Error("native_video_completion_uncertain");
       if (result.data === false) return null;
       const completed = await base.findGeneration(ownerId, id);

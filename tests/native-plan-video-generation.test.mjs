@@ -195,7 +195,7 @@ for(const [draftId,kind] of [[TIKTOK,'tiktok_video'],[SHORT,'youtube_short']])te
   assert.equal(recovered.attached,true);assert.equal(recovered.generation.status,'completed');
   assert.ok(recovered.previewUrl);assert.deepEqual(f.admin.objects.get(path),mp4());
   assert.equal((await f.start(draftId,token)).generation.id,id);
-  assert.equal(f.calls.submit,1);assert.deepEqual((await ledger()).map(r=>[r.credits,r.status]),[[40,'settled']]);
+  assert.equal(f.calls.submit,1);assert.deepEqual((await ledger()).filter(r=>r.generation_id===id).map(r=>[r.credits,r.status]),[[40,'settled']]);
   assert.equal((await draft(draftId)).status,'draft');assert.deepEqual(await asset(otherId),otherAsset);
 });
 for(const outcome of ['error','missing response','readback failure'])test(`uncertain native completion (${outcome}) never authorizes deletion or a second paid job`,async t=>{
@@ -223,7 +223,7 @@ for(const outcome of ['error','missing response','readback failure'])test(`uncer
   f.admin.rpc=rpc;f.ports.findGeneration=read;
   const retry=await f.start(TIKTOK,token);
   assert.equal(retry.generation.id,id);assert.equal(f.calls.submit,1);
-  assert.deepEqual((await ledger()).map(r=>[r.credits,r.status]),[[40,'settled']]);
+  assert.deepEqual((await ledger()).filter(r=>r.generation_id===id).map(r=>[r.credits,r.status]),[[40,'settled']]);
 });
 test('a definitely refused completion still removes its genuinely unreferenced output',async t=>{
   const f=await fixture(t),started=await f.start(),id=started.generation.id;
@@ -234,6 +234,23 @@ test('a definitely refused completion still removes its genuinely unreferenced o
   assert.equal(done.attached,false);assert.equal(done.generation.status,'failed');
   assert.equal(f.admin.objects.has(`${OWNER}/native-video/${TIKTOK}/${id}.mp4`),false);
   assert.deepEqual(await asset(TIKTOK),before);
+});
+test('a PostgreSQL P0001 attachment rejection is definite, cleaned up, and refunded exactly once',async t=>{
+  const f=await fixture(t),started=await f.start(),id=started.generation.id,before=await asset(TIKTOK);
+  const rpc=f.admin.rpc.bind(f.admin);
+  f.admin.rpc=(name,args)=>name==='complete_native_video_generation'
+    ? Promise.resolve({data:null,error:{code:'P0001',message:'synthetic native_video_invalid_asset'}})
+    : rpc(name,args);
+  f.setOutput({kind:'complete',media:{bytes:mp4(),mimeType:'video/mp4'}});
+  const done=await f.advance(id,'tiktok_video');
+  assert.equal(done.attached,false);assert.equal(done.generation.status,'failed');
+  assert.equal(done.generation.error_code,'db_failure');assert.equal(done.generation.provider_status,'completed');
+  assert.deepEqual(done.generation.provider_diagnostic,{code:'db_failure',phase:'attach'});
+  assert.equal(f.admin.objects.has(`${OWNER}/native-video/${TIKTOK}/${id}.mp4`),false,'the rejected new object is removed');
+  assert.deepEqual(await asset(TIKTOK),before,'the previously attached asset survives');
+  assert.deepEqual((await ledger()).filter(r=>r.generation_id===id).map(r=>[r.credits,r.status]),[[40,'refunded']],'the settled charge is compensated');
+  await f.advance(id,'tiktok_video');
+  assert.deepEqual((await ledger()).filter(r=>r.generation_id===id).map(r=>[r.credits,r.status]),[[40,'refunded']],'repeat reads cannot refund twice');
 });
 for(const failure of ['none','upsert rejected','upsert acknowledgement lost','previous read failed'])test(`Instagram upload cleanup: ${failure}`,async t=>{
   const f=await fixture(t);await query("update mara_drafts set kind='reel',social_channel='instagram',social_format='reel',channel='Instagram',source_plan_id=null,source_plan_item_key=null where id=$1",[TIKTOK]);

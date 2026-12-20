@@ -107,7 +107,17 @@ export async function latestVideoGeneration(admin: AdminClient, ownerId: string,
     .limit(1)
     .maybeSingle();
   if (error) throw new Error("video_job_read_failed");
-  return (data as Record<string, unknown> | null) ? (data as unknown as VideoJobRow) : null;
+  const row = (data as Record<string, unknown> | null) ? (data as unknown as VideoJobRow) : null;
+  // Credit protection on read: a terminally failed delivery (storage or
+  // database-attachment failure) is refunded exactly once. The ledger RPC is
+  // idempotent, so every reader re-asserts the refund after a crash between
+  // the failure mark and the original refund attempt; only the owner's own
+  // row is ever considered, and delivery-failed rows are terminal, so this
+  // can never credit a generation that later attaches.
+  if (row && row.status === "failed" && (row.error_code === "storage_failure" || row.error_code === "db_failure")) {
+    await releaseReservationOnFailure(admin, ownerId, row.id).catch(() => null);
+  }
+  return row;
 }
 
 export async function findVideoGeneration(admin: AdminClient, ownerId: string, generationId: string): Promise<VideoJobRow | null> {
@@ -248,6 +258,10 @@ export async function startPostStudioVideo(args: PostStudioVideoStartArgs): Prom
   } catch {
     return { status: 400, error: "That request was not valid.", generation: null };
   }
+  // A prior delivery-failed row may have been marked terminal just before a
+  // worker/process crash interrupted its refund. Re-read it before authorizing
+  // any new charge; the ledger refund is owner-scoped and idempotent.
+  await latestVideoGeneration(admin, ownerId, post.id);
   const resolvedSource = args.sourceAsset === undefined ? await findSourceImageAsset(admin, ownerId, post.id) : args.sourceAsset;
   const result = await startVideoJob(service, {
     draftId: post.id,

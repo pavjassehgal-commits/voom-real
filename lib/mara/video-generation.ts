@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { detectReelAsset } from "@/lib/media/reel-asset";
 import { aspectMatches, durationMatches, inspectImageBytes, inspectVideoBytes } from "@/lib/media/media-inspect";
 import { MediaError, type GeneratedMedia } from "@/lib/media/types";
+import { IngestionFailure } from "@/lib/media/ingestion-error";
 import type { MediaAspectRatio } from "@/lib/media/types";
 import { GENERATED_VIDEO_MAX_BYTES } from "@/lib/media/video-provider";
 import type { CreatedVideoJob, ReferenceImage, VideoJobPoll } from "@/lib/media/video-provider";
@@ -442,6 +443,18 @@ export type AdvanceResult =
   | { ok: true; generation: VideoJobRow; previewUrl: string | null; attached: boolean; safeError: string | null }
   | { ok: false; notFound: true };
 
+const DELIVERY_FAILURE_CODES = new Set(["storage_failure", "db_failure"]);
+
+/** Re-assert an idempotent refund after a terminal delivery failure. */
+async function ensureDeliveryFailureRefund(ports: VideoGenerationPorts, ownerId: string, row: VideoJobRow): Promise<void> {
+  if (row.status !== "failed" || !DELIVERY_FAILURE_CODES.has(row.error_code ?? "") || !ports.refundCredits) return;
+  try {
+    await ports.refundCredits(ownerId, row.id);
+  } catch {
+    // A later read retries this idempotent operation; do not hide the failure row.
+  }
+}
+
 /** A queued row that never recorded a provider job nor a submission attempt. */
 export function isAbandonedBeforeSubmission(row: Pick<VideoJobRow, "status" | "provider_job_id" | "provider_status">): boolean {
   return row.status === "queued" && !row.provider_job_id && (row.provider_status === null || row.provider_status === undefined);
@@ -497,6 +510,7 @@ export async function advanceVideoGeneration(
   }
 
   if (!isActiveVideoState(row.status) && !recoveringTimedOut) {
+    await ensureDeliveryFailureRefund(ports, ownerId, row);
     const previewUrl = row.status === "completed" && typeof row.storage_path === "string" ? await ports.signPreview(row.storage_path) : null;
     return { ok: true, generation: row, previewUrl, attached: row.status === "completed", safeError: row.status === "failed" ? videoJobSafeError(row.error_code) : null };
   }
@@ -534,6 +548,7 @@ export async function advanceVideoGeneration(
   if (!claimed) {
     const current = await ports.findGeneration(ownerId, generationId);
     if (!current) return { ok: false, notFound: true };
+    await ensureDeliveryFailureRefund(ports, ownerId, current);
     const previewUrl = current.status === "completed" && typeof current.storage_path === "string" ? await ports.signPreview(current.storage_path) : null;
     return { ok: true, generation: current, previewUrl, attached: current.status === "completed", safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null };
   }
@@ -622,9 +637,21 @@ export async function advanceVideoGeneration(
       extension: "mp4",
       displayName: `MARA video · ${String(claimed.prompt).slice(0, 60)}`.slice(0, 180),
     });
-  } catch {
-    const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "storage_failure" }, ["processing"]);
-    return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("storage_failure") };
+  } catch (reason) {
+    const dbAttachmentFailure = reason instanceof IngestionFailure && reason.code === "db_failure";
+    const errorCode = dbAttachmentFailure ? "db_failure" : "storage_failure";
+    const failed = await ports.updateGeneration(ownerId, generationId, {
+      status: "failed",
+      error_code: errorCode,
+      provider_status: poll.providerStatus ?? "completed",
+      provider_polling_url: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
+      provider_retry_after_at: null,
+      provider_diagnostic: dbAttachmentFailure
+        ? { code: errorCode, phase: reason.stage }
+        : { code: errorCode },
+    }, ["processing"]);
+    if (failed) await ensureDeliveryFailureRefund(ports, ownerId, failed);
+    return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError(errorCode) };
   }
 
   let completionUncertain = false;
@@ -644,7 +671,7 @@ export async function advanceVideoGeneration(
       duration_seconds: Math.round(inspection.durationSeconds),
       completed_at: new Date(now).toISOString(),
       error_code: null,
-      provider_status: poll.providerStatus ?? claimed.provider_status ?? "completed",
+      provider_status: poll.providerStatus ?? "completed",
       provider_polling_url: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
       provider_retry_after_at: null,
       provider_diagnostic: null,
@@ -661,7 +688,15 @@ export async function advanceVideoGeneration(
     }
     await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
     if (ports.completeGeneration) {
-      const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "db_failure" }, ["processing"]);
+      const failed = await ports.updateGeneration(ownerId, generationId, {
+        status: "failed",
+        error_code: "db_failure",
+        provider_status: poll.providerStatus ?? "completed",
+        provider_polling_url: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
+        provider_retry_after_at: null,
+        provider_diagnostic: { code: "db_failure", phase: "attach" },
+      }, ["processing"]);
+      if (failed) await ensureDeliveryFailureRefund(ports, ownerId, failed);
       return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };
     }
     return { ok: true, generation: claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };

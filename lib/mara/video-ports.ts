@@ -338,6 +338,7 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         extension: input.extension,
         displayName: input.displayName,
         origin: "mara",
+        maraGeneratedVideo: true,
       });
       return { storagePath: result.storagePath, previousStoragePath: result.previousStoragePath };
     },

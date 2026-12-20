@@ -679,7 +679,7 @@ export async function putPostAsset(
   admin: AdminClient,
   ownerId: string,
   draftId: string,
-  input: { bytes: Uint8Array; mimeType: string; extension: string; displayName: string; origin: PostOrigin; contentVersion?: number },
+  input: { bytes: Uint8Array; mimeType: string; extension: string; displayName: string; origin: PostOrigin; contentVersion?: number; maraGeneratedVideo?: boolean },
   diagnostics?: PostAssetIngestionDiagnostics,
 ): Promise<{ storagePath: string; previousStoragePath: string | null }> {
   // Ownership only. Uploading never depends on a format DB column — production
@@ -697,7 +697,15 @@ export async function putPostAsset(
   logPostAssetStage("draft_read", diagnostics);
 
   const digest = createHash("sha256").update(input.bytes).digest("hex").slice(0, 16);
-  const storagePath = `${ownerId}/post-assets/${digest}-${draftId}.${input.extension}`;
+  // A separate server-controlled namespace lets the DB grant MARA's validated
+  // MP4s the full generated-video limit without widening ordinary uploads.
+  const isMaraGeneratedVideo = input.maraGeneratedVideo === true
+    && input.origin === "mara"
+    && input.mimeType === "video/mp4"
+    && input.extension === "mp4";
+  const storagePath = isMaraGeneratedVideo
+    ? `${ownerId}/mara-generated-videos/${digest}-${draftId}.mp4`
+    : `${ownerId}/post-assets/${digest}-${draftId}.${input.extension}`;
   // The path is derived from the content digest and the draft, so re-uploading
   // the identical file resolves to the same object. upsert keeps that a no-op
   // instead of a failure; callers compare paths before deleting anything.
