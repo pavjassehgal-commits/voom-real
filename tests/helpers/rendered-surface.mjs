@@ -481,6 +481,8 @@ async function disposeServer(server, directory) {
  *   html        the document to load
  *   width       viewport width in CSS pixels (default 354 — the reported case)
  *   height      viewport height in CSS pixels (default 900)
+ *   mobile      enable Chromium mobile viewport and touch emulation (default false)
+ *   deviceScaleFactor  emulated device scale factor (default 1)
  *   evaluate    expression evaluated in the page after load; its value is returned
  *   beforeLoad  expression run on the origin BEFORE the document loads
  *               (used to seed persisted state, e.g. localStorage)
@@ -488,6 +490,9 @@ async function disposeServer(server, directory) {
  *   trustedClicks  CSS selectors to click with REAL input (CDP mouse events,
  *               so `event.isTrusted` is true and user activation is granted),
  *               in order, after load and before `evaluate`
+ *   touchSwipes    CDP touch gestures `{ startX, startY, endX, endY, steps? }`
+ *   keyPresses     CDP key events (e.g. `"Tab"`, `"Escape"`, or `{ key, shift }`)
+ *   viewportChanges  CDP viewport resizes after other actions (keyboard-size emulation)
  *
  * Each result is
  *   { name, innerWidth, bodyScrollWidth, documentScrollWidth, overflowing,
@@ -511,7 +516,7 @@ export async function measureRenderedPages(scenarios) {
     client = await connect(launched.wsUrl);
     const results = [];
     for (const [index, scenario] of scenarios.entries()) {
-      const { width = 354, height = 900 } = scenario;
+      const { width = 354, height = 900, mobile = false, deviceScaleFactor = 1 } = scenario;
       const { browserContextId } = await client.send("Target.createBrowserContext", { disposeOnDetach: true });
       const { targetId } = await client.send("Target.createTarget", { url: "about:blank", browserContextId });
       const { sessionId } = await client.send("Target.attachToTarget", { targetId, flatten: true });
@@ -533,7 +538,8 @@ export async function measureRenderedPages(scenarios) {
             });
           }
         });
-        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile }, sessionId);
+        if (mobile) await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
         if (scenario.onDocumentStart) {
           // Runs at document start of EVERY document in this scenario, so page
           // scripts (including the app's own hydration bundle) see it.
@@ -562,6 +568,39 @@ export async function measureRenderedPages(scenarios) {
           for (const type of ["mousePressed", "mouseReleased"]) {
             await client.send("Input.dispatchMouseEvent", { type, x: point.value.x, y: point.value.y, button: "left", clickCount: 1 }, sessionId);
           }
+        }
+        for (const swipe of scenario.touchSwipes ?? []) {
+          const steps = Math.max(2, swipe.steps ?? 8);
+          const point = (progress) => ({
+            id: 0,
+            x: swipe.startX + (swipe.endX - swipe.startX) * progress,
+            y: swipe.startY + (swipe.endY - swipe.startY) * progress,
+            radiusX: 2,
+            radiusY: 2,
+            force: 1,
+          });
+          await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point(0)] }, sessionId);
+          for (let step = 1; step <= steps; step += 1) {
+            await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point(step / steps)] }, sessionId);
+          }
+          await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sessionId);
+        }
+        for (const keypress of scenario.keyPresses ?? []) {
+          const key = typeof keypress === "string" ? keypress : keypress.key;
+          const code = typeof keypress === "string" ? key : keypress.code ?? key;
+          const keyCode = typeof keypress === "string" ? (key === "Tab" ? 9 : key === "Escape" ? 27 : 0) : keypress.keyCode ?? 0;
+          const modifiers = typeof keypress === "string" ? 0 : keypress.shift ? 8 : 0;
+          await client.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
+          await client.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
+        }
+        for (const viewport of scenario.viewportChanges ?? []) {
+          await client.send("Emulation.setDeviceMetricsOverride", {
+            width: viewport.width ?? width,
+            height: viewport.height ?? height,
+            deviceScaleFactor: viewport.deviceScaleFactor ?? deviceScaleFactor,
+            mobile: viewport.mobile ?? mobile,
+          }, sessionId);
+          await client.send("Runtime.evaluate", { expression: "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))", awaitPromise: true }, sessionId);
         }
         const measurement = await client.send(
           "Runtime.evaluate",

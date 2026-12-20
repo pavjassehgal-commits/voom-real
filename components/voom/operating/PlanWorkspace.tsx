@@ -2,7 +2,7 @@
 
 import { featureVisible } from "@/lib/voom/feature-visibility";
 import { OneOffPlanPosts } from "@/components/voom/operating/OneOffPlanPosts";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ModalFoot } from "@/components/voom/ui/Modal";
@@ -15,7 +15,7 @@ import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
 import { PlanWordsReview, type PlanWordsPrimaryAction } from "@/components/voom/operating/PlanWordsReview";
 import { PlanWeeklyNote, type PlanWeeklyNoteStatus } from "@/components/voom/operating/PlanWeeklyNote";
-import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
+import { planNoteWeek, type PlanWeeklyNote as WeeklyNote } from "@/lib/voom/workflow/weekly-note";
 // TEMPORARY: planning-only preview control, dev-flag gated. Remove with
 // lib/voom/planning-only-preview.ts when the experiment ends.
 import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
@@ -28,8 +28,7 @@ import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
-import { focusableWithin, isPlainEscape, nextFocusIndex } from "@/lib/voom/focus-trap";
-import { acquirePageScrollLock } from "@/lib/voom/scroll-lock";
+import { DialogBoundary } from "@/lib/voom/dialog-boundary";
 
 /**
  * The preview control is a developer/test-only affordance. It stays available
@@ -64,6 +63,7 @@ export interface ChannelReadiness {
  */
 export function PlanWorkspace({
   initial,
+  initialWeeklyNote = null,
   ownerId = "",
   uncoveredDates = [],
   channelReadiness = [],
@@ -72,6 +72,7 @@ export function PlanWorkspace({
   campaignsInUse = false,
 }: {
   initial: WorkflowSnapshot;
+  initialWeeklyNote?: WeeklyNote | null;
   ownerId?: string;
   /** Open/failed decision cards (no content), from the shared attention read. */
   attentionDecisions?: AttentionDecision[];
@@ -262,7 +263,7 @@ export function PlanWorkspace({
         </div>}
       />
 
-      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
+      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
 
       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}
       {snapshot.selectedChannels.includes("linkedin") && channelReadiness.find((entry) => entry.channel === "linkedin")?.connected === false && (
@@ -500,7 +501,6 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
 }) {
   const titleId=useId();
   const dialogRef=useRef<HTMLDivElement>(null);
-  const openerRef=useRef<HTMLElement|null>(null);
   const keepEditingRef=useRef<HTMLButtonElement>(null);
   const [dirty,setDirty]=useState(false);
   const [confirmClose,setConfirmClose]=useState(false);
@@ -513,51 +513,16 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
   },[dirty,onClose]);
   useEffect(()=>{if(confirmClose)keepEditingRef.current?.focus({preventScroll:true});},[confirmClose]);
 
-  useLayoutEffect(()=>{
-    const dialog=dialogRef.current;
-    if(!dialog)return;
-    const releasePageScroll=acquirePageScrollLock();
-    const active=document.activeElement;
-    openerRef.current=active instanceof HTMLElement&&active!==document.body?active:null;
-    (dialog.querySelector<HTMLElement>('[data-plan-dialog-close]')??dialog.querySelector<HTMLElement>('h2'))?.focus({preventScroll:true});
-    return()=>{
-      releasePageScroll();
-      const opener=openerRef.current;
-      openerRef.current=null;
-      if(opener?.isConnected)opener.focus({preventScroll:true});
-    };
-  },[]);
-
-  useEffect(()=>{
-    const onKeyDown=(event:KeyboardEvent)=>{
-      const dialog=dialogRef.current;
-      if(!dialog)return;
-      // A platform editor opened from this dialog owns the next keyboard event.
-      if(document.querySelector<HTMLElement>('.voom-m-backdrop[role="dialog"]'))return;
-      if(event.key==='Tab'){
-        const focusables=focusableWithin(dialog);
-        const current=focusables.indexOf(document.activeElement as HTMLElement);
-        const outside=!dialog.contains(document.activeElement)||document.activeElement===dialog;
-        const atEdge=current===(event.shiftKey?0:focusables.length-1);
-        if(!outside&&!atEdge)return;
-        event.preventDefault();
-        const index=outside?nextFocusIndex(-1,focusables.length,event.shiftKey):nextFocusIndex(current,focusables.length,event.shiftKey);
-        (index<0?dialog:focusables[index]).focus();
-        return;
-      }
-      if(!isPlainEscape(event))return;
-      event.preventDefault();
-      requestClose();
-    };
-    document.addEventListener('keydown',onKeyDown);
-    return()=>document.removeEventListener('keydown',onKeyDown);
-  },[requestClose]);
-
-  return <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={event=>{if(event.target===event.currentTarget)requestClose();}}>
-    <div ref={dialogRef} tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[88dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
+  return <DialogBoundary
+    rootRef={dialogRef}
+    ariaLabelledBy={titleId}
+    onRequestClose={requestClose}
+    className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4"
+  >
+    <div tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
       <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:px-6 sm:pt-6">
         <h2 id={titleId} tabIndex={-1} className="min-w-0 break-words font-display text-[18px] font-semibold tracking-tight text-text">{item.concept}</h2>
-        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><Icon name="x" size={14} /></button>
+        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-11 w-11 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:h-9 sm:w-9"><Icon name="x" size={14} /></button>
       </div>
       <div className="min-w-0 px-4 py-3 sm:px-6 sm:py-4">
         {confirmClose&&<p role="alert" className="mb-3 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-3.5 py-2.5 text-sm text-text">Unsaved word changes will be discarded if you close this item. Save them first, or keep editing.</p>}
@@ -578,7 +543,7 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
         </div>
       </ModalFoot>
     </div>
-  </div>;
+  </DialogBoundary>;
 }
 
 function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {

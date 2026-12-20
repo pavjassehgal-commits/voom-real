@@ -23,6 +23,7 @@ import { buildClientBundle } from "./helpers/client-bundle.mjs";
 
 mkdirSync("artifacts/phase4b", { recursive: true });
 mkdirSync("artifacts/phase4b-corrective", { recursive: true });
+mkdirSync("artifacts/phase4c-after", { recursive: true });
 
 let browserChecked = false;
 let browserAvailable = false;
@@ -315,24 +316,68 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
         name: "post-editor-320",
         html: postPage,
         width: 320,
-        height: 844,
+        height: 812,
+        mobile: true,
+        deviceScaleFactor: 3,
+        trustedClicks: ["#open-btn"],
+        touchSwipes: [{ startX: 160, startY: 760, endX: 160, endY: 275, steps: 14 }],
         onDocumentStart: POST_ON_START,
-        screenshot: "artifacts/phase4b-corrective/post-editor-320.png",
+        screenshot: "artifacts/phase4c-after/editor-scroll-mobile-320.png",
         evaluate: `(async () => {
-          ${OPEN_POST}
+          await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Morning espresso"), 6000, "editor never opened");
           const dialog = document.querySelector('[role="dialog"]');
+          const shell = dialog.querySelector(".voom-dialog-shell");
+          const grid = [...dialog.querySelectorAll("div")].find((element) => element.className.includes("md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]"));
           const foot = dialog.querySelector("div.sticky.bottom-0");
           const approve = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Approve");
           const footRect = foot.getBoundingClientRect();
           const footStyle = getComputedStyle(foot);
           const footContentWidth = foot.clientWidth - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
+          const generate = [...dialog.querySelectorAll("button")].find((button) => button.textContent.includes("Generate image with MARA"));
           return {
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+            modalOverflow: shell.scrollWidth > shell.clientWidth + 1,
+            previewOverflow: Boolean(grid && grid.scrollWidth > grid.clientWidth + 1),
             focused: document.activeElement !== document.body && dialog.contains(document.activeElement),
+            touchScrolled: shell.scrollTop > 0,
+            touchScrollTop: Math.round(shell.scrollTop),
             stickyFooter: footRect.height > 0 && footRect.bottom <= window.innerHeight + 1,
             primaryFullWidth: Boolean(approve && approve.offsetWidth >= footContentWidth - 2),
             primaryWidth: approve ? approve.offsetWidth : 0,
             footContentWidth: Math.round(footContentWidth),
+            generateButtonWraps: Boolean(generate && getComputedStyle(generate).whiteSpace !== "nowrap"),
+          };
+        })()`,
+      },
+      {
+        name: "post-editor-keyboard-size-emulation-320",
+        html: postPage,
+        width: 320,
+        height: 812,
+        mobile: true,
+        deviceScaleFactor: 3,
+        trustedClicks: ["#open-btn"],
+        viewportChanges: [{ width: 320, height: 500, mobile: true }],
+        onDocumentStart: POST_ON_START,
+        screenshot: "artifacts/phase4c-after/editor-keyboard-size-emulation-320.png",
+        evaluate: `(async () => {
+          await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Morning espresso"), 6000, "editor never opened");
+          const dialog = document.querySelector('[role="dialog"]');
+          const shell = dialog.querySelector(".voom-dialog-shell");
+          const field = [...shell.querySelectorAll("textarea")][0];
+          field.focus();
+          await __sleep(60);
+          const foot = dialog.querySelector("div.sticky.bottom-0");
+          const footRect = foot.getBoundingClientRect();
+          return {
+            innerHeight: window.innerHeight,
+            visualViewportHeight: Math.round(window.visualViewport?.height ?? 0),
+            overlayHeight: Math.round(dialog.getBoundingClientRect().height),
+            shellBottom: Math.round(shell.getBoundingClientRect().bottom),
+            stickyFooterBottom: Math.round(footRect.bottom),
+            stickyFooterVisible: footRect.bottom <= window.innerHeight + 1,
+            focusedField: document.activeElement === field,
+            focusStaysInDialog: dialog.contains(document.activeElement),
           };
         })()`,
       },
@@ -538,7 +583,7 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
   });
   if (!results) return;
 
-  const [desktop, mobile, mobile320, scrollLock, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
+  const [desktop, mobile, mobile320, keyboardEmulation, scrollLock, inlineError, saved, scheduleError, scheduleSuccess, previewDesktop, previewMobile] = results;
 
   assertClean(desktop, "post-editor-desktop");
   assert.deepEqual(
@@ -560,9 +605,16 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
 
   assertClean(mobile320, "post-editor-320");
   assert.deepEqual(
-    { overflow: mobile320.evaluate.overflow, focused: mobile320.evaluate.focused, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth },
-    { overflow: false, focused: true, stickyFooter: true, primaryFullWidth: true },
-    `320px editor state: ${JSON.stringify(mobile320.evaluate)}`,
+    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
+    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primaryFullWidth: true, generateButtonWraps: true },
+    `320px real touch-emulated editor: ${JSON.stringify(mobile320.evaluate)}`,
+  );
+
+  assertClean(keyboardEmulation, "post-editor-keyboard-size-emulation-320");
+  assert.deepEqual(
+    { innerHeight: keyboardEmulation.evaluate.innerHeight, visualViewportHeight: keyboardEmulation.evaluate.visualViewportHeight, overlayHeight: keyboardEmulation.evaluate.overlayHeight, stickyFooterVisible: keyboardEmulation.evaluate.stickyFooterVisible, focusedField: keyboardEmulation.evaluate.focusedField, focusStaysInDialog: keyboardEmulation.evaluate.focusStaysInDialog },
+    { innerHeight: 500, visualViewportHeight: 500, overlayHeight: 500, stickyFooterVisible: true, focusedField: true, focusStaysInDialog: true },
+    `500px keyboard-size emulation (not a physical device keyboard): ${JSON.stringify(keyboardEmulation.evaluate)}`,
   );
 
   assertClean(scrollLock, "post-editor-scroll-lock-restores");

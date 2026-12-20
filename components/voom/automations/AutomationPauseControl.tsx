@@ -6,6 +6,7 @@ import { automationPauseUiReducer, type AutomationPauseSnapshot, type Automation
 import { Icon } from "@/components/voom/icons";
 import { BTN, StatCard } from "@/components/voom/redesign/ui";
 import { cx } from "@/lib/voom/cx";
+import { DialogBoundary } from "@/lib/voom/dialog-boundary";
 
 const PauseContext = createContext<{ state: AutomationPauseUiState; dispatch: Dispatch<AutomationPauseUiAction> } | null>(null);
 
@@ -50,6 +51,8 @@ export function AutomationPauseControl() {
   const router = useRouter();
   const [dialog, setDialog] = useState<"pause" | "resume" | null>(null);
   const [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const requestClose = () => { if (!busy) setDialog(null); };
   const [error, setError] = useState("");
   const submitting = useRef(false);
 
@@ -103,9 +106,18 @@ export function AutomationPauseControl() {
         ? <button type="button" className={BTN.primary} disabled={busy} onClick={() => { setError(""); setDialog("resume"); }}><Icon name="play" size={14} /> Resume automation</button>
         : <button type="button" className={cx(BTN.outline, "border-[var(--coral)]/40 text-[var(--coral)] hover:bg-[var(--coral-soft)]")} disabled={busy} onClick={() => { setError(""); setDialog("pause"); }}><Icon name="x" size={14} /> Pause all</button>}
       {dialog && (
-        <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="pause-dialog-title">
-          <div className="w-full max-w-[480px] rounded-[24px] bg-surface p-6 shadow-[var(--shadow-lg)]">
-            <h2 id="pause-dialog-title" className="text-[20px] font-bold tracking-[-0.02em] text-text">{dialog === "pause" ? "Pause all automation?" : "Resume automation?"}</h2>
+        <DialogBoundary
+          rootRef={dialogRef}
+          ariaLabelledBy="pause-dialog-title"
+          active={dialog !== null}
+          onRequestClose={requestClose}
+          escapeToClose={!busy}
+          backdropDismiss={!busy}
+          className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]"
+          initialFocus={(root) => root.querySelector<HTMLElement>("[data-dialog-initial-focus]")}
+        >
+          <div data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[480px] overflow-y-auto overscroll-contain rounded-[24px] bg-surface p-4 shadow-[var(--shadow-lg)] sm:p-6">
+            <h2 id="pause-dialog-title" tabIndex={-1} data-dialog-initial-focus="" className="text-[20px] font-bold tracking-[-0.02em] text-text">{dialog === "pause" ? "Pause all automation?" : "Resume automation?"}</h2>
             {dialog === "pause" ? (
               <ul className="mt-3 space-y-2 text-[14px] leading-relaxed text-text-2">
                 <li>• MARA stops starting new automatic work.</li>
@@ -128,7 +140,7 @@ export function AutomationPauseControl() {
               </button>
             </div>
           </div>
-        </div>
+        </DialogBoundary>
       )}
     </>
   );

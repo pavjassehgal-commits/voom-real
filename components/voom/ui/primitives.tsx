@@ -102,7 +102,7 @@ export function Btn({
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
-        block && "w-full",
+        block && "w-full !whitespace-normal !h-auto !min-h-11 py-2",
         className,
       )}
       {...props}

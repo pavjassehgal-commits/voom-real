@@ -636,8 +636,8 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         {!post && !error ? <div className="py-10 text-center text-sm text-text-3">Loading this post…</div> : null}
 
         {post ? (
-          <div className="grid gap-5 md:grid-cols-[300px_1fr]">
-            <div>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
+            <div className="min-w-0">
               <h3 className="mb-2 text-xs font-semibold text-text-2">Preview</h3>
               <div className="overflow-hidden rounded-2xl border border-line bg-surface-2">
                 <div className={`grid w-full place-items-center bg-black/90 ${isStory ? "mx-auto max-w-[260px]" : ""}`} style={{ aspectRatio: formatAspectRatio(format) }}>
@@ -846,7 +846,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
               </p>
             </div>
 
-            <div>
+            <div className="min-w-0">
               {post.origin === "existing_content" && !isStory ? (
                 <Field label="What is this post for?" hint="The caption serves this. Saved with the draft. Max 800 characters.">
                   <Textarea rows={3} maxLength={800} value={mediaBrief} onChange={(event) => setMediaBrief(event.target.value)} placeholder="e.g. Introducing our new sandwich to Gurgaon, or a weekend brunch reminder" />

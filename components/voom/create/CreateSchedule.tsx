@@ -18,6 +18,7 @@ import { cx } from "@/lib/voom/cx";
 import { StepFooter } from "./CreatePreview";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
+import { DialogBoundary } from "@/lib/voom/dialog-boundary";
 
 const CHANNEL_NAME = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube" } as const;
 
@@ -235,9 +236,17 @@ function Row({ label, value }: { label: string; value: string }) {
 
 /** Figma "26 — Scheduled confirmation": shown only after the approve call succeeded. */
 function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string; connected: boolean | null }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]" role="dialog" aria-modal="true" aria-labelledby="scheduled-title">
-      <div className="w-full max-w-[480px] rounded-[24px] bg-surface p-6 text-center shadow-[var(--shadow-lg)] sm:p-7">
+    <DialogBoundary
+      rootRef={dialogRef}
+      ariaLabelledBy="scheduled-title"
+      escapeToClose={false}
+      backdropDismiss={false}
+      className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-4 backdrop-blur-[3px]"
+      initialFocus={(root) => root.querySelector<HTMLElement>('a[href]')}
+    >
+      <div data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[480px] overflow-y-auto overscroll-contain rounded-[24px] bg-surface p-4 text-center shadow-[var(--shadow-lg)] sm:p-7">
         <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--green-soft)] text-[var(--green)]"><SuccessCheck size={30} /></span>
         <h2 id="scheduled-title" className="mt-4 text-[22px] font-bold leading-tight tracking-[-0.03em] text-text">Scheduled for {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)}</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-text-2">Your {draft.typeLabel} will publish to {CHANNEL_NAME[draft.channel]}. It shows “Published” only after {CHANNEL_NAME[draft.channel]} confirms.</p>
@@ -246,12 +255,12 @@ function Confirmation({ draft, at, connected }: { draft: CreateDraft; at: string
           <StatusChip status="scheduled" label="Scheduled" small />
         </div>
         {connected === false && <p className="mt-3 rounded-[14px] bg-[var(--coral-soft)] px-4 py-3 text-left text-[13.5px] text-[var(--coral)]">Connect {CHANNEL_NAME[draft.channel]} before {formatWhen(at, draft.timeZone ?? DEFAULT_TIMEZONE)} so this post can go out on time.</p>}
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          <Link href="/app/studio" className={cx(BTN.quiet, "rounded-full")}>Create another</Link>
-          <Link href={LIBRARY_CALENDAR_HREF} className={BTN.primary}>View in calendar <Icon name="arrow" size={14} /></Link>
+        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+          <Link href="/app/studio" className={cx(BTN.quiet, "w-full justify-center rounded-full")}>Create another</Link>
+          <Link href={LIBRARY_CALENDAR_HREF} className={cx(BTN.primary, "w-full justify-center")}>View in calendar <Icon name="arrow" size={14} /></Link>
         </div>
       </div>
-    </div>
+    </DialogBoundary>
   );
 }
 

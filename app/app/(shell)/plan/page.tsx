@@ -8,6 +8,9 @@ import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { attentionDecisions, attentionPlanFacts } from "@/lib/voom/attention-server";
 import { getDiscoveryUsage } from "@/lib/voom/discovery-usage";
+import { readPlanWeeklyNote } from "@/lib/voom/workflow/weekly-note-service";
+import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
+import { localToUtcIso } from "@/lib/voom/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +26,29 @@ export default async function PlanPage() {
   // with the shared operating-data read instead of after it.
   const user = await getCurrentUser();
   const admin = user ? createAdminClient() : null;
-  const [data, readiness, postOnce, discovery] = await Promise.all([
+  const [data, readiness, postOnce, discovery, weeklyNote] = await Promise.all([
     getOperatingData(),
     user && admin ? readSocialChannelReadiness(admin, user.id) : Promise.resolve(null),
     user && admin ? readPostOnceTikTokSummary(admin, user.id, isPostOnceTikTokAvailable()) : Promise.resolve(null),
     getDiscoveryUsage(),
+    user && admin ? readPlanWeeklyNote(admin, user.id).catch(() => null) : Promise.resolve(null),
   ]);
   if (!data) return null;
+
+  // The note's client endpoint used to be the first source of its date and
+  // content, so the editor appeared tall and then collapsed after hydration.
+  // Reuse a week-aligned read in the RSC payload; only retry if midnight split
+  // the concurrent workflow and note reads across two account-local weeks.
+  let initialWeeklyNote = weeklyNote;
+  const expectedNoteWeek = planNoteWeek(data.snapshot.today);
+  if (admin && (!initialWeeklyNote || initialWeeklyNote.week !== expectedNoteWeek)) {
+    try {
+      const localNoon = new Date(localToUtcIso(data.snapshot.today, 12 * 60, data.snapshot.timeZone));
+      initialWeeklyNote = await readPlanWeeklyNote(admin, data.user.id, localNoon);
+    } catch {
+      initialWeeklyNote = null;
+    }
+  }
   const effectiveReadiness = (readiness ?? []).map((entry) =>
     entry.channel === "tiktok" && !entry.connected && postOnce?.state === "connected" && postOnce.businessId === data.business.id
       ? { ...entry, connected: true }
@@ -43,6 +62,7 @@ export default async function PlanPage() {
       key={data.user.id}
       ownerId={data.user.id}
       initial={snapshot}
+      initialWeeklyNote={initialWeeklyNote}
       uncoveredDates={(data.coordinator?.gaps ?? []).map((gap) => gap.date)}
       channelReadiness={effectiveReadiness}
       campaignsInUse={discovery.campaigns}

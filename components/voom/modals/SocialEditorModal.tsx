@@ -321,7 +321,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
         {confirmDiscard ? (
           <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
             <span>You have unsaved changes. Close and discard them?</span>
-            <div className="flex gap-2">
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
               <Btn variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>Keep editing</Btn>
               <Btn variant="danger" size="sm" onClick={close}>Discard changes</Btn>
             </div>
@@ -469,12 +469,12 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
           <Input type="datetime-local" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
         </Field>}
       </ModalBody>
-      <ModalFoot className="justify-between">
-        <div className="flex gap-2">
+      <ModalFoot className="justify-between sm:flex-row">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Btn variant="ghost" disabled={busy || uploading} onClick={requestClose}>Close</Btn>
           <Btn variant="outline" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           {draft.status === "approved" && !locked
             ? <Btn variant="ghost" disabled={busy || uploading} onClick={() => void save("draft")}>Move back to draft</Btn>
             : null}

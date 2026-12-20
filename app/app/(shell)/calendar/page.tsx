@@ -5,6 +5,7 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useModal } from "@/lib/voom/modal";
+import { useVoomState } from "@/lib/voom/store";
 import { Icon } from "@/components/voom/icons";
 import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { SavedCalendarDetailModal } from "@/components/voom/modals/SavedCalendarDetailModal";
@@ -110,6 +111,7 @@ type CalendarMode = "month" | "week";
 
 export default function CalendarPage() {
   const { open } = useModal();
+  const { timeZone } = useVoomState();
   const router = useRouter();
   const [snapshot, setSnapshot] = useState<WorkflowSnapshot | null>(null);
   const [scheduledPosts, setScheduledPosts] = useState<ScheduledPost[]>([]);
@@ -120,6 +122,7 @@ export default function CalendarPage() {
   // The local-date window the last successful read covered, and the one on screen.
   const [loadedWindow, setLoadedWindow] = useState<CalendarWindow | null>(null);
   const windowRef = useRef<CalendarWindow | null>(null);
+  const firstCalendarRead = useRef(true);
   const requestSeq = useRef(0);
   const [request, setRequest] = useState<{ window: CalendarWindow | null; pending: boolean; error: string | null } | null>(null);
   const [filter, setFilter] = useState<string>("All");
@@ -132,10 +135,13 @@ export default function CalendarPage() {
   // Direction of the last month/week move, so the grid slides the way you travelled.
   const [travel, setTravel] = useState<"next" | "prev" | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (useServerCurrentWindow = false) => {
     // Only the newest request may update the screen (fast month changes).
     const seq = ++requestSeq.current;
-    const range = windowRef.current;
+    // The first response carries the authoritative account-local `today` and
+    // its bounded default month. Avoid requesting a guessed client month first;
+    // that used to switch the visible period at account-timezone boundaries.
+    const range = useServerCurrentWindow ? null : windowRef.current;
     setRequest({ window: range, pending: true, error: null });
     try {
       const query = range ? `&from=${range.from}&until=${range.until}` : "";
@@ -157,7 +163,11 @@ export default function CalendarPage() {
       setStandaloneTruncated(Boolean(body.standaloneTruncated));
       setLoadedWindow(body.window ?? null);
       setRequest({ window: range, pending: false, error: null });
-      // The calendar always opens on the real current local month.
+      // First paint uses the account timezone from the shell provider, and the
+      // first read returns the server's authoritative local date. Preserve any
+      // intentional navigation made while loading; otherwise align the month
+      // without a Dubai/UTC boundary jump. An unselected week continues to
+      // follow the authoritative `today` value.
       setCursor((current) => current ?? monthOf(body.snapshot!.today));
     } catch {
       if (seq !== requestSeq.current) return;
@@ -192,7 +202,8 @@ export default function CalendarPage() {
 
   // Fallback before the first snapshot arrives: the real current local date,
   // not a hardcoded month and not the device's UTC date.
-  const view = cursor ?? monthOf(currentScheduleDate());
+  const provisionalToday = currentScheduleDate(new Date(), timeZone);
+  const view = cursor ?? monthOf(provisionalToday);
   const cells = useMemo(() => buildCells(view.year, view.month), [view.year, view.month]);
   const month = useMemo(() => calendarSummary(cells.flatMap((cell) => byDate.get(cell.date) ?? [])), [cells, byDate]);
 
@@ -208,7 +219,7 @@ export default function CalendarPage() {
   );
   const visibleAttention = showAllPending ? attention : attention.slice(0, 3);
 
-  const today = snapshot?.today ?? currentScheduleDate();
+  const today = snapshot?.today ?? provisionalToday;
   const selectedDay = weekDay ?? today;
   const week = useMemo(() => weekOf(selectedDay), [selectedDay]);
 
@@ -222,7 +233,9 @@ export default function CalendarPage() {
   // to a previously loaded period. Cleanup also rejects replies after unmount.
   useEffect(() => {
     windowRef.current = { from, until };
-    const timer = window.setTimeout(() => void load(), 0);
+    const useServerCurrentWindow = firstCalendarRead.current;
+    firstCalendarRead.current = false;
+    const timer = window.setTimeout(() => void load(useServerCurrentWindow), 0);
     return () => { window.clearTimeout(timer); requestSeq.current += 1; };
   }, [from, until, load]);
   const currentRequest = request && sameWindow(request.window, visibleWindow) ? request : null;

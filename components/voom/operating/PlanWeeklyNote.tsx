@@ -8,17 +8,20 @@ import {WEEKLY_NOTE_LIMIT, type PlanWeeklyNote as Note} from '@/lib/voom/workflo
 
 export type PlanWeeklyNoteStatus = 'loading' | 'ready' | 'unsaved' | 'error';
 
-export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
+export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatusChange}: {
   ownerId: string;
+  week: string;
+  initial?: Note | null;
   onReady: (week: string | null) => void;
   onStatusChange?: (status: PlanWeeklyNoteStatus) => void;
 }) {
-  const [saved, setSaved] = useState<Note | null>(null);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(true);
+  const firstRead = initial?.ownerId === ownerId && initial.week === week ? initial : null;
+  const [saved, setSaved] = useState<Note | null>(firstRead);
+  const [note, setNote] = useState(firstRead?.note ?? '');
+  const [busy, setBusy] = useState(!firstRead);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(firstRead && firstRead.note.length === 0));
   const alive = useRef(false);
   const dirty = saved !== null && note !== saved.note;
   const load = useCallback(async () => {
@@ -35,9 +38,10 @@ export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
   }, [ownerId]);
   useEffect(() => {
     alive.current = true;
+    if (firstRead) return () => {alive.current = false;};
     const timer = window.setTimeout(() => {void load();}, 0);
     return () => {alive.current = false; window.clearTimeout(timer);};
-  }, [load]);
+  }, [load, firstRead]);
   useEffect(() => {onReady(saved && !dirty && !busy && !error ? saved.week : null);}, [saved, dirty, busy, error, onReady]);
   useEffect(() => {
     onStatusChange?.(busy ? 'loading' : dirty ? 'unsaved' : error ? 'error' : saved ? 'ready' : 'loading');

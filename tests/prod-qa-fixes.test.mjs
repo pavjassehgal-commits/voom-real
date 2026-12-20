@@ -131,11 +131,12 @@ test('F2: exactly the five content editors opt out of Escape; ordinary dialogs d
   }
 });
 
-test('F2: the phone drawer and account menu close on Escape and manage focus', () => {
+test('F2: the phone drawer and account menu use the shared boundary and close on Escape', () => {
   const sidebar = source('components/voom/shell/Sidebar.tsx');
-  assert.match(sidebar, /if \(isPlainEscape\(event\)\) toggleSidebar\(false\)/);
-  assert.match(sidebar, /querySelector<HTMLElement>\('\[aria-label="Close navigation"\]'\)\?\.focus/, 'focus moves into the drawer');
-  assert.match(sidebar, /querySelector<HTMLElement>\('\[aria-label="Open navigation"\]'\)\?\.focus/, 'focus returns to the menu button');
+  assert.match(sidebar, /useDialogBoundary\(asideRef,[\s\S]{0,240}active: sideOpen && !desktop/, 'the mobile drawer shares focus, background and scroll behavior');
+  assert.match(sidebar, /initialFocus: \(root\) => root\.querySelector<HTMLElement>\('\[aria-label="Close navigation"\]'\)/, 'focus moves into the drawer');
+  assert.match(sidebar, /data-dialog-dismiss-area/, 'the scrim remains clickable while other background content is inert');
+  assert.match(sidebar, /data-page-scroll-lock-scrollable/, 'the drawer navigation retains its own touch scrolling');
   assert.match(sidebar, /inert=\{!desktop && !sideOpen \? true : undefined\}/, 'hidden phone drawer is not tabbable');
   assert.match(sidebar, /useSyncExternalStore\(subscribeDesktop, \(\) => window\.matchMedia\(DESKTOP_QUERY\)\.matches, \(\) => true\)/, 'the desktop sidebar is never inert, including before hydration');
   assert.match(sidebar, /const DESKTOP_QUERY = "\(min-width: 768px\)"/, 'matches the md breakpoint the drawer uses');
@@ -168,15 +169,16 @@ test('F2: a real dialog is announced, traps Tab, closes on Escape and returns fo
       const dialog = () => document.querySelector('[role=dialog]');
       const out = {};
       const opener = document.getElementById('open-ordinary'); opener.focus(); opener.click();
-      await wait(() => dialog() && document.activeElement.id === 'first');
+      await wait(() => dialog() && document.activeElement.matches('[data-modal-close]'));
       out.aria = { modal: dialog().getAttribute('aria-modal'), label: document.getElementById(dialog().getAttribute('aria-labelledby'))?.innerText, close: dialog().querySelector('[data-modal-close]')?.getAttribute('aria-label') };
-      out.initialFocus = document.activeElement.id;
+      out.initialFocus = document.activeElement.getAttribute('aria-label');
       document.getElementById('save').focus(); key('Tab'); out.tabFromLast = document.activeElement.getAttribute('aria-label') || document.activeElement.id;
       key('Tab', true); out.shiftTabFromFirst = document.activeElement.id;
       key('Escape'); await wait(() => !dialog());
       out.focusAfterEscape = document.activeElement.id;
       const editorOpener = document.getElementById('open-editor'); editorOpener.focus(); editorOpener.click();
-      await wait(() => dialog() && document.activeElement.id === 'caption');
+      await wait(() => dialog() && document.activeElement.matches('[data-modal-close]'));
+      out.editorOpensWithoutKeyboardFocus = document.activeElement.id !== 'caption';
       key('Escape'); await new Promise((r) => setTimeout(r, 150));
       out.editorStillOpen = Boolean(dialog()); out.editorText = document.getElementById('caption')?.value;
       dialog().querySelector('[data-modal-close]').click(); await wait(() => !dialog());
@@ -186,11 +188,12 @@ test('F2: a real dialog is announced, traps Tab, closes on Escape and returns fo
   assert.equal(result.evaluateError, null, JSON.stringify(result.evaluateError));
   const v = result.evaluate;
   assert.deepEqual(v.aria, { modal: 'true', label: 'Add contact', close: 'Close' });
-  assert.equal(v.initialFocus, 'first', 'focus moves to the first field');
+  assert.equal(v.initialFocus, 'Close', 'focus starts on the close control so a phone editor does not open its keyboard on launch');
   assert.equal(v.tabFromLast, 'Close', 'Tab from the last control wraps inside the dialog');
   assert.equal(v.shiftTabFromFirst, 'save', 'Shift+Tab from the first control wraps to the last');
   assert.equal(v.focusAfterEscape, 'open-ordinary', 'Escape closes and focus returns to the opener');
   assert.equal(v.editorStillOpen, true, 'Escape never closes a content editor');
+  assert.equal(v.editorOpensWithoutKeyboardFocus, true);
   assert.equal(v.editorText, 'unsaved words');
   assert.equal(v.focusAfterEditorClose, 'open-editor');
 });

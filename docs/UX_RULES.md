@@ -112,3 +112,29 @@ Gurnoor owns Track B (Creative Director / media-engine). Do not modify or duplic
 `lib/creative*`, `api/creative`, or media-engine surfaces from UX work. Feedback
 chrome that wraps generation (chips, panels, the optional mini-game) is coordinated
 first.
+
+## 16. Interaction stability is part of the interface
+
+Every modal, drawer and confirmation uses `lib/voom/dialog-boundary.tsx` (or its
+`DialogBoundary` component): one topmost focus trap, a labelled modal surface,
+inert/hidden background siblings, Escape/backdrop behavior that respects unsaved
+work and in-flight operations, nested reference-counted page locking, and focus plus
+scroll-position restoration. A nested editor must not release its parent's lock or
+restore focus behind it. Long surfaces keep one deliberate, touch-scrollable content
+region; sticky headers/actions stay inside that region, and nested controls only get
+independent scrolling when the interaction requires it.
+
+Use the visual viewport for constrained overlays when the on-screen keyboard changes
+the available height. Keep safe-area padding on fixed/sticky actions and reachable
+44 px touch targets. Preserve native momentum/touch scrolling, text selection,
+pinch-to-zoom and focus scrolling; do not add scroll delays, global `touch-action`
+restrictions, or decorative movement as a workaround. Use `min-width: 0` and
+shrinkable grid tracks for mobile content, and test actual rendered scroll widths—not
+just the outer page width.
+
+Before changing a loading transition, reproduce it with delayed, realistic data and
+measure which element moves. Reserve stable space or keep the authoritative initial
+period when that is the cause; do not mask an unconfirmed shift with a redesign.
+Profile before optimizing. Browser/device emulation is useful regression evidence,
+not a substitute for real iPhone Safari, keyboard, safe-area or assistive-technology
+checks; report the two kinds of evidence separately.

@@ -7,7 +7,7 @@ import { useVoomActions, useVoomState, navPath } from "@/lib/voom/store";
 import { Icon } from "../icons";
 import { IconBtn, cx } from "../ui/primitives";
 import { automationModeStatusLine } from "@/lib/voom/automation";
-import { isPlainEscape } from "@/lib/voom/focus-trap";
+import { useDialogBoundary } from "@/lib/voom/dialog-boundary";
 import { UTILITY_NAV, navFor, primaryNavId } from "./nav";
 import { sidebarChannelCount, type ChannelStatuses } from "./channel-count";
 import { NO_DISCOVERY_USAGE, type DiscoveryUsage } from "@/lib/voom/feature-visibility";
@@ -38,23 +38,14 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
   const asideRef = useRef<HTMLElement>(null);
   const desktop = useDesktopLayout();
 
-  // Phone drawer: Escape closes it, focus moves in on open and back to the
-  // Open navigation button on close, and while hidden off-screen its links
-  // are inert so Tab cannot reach invisible navigation. The md+ sticky
-  // sidebar is never inert.
-  useEffect(() => {
-    if (!sideOpen || desktop) return;
-    asideRef.current?.querySelector<HTMLElement>('[aria-label="Close navigation"]')?.focus({ preventScroll: true });
-    function onKeyDown(event: KeyboardEvent) {
-      if (isPlainEscape(event)) toggleSidebar(false);
-    }
-    document.addEventListener("keydown", onKeyDown);
-    const aside = asideRef.current;
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      if (aside?.contains(document.activeElement)) document.querySelector<HTMLElement>('[aria-label="Open navigation"]')?.focus({ preventScroll: true });
-    };
-  }, [sideOpen, desktop, toggleSidebar]);
+  // The mobile navigation uses the same focus, background-isolation and
+  // nested-scroll boundary as editors and Plan dialogs. Its nav list remains
+  // the independently scrollable touch region.
+  useDialogBoundary(asideRef, {
+    active: sideOpen && !desktop,
+    onRequestClose: () => toggleSidebar(false),
+    initialFocus: (root) => root.querySelector<HTMLElement>('[aria-label="Close navigation"]'),
+  });
 
   const planLabel = plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
   const workspaceName = brand.name?.trim() || displayName || "Your";
@@ -67,6 +58,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
           className="fixed inset-0 z-[85] bg-[rgba(26,31,48,0.32)] backdrop-blur-[2px] md:hidden"
           onClick={() => toggleSidebar(false)}
           aria-hidden="true"
+          data-dialog-dismiss-area=""
         />
       )}
       <aside
@@ -77,6 +69,8 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
           sideOpen && "translate-x-0",
         )}
         aria-label="Primary navigation"
+        role={sideOpen && !desktop ? "dialog" : undefined}
+        aria-modal={sideOpen && !desktop ? true : undefined}
         ref={asideRef}
         inert={!desktop && !sideOpen ? true : undefined}
       >
@@ -87,7 +81,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
               <VoomLogo />
             </Link>
             <IconBtn
-              className="md:hidden !h-8 !w-8 !text-[var(--sidebar-text-3)] hover:!bg-[var(--sidebar-bg-hover)]"
+              className="md:hidden !h-11 !w-11 !text-[var(--sidebar-text-3)] hover:!bg-[var(--sidebar-bg-hover)] md:!h-8 md:!w-8"
               onClick={() => toggleSidebar(false)}
               aria-label="Close navigation"
             >
@@ -96,7 +90,7 @@ export function Sidebar({ discovery = NO_DISCOVERY_USAGE }: { discovery?: Discov
           </div>
 
           {/* Navigation */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3" data-page-scroll-lock-scrollable="">
             <nav className="flex flex-col gap-4" aria-label="Main">
               {nav.map((group) => (
                 <div key={group.g}>

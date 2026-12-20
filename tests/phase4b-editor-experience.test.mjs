@@ -528,9 +528,12 @@ test("modal chrome keeps the primary actions visible while the body scrolls", ()
   assert.match(modal.slice(footAt, footAt + 600), /bg-\[var\(--surface-2-solid\)\]/, "sticky foot is opaque and theme-aware");
   assert.match(modal.slice(headAt, headAt + 600), /sticky top-0/);
   assert.match(modal.slice(headAt, headAt + 600), /bg-\[var\(--surface-solid\)\]/, "sticky head is opaque and theme-aware");
-  // Escape opt-out pin from phase4-customer-experience must stay.
-  assert.match(modal, /\[data-escape-close='false'\]/);
-  assert.match(modal, /document\.body\.style\.overflow = "hidden"/);
+  // The shell marks protected editors, and the shared boundary honors that
+  // marker for both Escape and backdrop dismissal.
+  assert.match(modal, /data-escape-close=\{escapeToClose \? undefined : "false"\}/);
+  assert.match(read("lib/voom/dialog-boundary.tsx"), /\[data-escape-close='false'\]/);
+  assert.match(modal, /data-page-scroll-lock-scrollable/);
+  assert.match(read("lib/voom/scroll-lock.ts"), /body\.style\.overflow = "hidden"/);
 });
 
 test("focus rings stay visible without forcing a radius, and the check animation respects reduced motion", () => {
