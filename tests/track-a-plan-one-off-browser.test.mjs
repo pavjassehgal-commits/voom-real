@@ -39,7 +39,7 @@ test('one-off Plan browser: load, refresh, error/retry, exact editor, owner swit
     // Read only the rendered app root: body text also contains the inline bundle's source strings.
     const wait=()=>new Promise(r=>setTimeout(r,100));
     const until=async(fn)=>{for(let i=0;i<60;i++){if(fn())return;await wait()}throw Error('Timed out waiting for fixture state')};
-    await until(()=>document.getElementById('root').textContent.includes('Terrace Coffee — fictional draft')&&!document.getElementById('root').textContent.includes('Updating one-off posts'));
+    await until(()=>document.getElementById('root').textContent.includes('Terrace Coffee — fictional draft')&&!document.getElementById('root').textContent.includes('Updating individual posts'));
     const section=document.querySelector('section'),disclosure=section.querySelector('details');
     const initial=section.textContent,startsCollapsed=!disclosure.open,previewCount=section.querySelectorAll('li').length,showAll=initial.includes('View all in Library');
     disclosure.open=true;await wait();
@@ -54,14 +54,15 @@ test('one-off Plan browser: load, refresh, error/retry, exact editor, owner swit
     await until(()=>!document.querySelector('[role=alert]')&&document.querySelector('section').textContent.includes('Saved text update'));
     window.__mode='wait';window.dispatchEvent(new Event('voom:data-changed'));await until(()=>window.__wait.length===1);
     window.__mode='ok';window.__items=[];window.__render('owner-B');
-    await until(()=>document.querySelector('section').textContent.includes('No active one-off posts'));
+    await until(()=>document.querySelector('section').textContent.includes('No individual posts yet'));
     window.__wait[0]();await wait();
     return {initial,startsCollapsed,previewCount,showAll,editor,failureHidden,ownerClean:!document.getElementById('root').textContent.includes('Saved text update')&&!document.getElementById('root').textContent.includes('STALE A RESPONSE'),calls:window.__calls,overflow:document.documentElement.scrollWidth>innerWidth};
   })()`})));}catch(error){if(error instanceof RenderedSurfaceUnavailable)return t.skip(error.message);throw error}
   for(const result of results){
     assert.equal(result.evaluateError,null);
     const r=result.evaluate;assert.match(r.initial,/Draft · Unscheduled/);assert.doesNotMatch(r.initial,/Scheduled ·/);
-    assert.equal(r.startsCollapsed,true,'the long one-off list is hidden until requested');assert.match(r.initial,/5 active/,'the collapsed summary reports the full active count');assert.equal(r.previewCount,3,'the disclosure shows only a short preview');assert.equal(r.showAll,true,'the full standalone list stays accessible in Library');
+    assert.match(r.initial,/Individual posts/);assert.match(r.initial,/Posts you created separately from your weekly marketing plan/);assert.doesNotMatch(r.initial,/one-off posts/i);
+    assert.equal(r.startsCollapsed,true,'the long individual-post list is hidden until requested');assert.match(r.initial,/5 active/,'the collapsed summary reports the full active count');assert.equal(r.previewCount,3,'the disclosure shows only a short preview');assert.equal(r.showAll,true,'the full standalone list stays accessible in Library');
     assert.match(r.editor,/UnifiedEditor:fictional-draft:instagram_post/);assert.equal(r.failureHidden,true);assert.equal(r.ownerClean,true);assert.equal(r.overflow,false);
     assert.ok(r.calls.length>=5);assert.ok(r.calls.every(call=>call.method==='GET'&&call.url==='/api/plan/one-off'));assert.equal(r.calls.at(-1).owner,'owner-B');
   }

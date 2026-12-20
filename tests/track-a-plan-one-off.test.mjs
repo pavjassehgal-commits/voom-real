@@ -81,7 +81,7 @@ test('GET authenticates and refuses stale/missing owner before database reads; a
 test('read errors return unavailable instead of an authoritative empty section',async()=>{
   globalThis.__oneOffUser={id:A};
   globalThis.__oneOffAdmin={from(){const q={select(){return q},eq(){return q},in(){return q},is(){return q},order(){return q},limit(){return q},then(resolve){return Promise.resolve(resolve({data:null,error:{message:'synthetic read failure'}}))}};return q}};
-  const response=await GET(request(A));assert.equal(response.status,503);assert.equal((await response.json()).items,undefined);
+  const response=await GET(request(A));assert.equal(response.status,503);const body=await response.json();assert.equal(body.error,'Individual posts could not load. Try again.');assert.equal(body.items,undefined);
 });
 
 test('standalone section remains outside weekly snapshot, coverage and bulk actions, using the existing unified editor',()=>{

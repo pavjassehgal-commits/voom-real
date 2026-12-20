@@ -23,10 +23,10 @@ export function OneOffPlanPosts({ ownerId, timeZone }: { ownerId: string; timeZo
       const response = await fetch("/api/plan/one-off", { cache: "no-store", headers: { "X-VOOM-Owner": ownerId } });
       const body = await response.json() as { ownerId?: string; items?: ContentItem[]; limited?: boolean; error?: string };
       if (attempt !== sequence.current) return;
-      if (!response.ok || body.ownerId !== ownerId || !Array.isArray(body.items)) throw new Error(body.error ?? "One-off posts couldn't load. Try again.");
+      if (!response.ok || body.ownerId !== ownerId || !Array.isArray(body.items)) throw new Error(body.error ?? "Individual posts could not load. Try again.");
       setState({ ownerId, items: body.items, limited: body.limited === true });
     } catch (reason) {
-      if (attempt === sequence.current) setError(reason instanceof Error ? reason.message : "One-off posts couldn't load. Try again.");
+      if (attempt === sequence.current) setError(reason instanceof Error ? reason.message : "Individual posts could not load. Try again.");
     } finally {
       if (attempt === sequence.current) setPending(false);
     }
@@ -45,14 +45,14 @@ export function OneOffPlanPosts({ ownerId, timeZone }: { ownerId: string; timeZo
   return <section className="voom-card mb-5 min-w-0 p-4 sm:p-5" aria-labelledby="one-off-posts">
     <details>
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-        <span className="min-w-0"><span id="one-off-posts" role="heading" aria-level={2} className="block text-[16px] font-semibold text-text">One-off posts</span><span className="text-xs text-text-2">Created outside this week’s plan</span></span>
+        <span className="min-w-0"><span id="one-off-posts" role="heading" aria-level={2} className="block text-[16px] font-semibold text-text">Individual posts</span><span className="text-xs text-text-2">Posts you created separately from your weekly marketing plan.</span></span>
         <span className="flex shrink-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-text-2">{summary}<Icon name="chevD" size={13} /></span>
       </summary>
       <div className="mt-3 border-t border-line pt-3">
-        <p className="text-sm text-text-2">These posts stay separate from your seven-day plan.</p>
-        {pending && <p role="status" className="mt-3 text-sm text-text-2">Updating one-off posts…</p>}
-        {error && <p role="alert" className="mt-3 text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry one-off posts</button></p>}
-        {!pending && !error && current?.items.length === 0 && <p className="mt-3 text-sm text-text-2">No active one-off posts. Your published posts remain in Library.</p>}
+        <p className="text-sm text-text-2">These posts stay separate from your weekly plan and do not change your scheduled posts.</p>
+        {pending && <p role="status" className="mt-3 text-sm text-text-2">Updating individual posts…</p>}
+        {error && <p role="alert" className="mt-3 text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry loading individual posts</button></p>}
+        {!pending && !error && current?.items.length === 0 && <p className="mt-3 text-sm text-text-2">No individual posts yet. Your published posts remain in Library.</p>}
         {!error && <ul className="mt-2 divide-y divide-line">
           {preview.map(item => <li key={item.id} className="flex min-w-0 items-center gap-3 py-3">
             <ChannelGlyph channel={item.channel} size={22} />

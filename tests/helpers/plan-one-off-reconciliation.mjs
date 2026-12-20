@@ -36,7 +36,7 @@ export function planReconciliationBundle() {
     };
     const capture=(phase,errorExpected=false)=>{
       const rows=sections(),text=rows.map(row=>row.textContent).join(' ');
-      const check={phase,sectionCount:rows.length,loadingCount:rows.filter(row=>row.textContent.includes('Updating one-off posts…')).length,draftCount:rows.reduce((n,row)=>n+(row.textContent.includes(item.title)?1:0),0),statusCorrect:text.includes('Instagram Post · Draft · Unscheduled'),errorVisible:text.includes('Synthetic unavailable read'),weeklyContainsDraft:document.querySelector('[aria-label="Weekly review"]')?.textContent.includes(item.title)??false,plannedPostsZero:document.getElementById('root').textContent.includes('0Planned posts'),sectionTexts:rows.map(row=>row.textContent)};
+      const check={phase,sectionCount:rows.length,loadingCount:rows.filter(row=>row.textContent.includes('Updating individual posts…')).length,draftCount:rows.reduce((n,row)=>n+(row.textContent.includes(item.title)?1:0),0),statusCorrect:text.includes('Instagram Post · Draft · Unscheduled'),errorVisible:text.includes('Synthetic unavailable read'),weeklyContainsDraft:document.querySelector('[aria-label="Weekly review"]')?.textContent.includes(item.title)??false,plannedPostsZero:document.getElementById('root').textContent.includes('0Planned posts'),sectionTexts:rows.map(row=>row.textContent)};
       check.pass=check.sectionCount===1&&check.loadingCount===0&&!check.weeklyContainsDraft&&(errorExpected?check.errorVisible&&check.draftCount===0:check.draftCount===1&&check.statusCorrect);
       checks.push(check);
     };
@@ -51,7 +51,7 @@ export function planReconciliationBundle() {
       failure=true;window.dispatchEvent(new Event('voom:data-changed'));
       await until(()=>sections().some(row=>row.textContent.includes('Synthetic unavailable read')));await sleep(100);capture('unavailable read',true);
       failure=false;
-      const retry=sections().flatMap(row=>[...row.querySelectorAll('button')]).find(button=>button.textContent==='Retry one-off posts');retry.click();
+      const retry=sections().flatMap(row=>[...row.querySelectorAll('button')]).find(button=>button.textContent==='Retry loading individual posts');retry.click();
       await settled();capture('retry resolved');
       mount();await settled();window.dispatchEvent(new Event('voom:data-changed'));await sleep(180);await settled();capture('fresh mount and refresh');
       return {pass:checks.every(check=>check.pass)&&!errors.some(error=>/same key|unique.*key/i.test(error))&&calls.every(call=>call.method==='GET'),checks,duplicateKeyWarnings:errors.filter(error=>/same key|unique.*key/i.test(error)),calls};

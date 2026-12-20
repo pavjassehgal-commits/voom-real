@@ -15,6 +15,6 @@ export async function GET(request: Request) {
     const library = await loadContentLibrary(createAdminClient(), user.id, null, { standaloneOnly: true });
     return Response.json({ ownerId: user.id, items: oneOffPlanItems(library.items), limited: library.limited }, { headers });
   } catch {
-    return Response.json({ error: "One-off posts couldn't load. Try again." }, { status: 503, headers });
+    return Response.json({ error: "Individual posts could not load. Try again." }, { status: 503, headers });
   }
 }

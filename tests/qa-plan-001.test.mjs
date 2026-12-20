@@ -37,7 +37,7 @@ test('full Plan SSR starts with exactly one one-off section and one loading stat
   const snapshot={timeZone:'Asia/Dubai',today:'2026-12-12',cadence:'3x_week',cadenceLabel:'3x per week',mode:'manual',selectedChannels:[],planId:null,planGoal:null,planValidFrom:null,planValidUntil:null,planDraftIds:[],items:[]};
   const html=renderToStaticMarkup(react.createElement(ModalProvider,null,react.createElement(PlanWorkspace,{ownerId:'qa-plan-owner',initial:snapshot})));
   assert.equal((html.match(/aria-labelledby="one-off-posts"/g)??[]).length,1);
-  assert.equal((html.match(/Updating one-off posts…/g)??[]).length,1);
+  assert.equal((html.match(/Updating individual posts…/g)??[]).length,1);
 });
 
 test('full Plan reconciliation fixture compiles, blocks live network and never invokes a write',()=>{
