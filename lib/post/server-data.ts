@@ -768,6 +768,40 @@ export async function putPostAsset(
   }
 }
 
+/**
+ * Uploads a validated standard MARA MP4 without linking its metadata row yet.
+ * The caller completes the asset-row and generation-row writes together via
+ * complete_mara_video_generation, so a lost database acknowledgement cannot
+ * leave a visible asset paired with a refunded/failed generation.
+ */
+export async function putMaraGeneratedVideoObject(
+  admin: AdminClient,
+  ownerId: string,
+  draftId: string,
+  generationId: string,
+  input: { bytes: Uint8Array; mimeType: "video/mp4"; displayName: string },
+): Promise<{ storagePath: string; previousStoragePath: string | null }> {
+  const { data: draft, error: draftError } = await admin.from("mara_drafts").select("id,kind")
+    .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
+  if (draftError) throw new IngestionFailure("db_failure", "draft_read");
+  if (!draft || (draft.kind !== "reel" && draft.kind !== "story")) throw new IngestionFailure("ownership_failure", "draft_read");
+
+  const { data: previous, error: previousError } = await admin.from(POST_ASSET_TABLE).select("storage_path")
+    .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+  if (previousError) throw new IngestionFailure("db_failure", "db_upsert");
+  const previousStoragePath = typeof previous?.storage_path === "string" ? previous.storage_path : null;
+  // Bind the object key to both this generation and its immutable output. A
+  // replacement job can never share an unreferenced key with an older worker,
+  // while a retry of the same provider result safely reuses the same object.
+  const digest = createHash("sha256").update(input.bytes).digest("hex");
+  const objectKey = createHash("sha256").update(`${generationId}:${digest}`).digest("hex").slice(0, 16);
+  const storagePath = `${ownerId}/mara-generated-videos/${objectKey}-${draftId}.mp4`;
+  const { error: uploadError } = await admin.storage.from(POST_ASSET_BUCKET)
+    .upload(storagePath, input.bytes, { contentType: "video/mp4", upsert: true });
+  if (uploadError) throw new IngestionFailure("storage_failure", "storage_upload");
+  return { storagePath, previousStoragePath };
+}
+
 /** Confirms the owner-scoped metadata row still points at the just-uploaded object. */
 export async function verifyPostAssetStored(
   admin: AdminClient,

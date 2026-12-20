@@ -15,11 +15,12 @@ const read = (path) => readFile(new URL(path, root), "utf8");
 
 test("generated video enters the pipeline through the same asset seam as uploads", async () => {
   const ports = await read("lib/mara/video-ports.ts");
-  // The attach is putPostAsset (post_draft_assets, origin 'mara') — the exact
-  // seam the upload and image-generation paths use. Nothing else writes
-  // draft assets on the video path.
-  assert.match(ports, /putPostAsset\(admin, ownerId, draftId/);
-  assert.match(ports, /origin: "mara"/);
+  // The generated object is uploaded separately; migration 0108 atomically
+  // links its row and completes the generation through the service-only RPC.
+  assert.match(ports, /putMaraGeneratedVideoObject\(admin, ownerId, draftId, generationId/);
+  assert.match(ports, /complete_mara_video_generation/);
+  assert.doesNotMatch(ports, /putPostAsset\(admin, ownerId, draftId/,
+    "MARA video delivery must not use the non-atomic generic asset upsert");
   assert.match(ports, /removePostAssetObject\(admin, ownerId, storagePath\)/, "cleanup uses the existing guarded remover");
   const orchestrator = await read("lib/mara/video-generation.ts");
   assert.match(orchestrator, /storeFinalAsset/, "the orchestrator only ever attaches through the port");
