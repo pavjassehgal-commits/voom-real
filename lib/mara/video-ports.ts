@@ -17,7 +17,7 @@ import {
   type ReelVideoPlan,
   type StoryVideoPlan,
 } from "@/lib/mara/media-plan";
-import { removePostAssetObject, putPostAsset } from "@/lib/post/server-data";
+import { removePostAssetObject, putMaraGeneratedVideoObject } from "@/lib/post/server-data";
 import type {
   StoredReferenceImage,
   VideoGenerationPorts,
@@ -36,6 +36,112 @@ export const MEDIA_GENERATIONS_TABLE = "mara_media_generations";
 const POST_ASSET_BUCKET = "mara-media";
 const PREVIEW_TTL_SECONDS = 600;
 const PROVIDER_REFERENCE_TTL_SECONDS = 3_600;
+const DEFINITIVE_DB_REFUSAL = /^(?:22|23|P0)[0-9A-Z]{3}$/i;
+
+type CompletionReadback =
+  | { kind: "completed"; row: VideoJobRow }
+  | { kind: "attached_processing"; row: VideoJobRow }
+  | { kind: "not_attached"; row: VideoJobRow }
+  | { kind: "uncertain" };
+
+/** Both durable records are read back with tenant, draft and generation scope. */
+async function readBackMaraVideoCompletion(
+  admin: SupabaseClient,
+  ownerId: string,
+  draftId: string,
+  generationId: string,
+  input: { storagePath: string; byteSize: number },
+): Promise<CompletionReadback> {
+  const [generationResult, assetResult] = await Promise.all([
+    admin.from(MEDIA_GENERATIONS_TABLE).select(VIDEO_JOB_SELECT)
+      .eq("owner_user_id", ownerId).eq("draft_id", draftId).eq("id", generationId).maybeSingle(),
+    admin.from("post_draft_assets").select("storage_path,mime_type,byte_size,origin,status")
+      .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle(),
+  ]);
+  if (generationResult.error || assetResult.error) return { kind: "uncertain" };
+  const row = generationResult.data as unknown as VideoJobRow | null;
+  if (!row || row.owner_user_id !== ownerId || row.draft_id !== draftId || row.id !== generationId) return { kind: "uncertain" };
+
+  // A completed generation row is the transaction's durable commit marker. A
+  // later user replacement may change the current post asset, but cannot turn
+  // a previously delivered video into an unpaid failure.
+  if (row.status === "completed" && typeof row.storage_path === "string") return { kind: "completed", row };
+
+  const asset = assetResult.data as {
+    storage_path?: unknown; mime_type?: unknown; byte_size?: unknown; origin?: unknown; status?: unknown;
+  } | null;
+  const assetMatches = asset?.storage_path === input.storagePath
+    && asset.mime_type === "video/mp4"
+    && Number(asset.byte_size) === input.byteSize
+    && asset.origin === "uploaded_asset"
+    && asset.status === "uploaded";
+  if (row.status === "processing" && assetMatches) return { kind: "attached_processing", row };
+  return { kind: "not_attached", row };
+}
+
+async function completeMaraVideoGeneration(
+  admin: SupabaseClient,
+  ownerId: string,
+  draftId: string,
+  generationId: string,
+  input: {
+    storagePath: string;
+    byteSize: number;
+    durationSeconds: number;
+    displayName: string;
+    previousStoragePath: string | null;
+    providerStatus: string;
+    pollingUrl: string | null;
+  },
+): Promise<VideoJobRow | null> {
+  const rpcArgs = {
+    p_owner: ownerId,
+    p_draft: draftId,
+    p_generation: generationId,
+    p_expected_previous_path: input.previousStoragePath,
+    p_path: input.storagePath,
+    p_bytes: input.byteSize,
+    p_duration: input.durationSeconds,
+    p_name: input.displayName,
+    p_provider_status: input.providerStatus,
+    p_polling_url: input.pollingUrl,
+  };
+  const invoke = async () => {
+    try { return await admin.rpc("complete_mara_video_generation", rpcArgs); }
+    catch { return { data: null, error: { code: null } }; }
+  };
+  const readback = () => readBackMaraVideoCompletion(admin, ownerId, draftId, generationId, input);
+  const retryAttachedProcessing = async (): Promise<VideoJobRow | null> => {
+    const retry = await invoke();
+    const confirmed = await readback();
+    if (confirmed.kind === "completed") return confirmed.row;
+    const definite = retry.data === false
+      || (typeof retry.error?.code === "string" && DEFINITIVE_DB_REFUSAL.test(retry.error.code));
+    if (definite && confirmed.kind === "not_attached") return null;
+    throw new Error("mara_video_completion_uncertain");
+  };
+
+  const result = await invoke();
+  if (!result.error && result.data === true) {
+    const confirmed = await readback();
+    if (confirmed.kind === "completed") return confirmed.row;
+    if (confirmed.kind === "attached_processing") return retryAttachedProcessing();
+    throw new Error("mara_video_completion_uncertain");
+  }
+
+  // A lost transport acknowledgement is not evidence of failure. Read back
+  // both owner/draft/generation records; if the generation is still processing
+  // but the matching post asset is visible, one idempotent RPC retry completes
+  // its durable state before this call reports success.
+  const confirmed = await readback();
+  if (confirmed.kind === "completed") return confirmed.row;
+  if (confirmed.kind === "attached_processing") return retryAttachedProcessing();
+
+  const definite = result.data === false
+    || (typeof result.error?.code === "string" && DEFINITIVE_DB_REFUSAL.test(result.error.code));
+  if (definite && confirmed.kind === "not_attached") return null;
+  throw new Error("mara_video_completion_uncertain");
+}
 
 export interface VideoPortDependencies {
   admin: SupabaseClient;
@@ -331,16 +437,18 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       return { bytes, mimeType, extension, name: assetId ?? "source-image", assetId, url: signed?.signedUrl ?? null };
     },
 
-    async storeFinalAsset(ownerId, draftId, input) {
-      const result = await putPostAsset(admin, ownerId, draftId, {
+    async storeFinalAsset(ownerId, draftId, generationId, input) {
+      // Upload only. The asset row and generation completion commit together in
+      // complete_mara_video_generation, with the observed prior path as a CAS.
+      return putMaraGeneratedVideoObject(admin, ownerId, draftId, generationId, {
         bytes: input.bytes,
-        mimeType: input.mimeType,
-        extension: input.extension,
+        mimeType: "video/mp4",
         displayName: input.displayName,
-        origin: "mara",
-        maraGeneratedVideo: true,
       });
-      return { storagePath: result.storagePath, previousStoragePath: result.previousStoragePath };
+    },
+
+    async completeGeneration(ownerId, draftId, generationId, input) {
+      return completeMaraVideoGeneration(admin, ownerId, draftId, generationId, input);
     },
 
     async removeAbandonedObject(ownerId, storagePath) {

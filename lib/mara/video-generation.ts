@@ -100,7 +100,7 @@ export interface VideoGenerationPorts {
   uploadBaseImage(ownerId: string, draftId: string, bytes: Uint8Array, mimeType: string, extension: string): Promise<string>;
   signReferenceImage?(ownerId: string, storagePath: string): Promise<string | null>;
   loadReferenceImage(ownerId: string, storagePath: string, assetId: string | null): Promise<StoredReferenceImage | null>;
-  storeFinalAsset(ownerId: string, draftId: string, input: { bytes: Uint8Array; mimeType: string; extension: string; displayName: string }): Promise<{ storagePath: string; previousStoragePath: string | null }>;
+  storeFinalAsset(ownerId: string, draftId: string, generationId: string, input: { bytes: Uint8Array; mimeType: string; extension: string; displayName: string }): Promise<{ storagePath: string; previousStoragePath: string | null }>;
   removeAbandonedObject(ownerId: string, storagePath: string): Promise<void>;
   signPreview(storagePath: string): Promise<string | null>;
   /** V1 billing: reserve Voom credits before provider submission. Optional for test fakes. */
@@ -110,8 +110,25 @@ export interface VideoGenerationPorts {
   recordUsageAttempt?(attempt: ProviderUsageAttempt): Promise<void>;
   /** Native-only atomic job claim before paid planning/base-image work. */
   prepareGeneration?(input: { ownerId: string; draftId: string; generationId: string; idempotencyKey: string }): Promise<boolean>;
-  /** Native-only atomic completion. Null = definite refusal; throws = unknown outcome. */
-  completeGeneration?(ownerId: string, generationId: string, input: { storagePath: string; byteSize: number; durationSeconds: number; displayName: string }): Promise<VideoJobRow | null>;
+  /**
+   * Atomically link the generated asset and complete its generation. Null is a
+   * definitive refusal; throws means the result is still uncertain and must
+   * remain recoverable without refunding.
+   */
+  completeGeneration?(
+    ownerId: string,
+    draftId: string,
+    generationId: string,
+    input: {
+      storagePath: string;
+      byteSize: number;
+      durationSeconds: number;
+      displayName: string;
+      previousStoragePath: string | null;
+      providerStatus: string;
+      pollingUrl: string | null;
+    },
+  ): Promise<VideoJobRow | null>;
 }
 
 export type StartResult =
@@ -631,7 +648,7 @@ export async function advanceVideoGeneration(
 
   let stored: { storagePath: string; previousStoragePath: string | null };
   try {
-    stored = await ports.storeFinalAsset(ownerId, claimed.draft_id, {
+    stored = await ports.storeFinalAsset(ownerId, claimed.draft_id, generationId, {
       bytes: media.bytes,
       mimeType: "video/mp4",
       extension: "mp4",
@@ -656,9 +673,14 @@ export async function advanceVideoGeneration(
 
   let completionUncertain = false;
   const completed = ports.completeGeneration
-    ? await ports.completeGeneration(ownerId, generationId, {
-        storagePath: stored.storagePath, byteSize: media.bytes.length,
-        durationSeconds: inspection.durationSeconds, displayName: `MARA video · ${String(claimed.prompt).slice(0, 60)}`,
+    ? await ports.completeGeneration(ownerId, claimed.draft_id, generationId, {
+        storagePath: stored.storagePath,
+        byteSize: media.bytes.length,
+        durationSeconds: inspection.durationSeconds,
+        displayName: `MARA video · ${String(claimed.prompt).slice(0, 60)}`.slice(0, 180),
+        previousStoragePath: stored.previousStoragePath,
+        providerStatus: poll.providerStatus ?? "completed",
+        pollingUrl: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
       }).catch(() => { completionUncertain = true; return null; })
     : await ports.updateGeneration(
     ownerId,
@@ -686,8 +708,11 @@ export async function advanceVideoGeneration(
       return { ok: true, generation: claimed, previewUrl: null, attached: false,
         safeError: "Voom couldn't confirm whether the video was saved. Its file has been kept safely; check this generation again before starting another." };
     }
-    await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
     if (ports.completeGeneration) {
+      // First win the terminal state transition. The atomic attach RPC locks
+      // this same generation row, so after this update succeeds no worker can
+      // attach the object. Cleaning it before the transition could race a
+      // second worker that had uploaded the same generation-scoped key.
       const failed = await ports.updateGeneration(ownerId, generationId, {
         status: "failed",
         error_code: "db_failure",
@@ -695,11 +720,42 @@ export async function advanceVideoGeneration(
         provider_polling_url: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
         provider_retry_after_at: null,
         provider_diagnostic: { code: "db_failure", phase: "attach" },
-      }, ["processing"]);
-      if (failed) await ensureDeliveryFailureRefund(ports, ownerId, failed);
-      return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };
+      }, ["processing"]).catch(() => null);
+      if (failed) {
+        await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
+        await ensureDeliveryFailureRefund(ports, ownerId, failed);
+        return { ok: true, generation: failed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };
+      }
+
+      // Another worker may have won completion (or a terminal transition).
+      // Never delete or refund from a stale null update: inspect the durable
+      // owner-scoped row first and retain the object if the result is unclear.
+      const current = await ports.findGeneration(ownerId, generationId).catch(() => null);
+      if (current?.status === "completed" && typeof current.storage_path === "string") {
+        if (current.storage_path !== stored.storagePath) {
+          await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
+        }
+        const previewUrl = await ports.signPreview(current.storage_path);
+        return { ok: true, generation: current, previewUrl, attached: true, safeError: null };
+      }
+      if (current?.status === "failed") {
+        await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
+        await ensureDeliveryFailureRefund(ports, ownerId, current);
+        return { ok: true, generation: current, previewUrl: null, attached: false, safeError: videoJobSafeError(current.error_code) };
+      }
+      return { ok: true, generation: current ?? claimed, previewUrl: null, attached: false,
+        safeError: "Voom couldn't confirm whether the video was saved. Its file has been kept safely; check this generation again before starting another." };
     }
     return { ok: true, generation: claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };
+  }
+
+  // A concurrent worker may have completed this generation with a different
+  // deterministic output path. Its completed row wins; discard only this
+  // worker's unreferenced upload and never turn that success into a refund.
+  if (completed.status === "completed" && completed.storage_path && completed.storage_path !== stored.storagePath) {
+    await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
+    const previewUrl = await ports.signPreview(completed.storage_path);
+    return { ok: true, generation: completed, previewUrl, attached: true, safeError: null };
   }
 
   if (stored.previousStoragePath && stored.previousStoragePath !== stored.storagePath) {

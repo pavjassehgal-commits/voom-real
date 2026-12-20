@@ -221,6 +221,19 @@ test("an upload failure is storage_failure and its diagnostic never carries the 
   assert.equal(result.attached, false);
 });
 
+test("a concurrent successful attach wins a stale refusal without deleting the shared object or refunding", async () => {
+  const { ports, state, calls } = fakePorts({ completeGeneration: async () => {
+    state.row = { ...state.row, status: "completed", storage_path: "owner-1/post-assets/new.mp4", completed_at: new Date(NOW).toISOString() };
+    return null;
+  } });
+  const result = await advance(ports);
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, true);
+  assert.equal(state.row.status, "completed");
+  assert.equal(calls.remove.length, 0, "the winning worker's same generation-scoped object is not deleted");
+  assert.equal(calls.refunds.length, 0, "a stale refusal cannot refund another worker's delivery");
+});
+
 test("a definite attach refusal removes only the new object, keeps the previous asset, refunds once", async () => {
   const { ports, state, calls } = fakePorts({ completeGeneration: async () => null });
   const result = await advance(ports);

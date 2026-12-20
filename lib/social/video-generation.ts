@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { parseWorkflowSlotIdentity } from "@/lib/voom/workflow/channel-planner";
 import { removePostAssetObject, type AdminClient } from "@/lib/post/server-data";
 import { buildVideoService, latestVideoGeneration, startVideoJob, type VideoService } from "@/lib/mara/video-service";
-import { isNativeVideoKind, type VideoGenerationPorts, type VideoJobRow } from "@/lib/mara/video-generation";
+import { VIDEO_JOB_SELECT, isNativeVideoKind, type VideoGenerationPorts, type VideoJobRow } from "@/lib/mara/video-generation";
 import { isActiveVideoState, videoIdempotencyKey } from "@/lib/mara/video-job";
 import { toClientGenerationView } from "@/lib/mara/video-view";
 import { MediaError } from "@/lib/media/types";
@@ -77,7 +77,7 @@ export function nativeVideoPorts(admin: AdminClient, base: VideoGenerationPorts,
       }
       await base.refundCredits?.(ownerId, id);
     },
-    async storeFinalAsset(ownerId, draftId, input) {
+    async storeFinalAsset(ownerId, draftId, _generationId, input) {
       if (!await loadNativePlanVideoDraft(admin, ownerId, draftId)) throw new Error("native_video_draft_unavailable");
       const previous = await admin.from("post_draft_assets").select("storage_path")
         .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
@@ -88,23 +88,29 @@ export function nativeVideoPorts(admin: AdminClient, base: VideoGenerationPorts,
       // No asset row is linked until the completion RPC commits both records.
       return { storagePath: path, previousStoragePath: previous.data?.storage_path ?? null };
     },
-    async completeGeneration(ownerId, id, input) {
-      const result = await admin.rpc("complete_native_video_generation", {
-        p_owner: ownerId, p_generation: id, p_path: input.storagePath, p_bytes: input.byteSize,
-        p_duration: input.durationSeconds, p_name: input.displayName,
-      });
+    async completeGeneration(ownerId, draftId, id, input) {
+      let result: { data: unknown; error: { code?: unknown } | null };
+      try {
+        result = await admin.rpc("complete_native_video_generation", {
+          p_owner: ownerId, p_generation: id, p_path: input.storagePath, p_bytes: input.byteSize,
+          p_duration: input.durationSeconds, p_name: input.displayName,
+        });
+      } catch {
+        result = { data: null, error: { code: null } };
+      }
       // A transport/database error may hide a committed attachment. An
       // explicit false or a rolled-back constraint/data/P0xx failure is a
       // definite refusal; class 08 connection failures stay uncertain because
       // their acknowledgement may have been lost after commit.
+      const { data: completed, error: readError } = await admin.from("mara_media_generations")
+        .select(VIDEO_JOB_SELECT).eq("owner_user_id", ownerId).eq("draft_id", draftId).eq("id", id).maybeSingle();
+      if (readError) throw new Error("native_video_completion_uncertain");
+      const row = completed as unknown as VideoJobRow | null;
+      if (row?.status === "completed" && row.draft_id === draftId) return row;
       if (result.error && typeof result.error.code === "string" && /^(?:22|23|P0)[0-9A-Z]{3}$/i.test(result.error.code)) return null;
       if (result.error || typeof result.data !== "boolean") throw new Error("native_video_completion_uncertain");
       if (result.data === false) return null;
-      const completed = await base.findGeneration(ownerId, id);
-      if (completed?.status !== "completed" || completed.storage_path !== input.storagePath) {
-        throw new Error("native_video_completion_uncertain");
-      }
-      return completed;
+      throw new Error("native_video_completion_uncertain");
     },
     removeAbandonedObject: (ownerId, path) => removePostAssetObject(admin, ownerId, path),
   };

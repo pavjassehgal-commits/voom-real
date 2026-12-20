@@ -200,7 +200,7 @@ for(const [draftId,kind] of [[TIKTOK,'tiktok_video'],[SHORT,'youtube_short']])te
 });
 for(const outcome of ['error','missing response','readback failure'])test(`uncertain native completion (${outcome}) never authorizes deletion or a second paid job`,async t=>{
   const f=await fixture(t),token=randomUUID(),started=await f.start(TIKTOK,token),id=started.generation.id;
-  const rpc=f.admin.rpc.bind(f.admin),read=f.ports.findGeneration;
+  const rpc=f.admin.rpc.bind(f.admin),from=f.admin.from.bind(f.admin);
   let completionRequested=false,removed=0;
   f.admin.rpc=async(name,args)=>{
     if(name!=='complete_native_video_generation')return rpc(name,args);
@@ -209,9 +209,16 @@ for(const outcome of ['error','missing response','readback failure'])test(`uncer
     // No acknowledgement does not prove that the RPC failed to commit.
     return outcome==='error'?{data:null,error:{code:'08006'}}:{data:null,error:null};
   };
-  f.ports.findGeneration=async(...args)=>{
-    if(completionRequested&&outcome==='readback failure')throw new Error('synthetic readback outage');
-    return read(...args);
+  f.admin.from=table=>{
+    const chain=from(table),select=chain.select;
+    if(table==='mara_media_generations'&&outcome==='readback failure') {
+      chain.select=(...args)=>{
+        select(...args);
+        if(completionRequested) chain.then=resolve=>Promise.resolve(resolve({data:null,error:{code:'57014'}}));
+        return chain;
+      };
+    }
+    return chain;
   };
   const storage=f.admin.storage.from.bind(f.admin.storage);
   f.admin.storage.from=bucket=>({...storage(bucket),remove:async()=>{removed++;return {error:null};}});
@@ -220,7 +227,7 @@ for(const outcome of ['error','missing response','readback failure'])test(`uncer
   assert.equal(result.generation.status,'processing');assert.equal(removed,0);
   assert.match(result.safeError,/couldn't confirm whether the video was saved/);
   assert.ok(f.admin.objects.has(`${OWNER}/native-video/${TIKTOK}/${id}.mp4`));
-  f.admin.rpc=rpc;f.ports.findGeneration=read;
+  f.admin.rpc=rpc;f.admin.from=from;
   const retry=await f.start(TIKTOK,token);
   assert.equal(retry.generation.id,id);assert.equal(f.calls.submit,1);
   assert.deepEqual((await ledger()).filter(r=>r.generation_id===id).map(r=>[r.credits,r.status]),[[40,'settled']]);

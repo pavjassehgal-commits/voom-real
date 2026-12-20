@@ -87,6 +87,136 @@ test("a mocked provider's valid 4.5 MiB MP4 attaches through the real asset path
   assert.equal(f.admin.objects.size, 1, "the uploaded object remains attached");
 });
 
+test("0108 exposes the atomic completion RPC only to the service role", async () => {
+  const [rpc] = await query(`select p.prosecdef,
+    has_function_privilege('authenticated', p.oid, 'execute') as browser_execute,
+    has_function_privilege('service_role', p.oid, 'execute') as service_execute
+    from pg_proc p where p.oid = 'public.complete_mara_video_generation(uuid,uuid,uuid,text,text,bigint,numeric,text,text,text)'::regprocedure`);
+  assert.ok(rpc.prosecdef, "the validated RPC runs with its owner's privileges");
+  assert.equal(rpc.browser_execute, false, "browser roles cannot invoke the service-only attachment transaction");
+  assert.equal(rpc.service_execute, true);
+});
+
+test("a matching earlier attachment is finalized idempotently without rewriting the asset row", async (t) => {
+  const f = await fixture(t);
+  const bytes = mp4();
+  const stored = await f.ports.storeFinalAsset(OWNER, f.draftId, f.id, {
+    bytes, mimeType: "video/mp4", extension: "mp4", displayName: "MARA output",
+  });
+  await query(`insert into post_draft_assets(owner_user_id,draft_id,storage_path,display_name,mime_type,byte_size,origin,status)
+    values($1,$2,$3,'Previously linked output','video/mp4',$4,'uploaded_asset','uploaded')`,
+    [OWNER, f.draftId, stored.storagePath, bytes.length]);
+  await db.exec(`create function public.reject_mara_asset_rewrite() returns trigger
+    language plpgsql as $$ begin
+      if new.storage_path like '%/mara-generated-videos/%' then
+        raise exception 'synthetic rewrite rejection' using errcode = '23514';
+      end if;
+      return new;
+    end $$;
+    create trigger reject_mara_asset_rewrite before update on public.post_draft_assets
+      for each row execute function public.reject_mara_asset_rewrite();`);
+
+  const result = await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, true, "the matching durable asset is reconciled as a successful delivery");
+  assert.equal((await f.gen()).status, "completed");
+  assert.deepEqual(await query("select storage_path,display_name,mime_type,byte_size from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]),
+    [{ storage_path: stored.storagePath, display_name: "Previously linked output", mime_type: "video/mp4", byte_size: bytes.length }],
+    "the RPC finalizes the generation without rewriting an already matching attachment");
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }]);
+});
+
+test("a committed asset attach with a lost acknowledgement is confirmed by owner/draft/generation readback", async (t) => {
+  const f = await fixture(t);
+  const realRpc = f.admin.rpc.bind(f.admin);
+  let loseAck = true;
+  let completionArgs = null;
+  f.admin.rpc = async (name, args) => {
+    if (name === "complete_mara_video_generation") {
+      completionArgs = args;
+      const result = await realRpc(name, args);
+      if (loseAck && result.data === true) {
+        loseAck = false;
+        return { data: null, error: { code: "08006", message: "synthetic lost acknowledgement" } };
+      }
+      return result;
+    }
+    return realRpc(name, args);
+  };
+
+  const result = await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, true, "readback recognizes the transaction that committed before its acknowledgement was lost");
+  assert.equal(completionArgs.p_owner, OWNER);
+  assert.equal(completionArgs.p_draft, f.draftId);
+  assert.equal(completionArgs.p_generation, f.id);
+  const [generation] = await query("select status,storage_path from mara_media_generations where id=$1 and owner_user_id=$2 and draft_id=$3", [f.id, OWNER, f.draftId]);
+  const [asset] = await query("select storage_path,mime_type,origin,status from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]);
+  assert.equal(generation.status, "completed");
+  assert.equal(asset.storage_path, generation.storage_path);
+  assert.equal(asset.mime_type, "video/mp4");
+  assert.equal(asset.origin, "uploaded_asset");
+  assert.equal(asset.status, "uploaded");
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "a committed delivery is never refunded");
+
+  await Promise.all([
+    advanceVideoGeneration(f.ports, OWNER, f.id, "reel"),
+    latestVideoGeneration(f.admin, OWNER, f.draftId),
+  ]);
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "reconciliation/repeated reads cannot refund a completed delivery");
+  assert.equal((await query("select count(*)::int c from mara_media_generations where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]))[0].c, 1,
+    "lost acknowledgement does not create a second paid generation");
+});
+
+test("an inconclusive attachment readback stays processing and a later reconciliation completes without a second charge", async (t) => {
+  const f = await fixture(t);
+  const realRpc = f.admin.rpc.bind(f.admin);
+  const realFrom = f.admin.from.bind(f.admin);
+  let failFirstRpc = true;
+  let readbacksToFail = 0;
+  f.admin.rpc = async (name, args) => {
+    if (name === "complete_mara_video_generation" && failFirstRpc) {
+      failFirstRpc = false;
+      readbacksToFail = 2;
+      return { data: null, error: { code: "08006", message: "synthetic transport interruption before commit" } };
+    }
+    return realRpc(name, args);
+  };
+  f.admin.from = (table) => {
+    if (readbacksToFail > 0 && (table === "mara_media_generations" || table === "post_draft_assets")) {
+      readbacksToFail--;
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        maybeSingle() { return query; },
+        then(resolve) { return Promise.resolve(resolve({ data: null, error: { code: "08006", message: "synthetic readback outage" } })); },
+      };
+      return query;
+    }
+    return realFrom(table);
+  };
+
+  const first = await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.equal(first.ok, true);
+  assert.equal(first.attached, false);
+  assert.equal((await f.gen()).status, "processing", "inconclusive readback does not terminally fail the job");
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "no compensation while attach outcome is unknown");
+  assert.equal(f.admin.objects.size, 1, "the uploaded object is retained for reconciliation");
+  assert.equal((await query("select count(*)::int c from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]))[0].c, 0,
+    "the first RPC did not commit an asset row");
+
+  f.admin.from = realFrom;
+  const claim = f.ports.claimGenerationForPoll;
+  f.ports.claimGenerationForPoll = (owner, id, nowIso) => claim(owner, id, nowIso, new Date(Date.now() + 60_000).toISOString());
+  const recovered = await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.attached, true, "a later poll retries the same generation and commits the asset atomically");
+  assert.equal((await f.gen()).status, "completed");
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "reconciliation reuses the settled reservation");
+  assert.equal((await query("select count(*)::int c from mara_media_generations where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]))[0].c, 1,
+    "reconciliation does not insert or charge a duplicate generation");
+});
+
 test("a real DB attachment rejection refunds once and preserves the previously attached video", async (t) => {
   const f = await fixture(t);
   const oldPath = `${OWNER}/post-assets/${"b".repeat(16)}-${f.draftId}.mp4`;
@@ -111,12 +241,16 @@ test("a real DB attachment rejection refunds once and preserves the previously a
   assert.equal(g.status, "failed");
   assert.equal(g.error_code, "db_failure", "an attach rejection is not mislabeled as storage failure");
   assert.equal(g.provider_status, "succeeded");
-  assert.deepEqual(g.provider_diagnostic, { code: "db_failure", phase: "db_upsert" });
+  assert.deepEqual(g.provider_diagnostic, { code: "db_failure", phase: "attach" });
   assert.deepEqual(await query("select storage_path from post_draft_assets where draft_id = $1", [f.draftId]), [{ storage_path: oldPath }],
     "the previous asset row remains attached");
   assert.deepEqual(f.admin.objects.get(oldPath), previousBytes, "the previous object remains in storage");
   assert.equal(f.admin.objects.size, 1, "the newly uploaded orphan is cleaned up");
   assert.deepEqual(await f.ledger(), [{ status: "refunded", credits: 40 }], "the real ledger RPC compensates the settled charge");
+  await Promise.all(Array.from({ length: 4 }, () => advanceVideoGeneration(f.ports, OWNER, f.id, "reel")));
+  assert.deepEqual(await f.ledger(), [{ status: "refunded", credits: 40 }], "concurrent repeats cannot refund the definite rejection twice");
+  assert.deepEqual(await query("select storage_path from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]), [{ storage_path: oldPath }],
+    "reconciliation leaves the previous customer asset untouched");
 });
 
 test("a definitive database-attach rejection refunds the settled charge exactly once", async (t) => {
@@ -195,6 +329,68 @@ test("another tenant can neither advance nor refund the owner's generation", asy
   assert.deepEqual(result, { ok: false, notFound: true });
   assert.equal((await f.gen()).status, "generating", "the owner's row is untouched");
   assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "no cross-tenant refund");
+});
+
+test("concurrent workers and repeated reconciliation commit one generation, one asset and no duplicate charge/refund", async (t) => {
+  const f = await fixture(t);
+  const rpc = f.admin.rpc.bind(f.admin);
+  let attachCalls = 0;
+  f.admin.rpc = async (name, args) => {
+    if (name === "complete_mara_video_generation") attachCalls++;
+    return rpc(name, args);
+  };
+  const poll = f.ports.pollVideoJob;
+  let pollCalls = 0;
+  f.ports.pollVideoJob = async (...args) => { pollCalls++; return poll(...args); };
+
+  const concurrent = await Promise.all(Array.from({ length: 6 }, () => advanceVideoGeneration(f.ports, OWNER, f.id, "reel")));
+  assert.ok(concurrent.some((result) => result.ok && result.attached), "one worker completes the active generation");
+  assert.equal(pollCalls, 1, "the processing lease prevents duplicate provider polls");
+  assert.equal(attachCalls, 1, "one worker performs the atomic asset/generation commit");
+  await Promise.all([
+    latestVideoGeneration(f.admin, OWNER, f.draftId),
+    latestVideoGeneration(f.admin, OWNER, f.draftId),
+    advanceVideoGeneration(f.ports, OWNER, f.id, "reel"),
+  ]);
+  assert.equal((await f.gen()).status, "completed");
+  assert.equal((await query("select count(*)::int c from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]))[0].c, 1);
+  assert.equal((await query("select count(*)::int c from mara_media_generations where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]))[0].c, 1);
+  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }]);
+});
+
+test("a concurrent customer asset replacement wins the compare-and-swap and is never overwritten", async (t) => {
+  const f = await fixture(t);
+  const oldPath = `${OWNER}/post-assets/${"b".repeat(16)}-${f.draftId}.jpg`;
+  const customerPath = `${OWNER}/post-assets/${"c".repeat(16)}-${f.draftId}.jpg`;
+  const previousBytes = Buffer.from("previous customer image");
+  const customerBytes = Buffer.from("new customer image");
+  await query(`insert into post_draft_assets(owner_user_id,draft_id,storage_path,display_name,mime_type,byte_size,origin,status)
+    values($1,$2,$3,'Previous image','image/jpeg',$4,'uploaded_asset','uploaded')`, [OWNER, f.draftId, oldPath, previousBytes.length]);
+  f.admin.objects.set(oldPath, previousBytes);
+
+  const atomicComplete = f.ports.completeGeneration;
+  f.ports.completeGeneration = async (owner, draft, generation, input) => {
+    // Simulate a customer upload completing after MARA captured the old path
+    // but before the atomic attachment transaction locks the asset row.
+    await query(`update post_draft_assets set storage_path=$1,display_name='New customer image',mime_type='image/jpeg',
+      byte_size=$2,origin='uploaded_asset',status='uploaded' where owner_user_id=$3 and draft_id=$4`,
+      [customerPath, customerBytes.length, OWNER, f.draftId]);
+    f.admin.objects.delete(oldPath);
+    f.admin.objects.set(customerPath, customerBytes);
+    return atomicComplete(owner, draft, generation, input);
+  };
+
+  const result = await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, false, "the stale generated output loses the compare-and-swap");
+  const [asset] = await query("select storage_path,display_name,mime_type,byte_size from post_draft_assets where owner_user_id=$1 and draft_id=$2", [OWNER, f.draftId]);
+  assert.deepEqual(asset, { storage_path: customerPath, display_name: "New customer image", mime_type: "image/jpeg", byte_size: customerBytes.length });
+  assert.deepEqual(f.admin.objects.get(customerPath), customerBytes, "the customer's replacement object survives");
+  assert.equal([...f.admin.objects.keys()].some((path) => path.includes("/mara-generated-videos/")), false,
+    "the rejected generated object is removed after definitive failure");
+  assert.equal(f.admin.objects.size, 1, "only the customer's current object remains");
+  assert.equal((await f.gen()).status, "failed");
+  assert.deepEqual(await f.ledger(), [{ status: "refunded", credits: 40 }], "the definitive replacement conflict compensates exactly once");
 });
 
 test("provider failures keep the existing held-charge rule (no delivery refund)", async (t) => {
