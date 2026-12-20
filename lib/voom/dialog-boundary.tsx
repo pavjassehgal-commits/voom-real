@@ -31,6 +31,11 @@ function topBoundary(doc: Document): ActiveBoundary | undefined {
   return undefined;
 }
 
+/** Non-focus keyboard controls (such as a game canvas) must yield to a newer dialog. */
+export function isDialogBoundaryTopmost(root: HTMLElement | null): boolean {
+  return Boolean(root && topBoundary(root.ownerDocument)?.root === root);
+}
+
 function lockInert(element: HTMLElement) {
   const saved = isolatedElements.get(element);
   if (saved) saved.count += 1;
@@ -61,17 +66,30 @@ function unlockInert(element: HTMLElement) {
  */
 function isolateOutside(root: HTMLElement, doc: Document): () => void {
   const affected = new Set<HTMLElement>();
+  const liveRegionSelector = "[data-dialog-live-region]";
+  const htmlElement = doc.defaultView?.HTMLElement ?? HTMLElement;
+
+  const isolateSibling = (sibling: Element) => {
+    if (sibling.hasAttribute("data-dialog-dismiss-area") || sibling.hasAttribute("data-dialog-live-region")) return;
+    if (!(sibling instanceof htmlElement)) return;
+    const element = sibling as HTMLElement;
+    // A toast/live announcer can live inside the application root that the
+    // topmost overlay must otherwise isolate. Descend through that wrapper and
+    // isolate its unrelated branches instead of hiding the live region too.
+    if (element.querySelector(liveRegionSelector)) {
+      for (const child of element.children) isolateSibling(child);
+      return;
+    }
+    if (affected.has(element)) return;
+    affected.add(element);
+    lockInert(element);
+  };
+
   let branch: Element = root;
   while (branch.parentElement) {
     const parent = branch.parentElement;
     for (const sibling of parent.children) {
-      if (sibling === branch || sibling.hasAttribute("data-dialog-dismiss-area")) continue;
-      if (sibling instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)) {
-        const element = sibling as HTMLElement;
-        if (affected.has(element)) continue;
-        affected.add(element);
-        lockInert(element);
-      }
+      if (sibling !== branch) isolateSibling(sibling);
     }
     if (parent === doc.body) break;
     branch = parent;
@@ -182,7 +200,27 @@ export function useDialogBoundary(ref: RefObject<HTMLElement | null>, options: D
       releaseScroll();
       root.style.removeProperty("--voom-visual-viewport-height");
       root.style.removeProperty("--voom-visual-viewport-top");
-      if (restoreFocus && opener?.isConnected && !opener.closest("[inert]")) focusWithoutScroll(opener);
+      if (!restoreFocus) return;
+      const parent = topBoundary(doc);
+      const openerIsUsable = opener?.isConnected
+        && !opener.closest("[inert]")
+        && (!parent || parent.root.contains(opener));
+      if (openerIsUsable) {
+        focusWithoutScroll(opener);
+        return;
+      }
+      // The opener can legitimately disappear when its job settles while a
+      // nested surface is open. Return to a safe control in the surviving
+      // parent dialog instead of dropping focus onto the inert page body.
+      if (parent) {
+        const lastFocused = parent.lastFocused;
+        const target = lastFocused?.isConnected
+          && parent.root.contains(lastFocused)
+          && !lastFocused.closest("[inert]")
+          ? lastFocused
+          : preferredFocus(parent.root);
+        focusWithoutScroll(target);
+      }
     };
   }, [active, lockScroll, ref, restoreFocus, trapFocus]);
 }

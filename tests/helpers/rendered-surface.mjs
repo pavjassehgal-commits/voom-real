@@ -489,7 +489,9 @@ async function disposeServer(server, directory) {
  *   screenshot  path to write a PNG of the loaded page to
  *   trustedClicks  CSS selectors to click with REAL input (CDP mouse events,
  *               so `event.isTrusted` is true and user activation is granted),
- *               in order, after load and before `evaluate`
+ *               in order, after load and before `evaluate`; use
+ *               `{ selector, waitFor: true, waitForAfter, scrollIntoView }`
+ *               when an earlier click mounts it or it is inside a scroll panel
  *   touchSwipes    CDP touch gestures `{ startX, startY, endX, endY, steps? }`
  *   keyPresses     CDP key events (e.g. `"Tab"`, `"Escape"`, or `{ key, shift }`)
  *   viewportChanges  CDP viewport resizes after other actions (keyboard-size emulation)
@@ -554,19 +556,54 @@ export async function measureRenderedPages(scenarios) {
         const loaded = new Promise((resolve) => client.on(sessionId, (message) => message.method === "Page.loadEventFired" && resolve()));
         await client.send("Page.navigate", { url: `${origin}/page-${index}.html` }, sessionId);
         await loaded;
-        for (const selector of scenario.trustedClicks ?? []) {
+        for (const click of scenario.trustedClicks ?? []) {
+          const selector = typeof click === "string" ? click : click.selector;
+          const waitFor = typeof click === "object" && click.waitFor;
+          const scrollIntoView = typeof click === "object" && click.scrollIntoView;
+          const timeout = typeof click === "object" ? click.timeout ?? 5000 : 5000;
           const { result: point } = await client.send("Runtime.evaluate", {
             returnByValue: true,
             awaitPromise: true,
             expression: `(async () => {
-              await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-              const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
-              return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+              const deadline = Date.now() + ${timeout};
+              let scrolled = false;
+              do {
+                const element = document.querySelector(${JSON.stringify(selector)});
+                if (element && ${Boolean(scrollIntoView)} && !scrolled) {
+                  element.scrollIntoView({ block: "center", inline: "nearest" });
+                  scrolled = true;
+                }
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const r = element?.getBoundingClientRect();
+                if (r && r.width > 0 && r.height > 0) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+                if (!${Boolean(waitFor)}) return null;
+                await new Promise((resolve) => setTimeout(resolve, 10));
+              } while (Date.now() < deadline);
+              return null;
             })()`,
           }, sessionId);
           if (!point.value) throw new Error(`trustedClicks: nothing matches ${selector}`);
           for (const type of ["mousePressed", "mouseReleased"]) {
             await client.send("Input.dispatchMouseEvent", { type, x: point.value.x, y: point.value.y, button: "left", clickCount: 1 }, sessionId);
+          }
+          const waitForAfter = typeof click === "object" && click.waitForAfter;
+          if (waitForAfter) {
+            const { result: ready } = await client.send("Runtime.evaluate", {
+              returnByValue: true,
+              awaitPromise: true,
+              expression: `(async () => {
+                const deadline = Date.now() + ${timeout};
+                do {
+                  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                  const element = document.querySelector(${JSON.stringify(waitForAfter)});
+                  const rect = element?.getBoundingClientRect();
+                  if (rect && rect.width > 0 && rect.height > 0) return true;
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+                } while (Date.now() < deadline);
+                return false;
+              })()`,
+            }, sessionId);
+            if (!ready.value) throw new Error(`trustedClicks: click on ${selector} did not reveal ${waitForAfter}`);
           }
         }
         for (const swipe of scenario.touchSwipes ?? []) {
@@ -590,8 +627,14 @@ export async function measureRenderedPages(scenarios) {
           const code = typeof keypress === "string" ? key : keypress.code ?? key;
           const keyCode = typeof keypress === "string" ? (key === "Tab" ? 9 : key === "Escape" ? 27 : 0) : keypress.keyCode ?? 0;
           const modifiers = typeof keypress === "string" ? 0 : keypress.shift ? 8 : 0;
-          await client.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
-          await client.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers }, sessionId);
+          const keyPayload = { key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers };
+          const text = key === " " ? " " : key === "Enter" ? "\r" : undefined;
+          await client.send("Input.dispatchKeyEvent", {
+            type: "keyDown",
+            ...keyPayload,
+            ...(text === undefined ? {} : { text, unmodifiedText: text }),
+          }, sessionId);
+          await client.send("Input.dispatchKeyEvent", { type: "keyUp", ...keyPayload }, sessionId);
         }
         for (const viewport of scenario.viewportChanges ?? []) {
           await client.send("Emulation.setDeviceMetricsOverride", {

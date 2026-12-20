@@ -281,7 +281,7 @@ export function GenerationPanel({
 
       {jobInFlight && !flightOpen ? (
         <div className="mt-3 flex justify-center">
-          <Btn ref={launcherRef} size="sm" variant="outline" onClick={() => setFlightOpen(true)}>
+          <Btn ref={launcherRef} size="sm" variant="outline" data-voom-flight-launcher="" onClick={() => setFlightOpen(true)}>
             <Icon name="spark" size={13} /> Play VOOM Flight while MARA works
           </Btn>
         </div>

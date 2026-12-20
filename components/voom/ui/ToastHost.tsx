@@ -40,7 +40,7 @@ export function ToastHost() {
   const visible = toasts.slice(0, MAX_VISIBLE_TOASTS);
   const waiting = toasts.length - visible.length;
   return (
-    <div className="voom-toast-host" aria-live="polite" aria-relevant="additions">
+    <div className="voom-toast-host" data-dialog-live-region="" aria-live="polite" aria-relevant="additions">
       {visible.map((t) => (
         // Keyed by seq: a repeat remounts the toast, which restarts its expiry
         // and lets assistive technology announce the repeated message again.
