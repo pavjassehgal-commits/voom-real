@@ -28,6 +28,7 @@ const PLAN_ENTRY = `
   import { PlanWorkspace } from "@/components/voom/operating/PlanWorkspace";
   import { EMPTY_SNAPSHOT } from "@/lib/voom/workflow/read";
 
+  const fixture = window.__planFixture ?? {};
   const item = {
     draftId: "p-1", contentVersion: 1, channel: "instagram", channelLabel: "Instagram",
     contentType: "post", contentTypeLabel: "Post", sourceLabel: "Marketing Plan",
@@ -38,15 +39,18 @@ const PLAN_ENTRY = `
     description: "", script: [], format: "post", hasMedia: false, mediaStatus: null,
     mediaPreviewUrl: null, mediaMimeType: null, caption: "Original caption", connectionReady: false,
   };
-  const snapshot = {
+  const firstItem = { ...item, ...(fixture.item ?? {}) };
+  const baseSnapshot = {
     ...EMPTY_SNAPSHOT, today: "2035-03-11", planId: "plan-1", planValidFrom: "2035-03-10",
     planValidUntil: "2035-03-17", mode: "assisted", selectedChannels: ["instagram"],
-    planDraftIds: ["p-1"], items: [item],
+    planDraftIds: ["p-1"], items: [firstItem],
   };
+  const snapshot = { ...baseSnapshot, ...(fixture.snapshot ?? {}) };
+  const uncoveredDates = fixture.uncoveredDates ?? ["2035-03-13"];
   window.__snapshot = snapshot;
   createRoot(document.getElementById("root")).render(
     <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
-      <div className="min-h-screen bg-bg text-text"><PlanWorkspace initial={snapshot} ownerId="owner-a" uncoveredDates={["2035-03-13"]} /></div>
+      <div className="min-h-screen bg-bg text-text"><PlanWorkspace initial={snapshot} ownerId="owner-a" uncoveredDates={uncoveredDates} campaignsInUse={fixture.campaignsInUse ?? false} /></div>
     </Providers>,
   );
 `;
@@ -132,8 +136,9 @@ const ON_START = `
     document.documentElement.classList.add("voom-shell");
     document.body.classList.add("voom-shell");
     await __waitFor(() => [...document.querySelectorAll("header button")]
-      .some((button) => /^(Replenish plan|Build plan)$/.test(button.textContent.trim()) && !button.disabled),
-      5000, "Plan did not finish loading its weekly note");
+      .some((button) => /^(Replenish plan|Build plan)$/.test(button.textContent.trim()) && !button.disabled)
+      && !document.querySelector("#one-off-posts")?.textContent.includes("Updating"),
+      5000, "Plan did not finish loading its weekly note and one-off summary");
   };
   window.__openPlanItem = async () => {
     await __planReady();
@@ -150,6 +155,10 @@ const ON_START = `
     await __waitFor(() => document.querySelector('[role="dialog"] button')?.getAttribute("aria-label") === "Close plan item", 3000, "Plan dialog close control missing");
   };
 `;
+
+function withPlanFixture(fixture) {
+  return `${ON_START}\nwindow.__planFixture = ${JSON.stringify(fixture)};`;
+}
 
 const html = withClientBundle(await documentFrom('<div id="root"></div>'), buildClientBundle(PLAN_ENTRY));
 let browserChecked = false;
@@ -187,9 +196,13 @@ test("Phase 4B corrective — Plan primary action is usable at 320, 390 and desk
     screenshot: `artifacts/phase4b-corrective/${name}.png`,
     evaluate: `(async()=>{
       await __planReady();
-      const button=[...document.querySelectorAll('header button')].find(value=>/^(Replenish plan|Build plan)$/.test(value.textContent.trim()));
+      await __waitFor(()=>!document.querySelector('#weekly-review'),3000,'empty weekly review was not removed');
+      const button=document.querySelector('[data-plan-primary]');
       const parent=button.parentElement.getBoundingClientRect(),rect=button.getBoundingClientRect();
-      return {enabled:!button.disabled,label:button.textContent.trim(),buttonWidth:Math.round(rect.width),actionRowWidth:Math.round(parent.width),fullWidth:rect.width>=parent.width-1,hasOverflow:document.documentElement.scrollWidth>innerWidth,buildHint:document.getElementById('plan-build-hint')?.textContent.trim()||null};
+      const oneOff=document.querySelector('#one-off-posts')?.closest('details');
+      const settings=document.querySelector('details:not(:has(#one-off-posts))');
+      const note=document.querySelector('[aria-label="Week in words"]');
+      return {enabled:!button.disabled,label:button.textContent.trim(),buttonWidth:Math.round(rect.width),actionRowWidth:Math.round(parent.width),fullWidth:rect.width>=parent.width-1,hasOverflow:document.documentElement.scrollWidth>innerWidth,buildHint:document.getElementById('plan-build-hint')?.textContent.trim()||null,primaryCount:document.querySelectorAll('[data-plan-primary]').length,oneOffCollapsed:oneOff?.open===false,settingsCollapsed:settings?.open===false,notePreservesExisting:note?.textContent.includes('existing posts and credits stay unchanged')};
     })()`,
   })));
   if (!results) return;
@@ -198,10 +211,74 @@ test("Phase 4B corrective — Plan primary action is usable at 320, 390 and desk
     assert.equal(result.evaluate.enabled, true, `${result.name}: saved weekly note unlocks the plan action`);
     assert.equal(result.evaluate.hasOverflow, false, `${result.name}: page fits the viewport`);
     assert.equal(result.evaluate.buildHint, null, `${result.name}: no stale disabled explanation after note load`);
+    assert.equal(result.evaluate.primaryCount, 1, `${result.name}: exactly one primary next action`);
+    assert.equal(result.evaluate.oneOffCollapsed, true, `${result.name}: standalone posts do not displace the plan`);
+    assert.equal(result.evaluate.settingsCollapsed, true, `${result.name}: secondary plan details stay out of the first view`);
+    assert.equal(result.evaluate.notePreservesExisting, true, `${result.name}: the note remains confined to new ideas and credits are unchanged`);
   }
   for (const result of results.filter((entry) => entry.innerWidth < 640)) {
     assert.equal(result.evaluate.fullWidth, true, `${result.name}: primary action fills the mobile action row (${JSON.stringify(result.evaluate)})`);
   }
+});
+
+test("Plan progress changes its single next action from setup through review and a ready week", { timeout: 90000 }, async (t) => {
+  const cases = [
+    { name: "setup", state: "setup", action: "Choose channels", fixture: { snapshot: { selectedChannels: [], planId: null, planDraftIds: [], items: [] }, uncoveredDates: [] } },
+    { name: "start", state: "start", action: "Build plan", fixture: { snapshot: { selectedChannels: ["instagram"], planId: null, planDraftIds: [], items: [] }, uncoveredDates: [] } },
+    { name: "attention", state: "attention", action: "Review issues", fixture: { item: { status: "failed", failedStage: "media" }, uncoveredDates: [] } },
+    { name: "review", state: "review", action: "Review posts", fixture: { item: { wordsReviewPending: true }, uncoveredDates: [] } },
+    { name: "gaps", state: "gaps", action: "Replenish plan", fixture: { uncoveredDates: ["2035-03-13"] } },
+    { name: "media", state: "media", action: "View your week", fixture: { item: { status: "waiting_for_media" }, uncoveredDates: [] } },
+    { name: "ready", state: "ready", action: "Replenish plan", fixture: { item: { status: "scheduled", queueStatus: "scheduled", approvalGranted: true }, uncoveredDates: [] } },
+  ];
+  const results = await render(t, cases.map((scenario) => ({
+    name: `progress-${scenario.name}`, html, width: 390, height: 844,
+    onDocumentStart: withPlanFixture(scenario.fixture),
+    evaluate: `(async()=>{
+      const root=await __waitFor(()=>document.querySelector('[data-plan-progress]'),5000,'progress header missing');
+      const action=await __waitFor(()=>{const button=root.querySelector('[data-plan-primary]');return button&&button.textContent.trim()==='${scenario.action}'&&!button.disabled?button:null},5000,'state-specific action did not become ready');
+      await __waitFor(()=>!document.querySelector('#weekly-review'),3000,'empty review section remained visible');
+      const oneOff=document.querySelector('#one-off-posts')?.closest('details');
+      return {state:root.getAttribute('data-plan-progress'),label:action.textContent.trim(),primaryCount:root.querySelectorAll('[data-plan-primary]').length,buildActionCount:[...root.querySelectorAll('button')].filter(button=>/^(Build plan|Replenish plan)$/.test(button.textContent.trim())).length,oneOffCollapsed:oneOff?.open===false,settingsCollapsed:[...root.querySelectorAll('details')].some(details=>!details.open&&!details.querySelector('#one-off-posts'))};
+    })()`,
+  })));
+  if (!results) return;
+  for (const [index, result] of results.entries()) {
+    assertClean(result, `progress-${cases[index].name}`);
+    assert.equal(result.evaluate.state, cases[index].state);
+    assert.equal(result.evaluate.label, cases[index].action);
+    assert.equal(result.evaluate.primaryCount, 1, `${cases[index].name}: one primary action`);
+    assert.equal(result.evaluate.oneOffCollapsed, true, `${cases[index].name}: one-off list stays collapsed`);
+    assert.equal(result.evaluate.settingsCollapsed, true, `${cases[index].name}: secondary details stay collapsed`);
+    if (cases[index].name === "start") assert.equal(result.evaluate.buildActionCount, 1, "empty state has no duplicate Build button");
+  }
+});
+
+test("collapsed Plan details retain timezone and navigation without surfacing unused campaign discovery", { timeout: 60000 }, async (t) => {
+  const scenarios = [false, true].map((campaignsInUse) => ({
+    name: campaignsInUse ? "plan-details-with-campaign-history" : "plan-details-no-campaign-history",
+    html, width: 390, height: 844,
+    onDocumentStart: withPlanFixture({ campaignsInUse }),
+    evaluate: `(async()=>{
+      await __planReady();
+      const details=[...document.querySelectorAll('details')].find(element=>element.querySelector('#plan-mix'));
+      const startsCollapsed=details?.open===false;
+      details.open=true;await __sleep(50);
+      return {startsCollapsed,copy:details.textContent.replace(/\\s+/g,' ').trim(),links:[...details.querySelectorAll('a')].map(link=>({text:link.textContent.trim(),href:link.getAttribute('href')}))};
+    })()`,
+  }));
+  const results = await render(t, scenarios);
+  if (!results) return;
+  for (const result of results) assertClean(result, result.name);
+  for (const result of results) {
+    assert.equal(result.evaluate.startsCollapsed, true, `${result.name}: secondary information is initially tucked away`);
+    assert.ok(result.evaluate.copy.includes("Asia/Dubai"), `${result.name}: the plan timezone remains available`);
+    assert.ok(["Today", "Approvals", "Content Calendar"].every(label => result.evaluate.links.some(link => link.text === label)), `${result.name}: the established destinations remain available`);
+    assert.match(result.evaluate.copy, /never duplicated/i, `${result.name}: cadence still explains that existing date items are reused`);
+  }
+  assert.equal(results[0].evaluate.links.some(link => link.text === "Campaigns" || link.text === "Email Flows"), false, "unused email surfaces are not rediscovered for owners without history");
+  assert.equal(results[1].evaluate.links.some(link => link.text === "Campaigns"), true, "owners with campaign history retain their campaign route");
+  assert.equal(results[1].evaluate.links.some(link => link.text === "Email Flows"), true, "owners with campaign history retain their email-flow route");
 });
 
 test("Plan weekly-note edits keep the primary action disabled with an adjacent reason", { timeout: 60000 }, async (t) => {
@@ -211,7 +288,8 @@ test("Plan weekly-note edits keep the primary action disabled with an adjacent r
     evaluate: `(async()=>{
       await __planReady();
       const action=[...document.querySelectorAll('header button')].find(button=>button.textContent.includes('Replenish plan'));
-      const note=document.querySelector('#plan-weekly-note');
+      [...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Edit note').click();
+      const note=await __waitFor(()=>document.querySelector('#plan-weekly-note'),2000,'weekly note editor did not open');
       __setText(note,note.value+' Consider a non-coffee option.');
       await __waitFor(()=>action.disabled&&document.getElementById('plan-build-hint')?.textContent.includes('Save the weekly note'),2000,'unsaved note did not guard Replenish');
       return {disabled:action.disabled,hint:document.getElementById('plan-build-hint').textContent.trim(),liveRegion:document.getElementById('plan-build-hint').getAttribute('role'),writes:window.__fetchLog.filter(call=>call.method!=='GET').length};
@@ -257,17 +335,25 @@ test("unsaved Plan words stay open after Escape and require an explicit discard 
       const dialog=document.querySelector('[role="dialog"]'),caption=[...dialog.querySelectorAll('textarea')].find(field=>field.value==='Original caption');
       __setText(caption,'Unsaved browser edit');
       await __waitFor(()=>[...dialog.querySelectorAll('button')].some(button=>button.textContent.trim()==='Save words'&&!button.disabled),2000,'sticky Save words action not updated');
+      const background=document.createElement('button');background.textContent='Background-only action';background.style.cssText='position:fixed;left:0;top:0;width:40px;height:40px;z-index:1';document.body.appendChild(background);
+      let backgroundActivations=0;background.addEventListener('click',()=>backgroundActivations++);
+      const hit=document.elementFromPoint(8,8),backgroundCovered=hit!==background;
+      hit.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+      await __waitFor(()=>dialog.innerText.includes('Unsaved word changes will be discarded'),2000,'backdrop tap did not stay inside the dirty editor');
+      const backgroundUntouched=backgroundActivations===0&&Boolean(document.querySelector('[role="dialog"]'));
       document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       await __waitFor(()=>dialog.innerText.includes('Unsaved word changes will be discarded'),2000,'close confirmation did not appear');
       await __sleep(250);
       const discard=[...dialog.querySelectorAll('button')].find(button=>button.textContent.trim()==='Discard changes');
-      return {dialogStayedOpen:Boolean(document.querySelector('[role="dialog"]')),prompt:dialog.innerText.includes('Unsaved word changes will be discarded'),focusMovedToKeepEditing:document.activeElement.textContent.trim()==='Keep editing',saveAction:[...dialog.querySelectorAll('button')].some(button=>button.textContent.trim()==='Save words'),writes:window.__fetchLog.filter(call=>call.method==='POST').length,blocked:window.__blockedRequests,caption:caption.value,discardColor:getComputedStyle(discard).color,discardBg:getComputedStyle(discard).backgroundColor};
+      return {dialogStayedOpen:Boolean(document.querySelector('[role="dialog"]')),backgroundCovered,backgroundUntouched,prompt:dialog.innerText.includes('Unsaved word changes will be discarded'),focusMovedToKeepEditing:document.activeElement.textContent.trim()==='Keep editing',saveAction:[...dialog.querySelectorAll('button')].some(button=>button.textContent.trim()==='Save words'),writes:window.__fetchLog.filter(call=>call.method==='POST').length,blocked:window.__blockedRequests,caption:caption.value,discardColor:getComputedStyle(discard).color,discardBg:getComputedStyle(discard).backgroundColor};
     })()`,
   }]);
   if (!result) return;
   assertClean(result, "plan-item-unsaved-close-390");
   assert.equal(result.evaluate.dialogStayedOpen, true);
   assert.equal(result.evaluate.prompt, true);
+  assert.equal(result.evaluate.backgroundCovered, true, "the dialog backdrop is the hit target above the page");
+  assert.equal(result.evaluate.backgroundUntouched, true, "a backdrop tap never activates the page behind the dirty editor");
   assert.equal(result.evaluate.focusMovedToKeepEditing, true);
   assert.equal(result.evaluate.saveAction, false, "confirmation replaces the normal footer actions");
   assert.equal(result.evaluate.discardColor, "rgb(192, 53, 45)", "discard remains high-contrast on the light footer");

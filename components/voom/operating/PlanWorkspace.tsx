@@ -21,7 +21,7 @@ import { planNoteWeek } from "@/lib/voom/workflow/weekly-note";
 import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
 import type { PlanReplenishOutcome } from "@/lib/voom/workflow/marketing-plan";
 import { ChannelPill, QuietState } from "@/components/voom/workspace/ui";
-import { BTN, ChannelGlyph, PageHeader, StatCard, StatusChip } from "@/components/voom/redesign/ui";
+import { BTN, ChannelGlyph, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/workflow/presentation";
 import { cx } from "@/lib/voom/cx";
@@ -191,57 +191,78 @@ export function PlanWorkspace({
     && (statusFilter === "all" || stateGroup(item.status) === statusFilter));
   const statusOptions = [...new Set(snapshot.items.map((item) => stateGroup(item.status)))];
   const selected = openId ? snapshot.items.find((item) => item.draftId === openId) ?? null : null;
-  const closePlanItem = useCallback(() => setOpenId(null), []);
-  const buildLabel = busy
+  const closePlanItem = useCallback(() => setOpenId(null), [setOpenId]);
+  const progress = derivePlanProgress({
+    selectedChannels: snapshot.selectedChannels.length,
+    plannedItems: snapshot.items.length,
+    attention: needAttention,
+    review: waitingOnYou,
+    openDays: uncoveredInHorizon.length,
+    mediaWaits,
+  });
+  const needsSavedNote = progress.action === "build" || progress.action === "replenish";
+  const primaryLabel = busy
     ? "Building…"
-    : noteReady !== noteWeek && noteStatus === "loading"
+    : needsSavedNote && noteReady !== noteWeek && noteStatus === "loading"
       ? "Checking note…"
-      : outcome?.state === "already_up_to_date"
-        ? "✓ Plan up to date"
-        : snapshot.items.length
-          ? "Replenish plan"
-          : "Build plan";
-  const noteBlockedHint = noteReady === noteWeek
+      : progress.action === "settings"
+        ? "Choose channels"
+        : progress.action === "build"
+          ? "Build plan"
+          : progress.action === "attention"
+            ? "Review issues"
+            : progress.action === "review"
+              ? "Review posts"
+              : progress.action === "view"
+                ? "View your week"
+                : "Replenish plan";
+  const noteBlockedHint = !needsSavedNote || noteReady === noteWeek
     ? ""
     : noteStatus === "loading"
       ? "Checking this week’s note…"
       : noteStatus === "error"
         ? "Reload the weekly note before building or replenishing."
         : "Save the weekly note before building or replenishing.";
+  function runPrimaryAction() {
+    if (progress.action === "build" || progress.action === "replenish") { void build(cadence); return; }
+    if (progress.action === "settings") { router.push("/app/settings"); return; }
+    const entry = progress.action === "attention" ? attentionModel.problems[0]
+      : progress.action === "review" ? attentionModel.approvals[0]
+        : null;
+    if (entry?.draftId && snapshot.items.some((item) => item.draftId === entry.draftId)) {
+      setOpenId(entry.draftId);
+      return;
+    }
+    if (entry?.href && entry.href !== "/app/plan") { router.push(entry.href); return; }
+    const target = document.getElementById(progress.action === "review" ? "weekly-review" : "plan-week")
+      ?? document.getElementById("plan-week");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    target?.focus({ preventScroll: true });
+  }
   // Track A8a: "Create post" leads to the one Create screen (a post outside the plan).
   const addContent = () => router.push(oneOffCreateHref());
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-plan-progress={progress.state}>
       {attentionError && <p role="alert">{attentionError} <button type="button" onClick={() => void reader.refresh()} className="underline">Retry attention</button></p>}
       {attentionPending && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
       {busy ? <WaitingMessage set="plan" className="mt-1 mb-1" /> : null}
       <PageHeader
-        title="Your next 7 days, planned."
-        subtitle={snapshot.items.length
-          ? "One plan across every channel. Review it, edit it, or let MARA replenish it."
-          : "One plan across every channel. Build it, review it, or let MARA replenish it."}
+        title="Your marketing plan"
+        subtitle={progress.description}
         actions={<div className="flex w-full min-w-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
           <span className="voom-card flex w-full min-w-0 items-center gap-3 px-4 py-2.5 sm:w-auto">
             <Icon name="cal" size={18} className="shrink-0 text-text-2" />
-            <span className="min-w-0"><span className="block break-words text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} post{snapshot.items.length === 1 ? "" : "s"} · {modeLabel(snapshot.mode)} · {snapshot.timeZone.replace("_", " ")}</span></span>
+            <span className="min-w-0"><span className="block break-words text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} planned post{snapshot.items.length === 1 ? "" : "s"}</span></span>
           </span>
-          <button type="button" className={cx(BTN.primary, "w-full sm:w-auto")} disabled={busy || noteReady !== noteWeek} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{buildLabel}</button>
+          {progress.action === "settings"
+            ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "w-full sm:w-auto")}><Icon name="settings" size={14} />Choose channels</Link>
+            : <button type="button" data-plan-primary="" className={cx(BTN.primary, "w-full sm:w-auto")} disabled={busy || (needsSavedNote && noteReady !== noteWeek)} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
           {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 sm:max-w-[19rem]">{noteBlockedHint}</p>}
         </div>}
       />
 
-      <OneOffPlanPosts key={`one-off:${ownerId}`} ownerId={ownerId} timeZone={snapshot.timeZone} />
-
-      <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} onStatusChange={setNoteStatus} />
-      <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
-
-      {snapshot.selectedChannels.length === 0 && (
-        <div role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">
-          <p className="font-semibold">Choose your marketing channels</p>
-          <p className="mt-0.5 text-text-2">Select at least one social channel before building your plan. <Link href="/app/settings" className="font-semibold underline">Update channel preferences</Link>.</p>
-        </div>
-      )}
+      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
 
       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}
       {snapshot.selectedChannels.includes("linkedin") && channelReadiness.find((entry) => entry.channel === "linkedin")?.connected === false && (
@@ -261,7 +282,7 @@ export function PlanWorkspace({
           were created, and only the media waits for the owner's decision. */}
       {spendNotice && <p role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">{spendNotice}</p>}
 
-      <div className="mb-5 flex min-w-0 flex-wrap items-center gap-2.5">
+      {snapshot.items.length > 0 && <div className="mb-4 flex min-w-0 flex-wrap items-center gap-2.5">
         <div className="flex rounded-full border border-line bg-surface p-1" role="group" aria-label="Plan layout">
           {(["week", "list"] as const).map((mode) => (
             <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)}
@@ -280,27 +301,16 @@ export function PlanWorkspace({
           <option value="all">Status: All</option>
           {statusOptions.map((group) => <option key={group} value={group}>{STATE_GROUP_LABELS[group]}</option>)}
         </select>
-      </div>
+      </div>}
 
-      {view === "week" && (
-        <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <StatCard icon="cal" value={snapshot.items.length} label="Planned posts" tone="brand" />
-          <StatCard icon="warn" value={uncoveredInHorizon.length} label="Days with no content" tone="coral" note={uncoveredInHorizon.length ? <span className="text-[var(--coral)]">Need your attention</span> : undefined} />
-          <StatCard icon="checkCircle" value={attentionPending || attentionError ? "—" : waitingOnYou} label="Waiting on you" tone="blue" note={mediaWaits ? <span className="font-normal text-text-2">{mediaWaits} waiting for media · no action needed</span> : undefined} />
-          <StatCard icon="bolt" value={attentionPending || attentionError ? "—" : needAttention} label="Need attention" tone={needAttention ? "coral" : "green"} />
-        </div>
-      )}
-
-      <section className="voom-card min-w-0 p-4 sm:p-5" aria-labelledby="plan-title">
+      <section id="plan-week" tabIndex={-1} className="voom-card min-w-0 scroll-mt-20 p-4 sm:p-5" aria-labelledby="plan-title">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="plan-title" className="text-[17px] font-semibold text-text">Seven-day plan · {horizonLabel}</h2>
           {mix.length > 0 && <div className="flex flex-wrap gap-1.5">{mix.map((entry) => <ChannelPill key={entry.key} channel={entry.channel} format={entry.format} dense />)}</div>}
         </div>
         {!snapshot.items.length ? (
-          <QuietState icon="spark" title="Build your rolling marketing plan">
-            <p>Voom creates one executable item per slot for the next 7 days, starting today, using your brand, goal and chosen posting frequency.</p>
-            <p className="mt-1.5 text-text-3">{replenishPlanDescription(snapshot.mode)}</p>
-            <div className="mt-4"><button type="button" className={BTN.primary} disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />{busy ? "Building your plan…" : "Build plan"}</button></div>
+          <QuietState icon="spark" title="Your week will appear here">
+            <p>Build your plan to see each day’s posts.</p>
           </QuietState>
         ) : view === "week" ? (
           <div className="min-w-0">
@@ -324,7 +334,6 @@ export function PlanWorkspace({
                           <Icon name="warn" size={18} className="mx-auto text-[var(--coral)]" />
                           <p className="mt-1.5 text-[12.5px] font-medium text-[var(--coral)]">No content planned</p>
                           <button type="button" onClick={addContent} className="mt-2 w-full rounded-[10px] border border-[var(--brand-line)] bg-surface px-2 py-1.5 text-[12.5px] font-semibold text-[var(--brand-ink)]">Create post</button>
-                          <button type="button" disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence)} className="mt-1.5 w-full text-[12.5px] font-semibold text-[var(--coral)] hover:underline">Fill with MARA</button>
                         </div>
                       ) : (
                         <button type="button" onClick={addContent} className="grid min-h-[96px] place-items-center rounded-[14px] border border-dashed border-line-2 text-[12.5px] text-text-2 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]">
@@ -373,7 +382,11 @@ export function PlanWorkspace({
         )}
       </section>
 
-      <div className="mt-5 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
+      <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
+
+      <details className="mt-4 rounded-[16px] border border-line bg-surface px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><span>Plan details and settings</span><Icon name="chevD" size={14} /></summary>
+        <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
         <section className="voom-card p-5 sm:p-6" aria-labelledby="plan-mix">
           <h2 id="plan-mix" className="text-[16px] font-semibold text-text">This week’s mix</h2>
           <Link href="/app/settings" className="text-sm font-semibold text-brand underline">Update channel preferences</Link>
@@ -401,30 +414,53 @@ export function PlanWorkspace({
           <p className="mt-1 text-[13.5px] leading-relaxed text-text-2">{replenishPlanDescription(snapshot.mode)}</p>
           <div id="plan-frequency" className="mt-4 flex flex-wrap gap-2">
             {CADENCES.map((value) => (
-              <button key={value} type="button" disabled={busy || noteReady !== noteWeek} onClick={() => { setCadence(value); void build(value); }} aria-pressed={value === cadence}
+              <button key={value} type="button" disabled={busy} onClick={() => setCadence(value)} aria-pressed={value === cadence}
                 className={cx("rounded-full border px-3.5 py-1.5 text-[13.5px] font-semibold transition disabled:opacity-50",
                   value === cadence ? "border-transparent voom-create-btn text-white" : "border-line bg-surface text-text-2 hover:border-[var(--brand-line)] hover:text-text")}>
                 {CADENCE_LABELS[value]}
               </button>
             ))}
           </div>
-          <p className="mt-3 text-[12.5px] leading-relaxed text-text-3">Changing this changes how many items Voom keeps ready in the next 7 days. Existing items for a date are reused, never duplicated.</p>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-text-3">Choose a rhythm, then use the main action above to apply it. It sets how many items Voom keeps ready in the next seven days; existing items for a date are reused, never duplicated.</p>
           {snapshot.planGoal && <p className="mt-3 text-[13px] text-text-2"><b className="font-semibold text-text">Goal:</b> {snapshot.planGoal}</p>}
         </section>
-      </div>
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-text-2">
+          Times use {snapshot.timeZone.replaceAll("_", " ")}. Plan posts also appear in{" "}
+          <Link href="/app/today" className="font-semibold underline">Today</Link>,{" "}
+          <Link href="/app/approvals" className="font-semibold underline">Approvals</Link> and the{" "}
+          <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold underline">Content Calendar</Link>.
+        </p>
+        {featureVisible("campaigns", campaignsInUse) && <p className="mt-2 text-sm leading-relaxed text-text-2">Email keeps its own cadence in{" "}
+          <Link href="/app/campaigns" className="font-semibold underline">Campaigns</Link> and{" "}
+          <Link href="/app/automations" className="font-semibold underline">Email Flows</Link>; it never fills a social slot.
+        </p>}
+      </details>
 
-      <p className="mt-5 text-[13px] leading-relaxed text-text-3">
-        Every item above is the real item Voom will execute — produce, review, approve, schedule and publish it from here. It appears identically in{" "}
-        <Link href="/app/today" className="font-semibold text-[var(--brand-ink)] hover:underline">Today</Link>,{" "}
-        <Link href="/app/approvals" className="font-semibold text-[var(--brand-ink)] hover:underline">Approvals</Link> and the{" "}
-        <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold text-[var(--brand-ink)] hover:underline">Content Calendar</Link>.
-        {featureVisible("campaigns", campaignsInUse) && <> Email keeps its own cadence in <Link href="/app/campaigns" className="font-semibold text-[var(--brand-ink)] hover:underline">Campaigns</Link> and{" "}
-        <Link href="/app/automations" className="font-semibold text-[var(--brand-ink)] hover:underline">Email Flows</Link> — it never fills a social slot.</>}
-      </p>
+      <OneOffPlanPosts key={`one-off:${ownerId}`} ownerId={ownerId} timeZone={snapshot.timeZone} />
 
       {selected && <PlanItemDialog key={`${ownerId}:${selected.draftId}`} item={selected} ownerId={ownerId} mode={snapshot.mode} timeZone={snapshot.timeZone} onClose={closePlanItem} onChanged={refresh} />}
     </div>
   );
+}
+
+type PlanProgressAction = "settings" | "build" | "attention" | "review" | "view" | "replenish";
+
+function derivePlanProgress(input: {
+  selectedChannels: number;
+  plannedItems: number;
+  attention: number;
+  review: number;
+  openDays: number;
+  mediaWaits: number;
+}): { state: string; action: PlanProgressAction; description: string } {
+  if (!input.selectedChannels) return { state: "setup", action: "settings", description: "Choose where you want to post to get started." };
+  if (!input.plannedItems) return { state: "start", action: "build", description: "Add optional context for this week, then build your first plan." };
+  if (input.attention) return { state: "attention", action: "attention", description: `${input.attention} item${input.attention === 1 ? " needs" : "s need"} your attention. Review one to decide what to do next.` };
+  if (input.review) return { state: "review", action: "review", description: `${input.review} post${input.review === 1 ? " is" : "s are"} ready for your review.` };
+  if (input.openDays) return { state: "gaps", action: "replenish", description: `${input.openDays} day${input.openDays === 1 ? " is" : "s are"} open in your plan. Replenish to fill your week.` };
+  if (input.mediaWaits) return { state: "media", action: "view", description: `MARA is preparing ${input.mediaWaits === 1 ? "a visual" : `${input.mediaWaits} visuals`}. Your plan stays safe while it works.` };
+  return { state: "ready", action: "replenish", description: "Your next seven days are planned. Replenish when you want to add more." };
 }
 
 /** One plan item in the week grid; opening it shows the full item actions. */
@@ -518,7 +554,7 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
   },[requestClose]);
 
   return <div className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={event=>{if(event.target===event.currentTarget)requestClose();}}>
-    <div ref={dialogRef} tabIndex={-1} className="max-h-[88dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
+    <div ref={dialogRef} tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[88dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
       <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:px-6 sm:pt-6">
         <h2 id={titleId} tabIndex={-1} className="min-w-0 break-words font-display text-[18px] font-semibold tracking-tight text-text">{item.concept}</h2>
         <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><Icon name="x" size={14} /></button>
@@ -641,10 +677,6 @@ function formatWord(format: string): string {
   if (format === "story") return "Story";
   if (format === "short") return "Short";
   return "Video";
-}
-
-function modeLabel(mode: WorkflowSnapshot["mode"]): string {
-  return mode === "autopilot" ? "Autopilot" : mode === "assisted" ? "Assisted" : "Manual";
 }
 
 function shortDate(date: string): string {

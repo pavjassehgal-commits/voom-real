@@ -129,6 +129,7 @@ export function ModalShell({
   return (
     <div
       className="max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-[20px] border border-line bg-surface shadow-[var(--shadow-lg)]"
+      data-page-scroll-lock-scrollable=""
       style={{ maxWidth: maxWidth ?? (wide ? 640 : 480) }}
       data-escape-close={escapeToClose ? undefined : "false"}
     >

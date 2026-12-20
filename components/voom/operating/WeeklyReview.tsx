@@ -32,6 +32,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
   const pictures=selection.filter(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return row&&weeklyPictureRequired(row);}).length;
   const affordable=selection.every(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return !row||!weeklyPictureRequired(row)||(row.words!.entitled&&row.words!.remaining>=total);});
   const finalSelection=selection.filter(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return row&&!mediaErrors[seen.id]&&!finalApprovalUnavailable(row);});
+  if(!loading&&!error&&rows.length===0&&!pending&&!results.length)return null;
   async function execute(action:WeeklyAction){
     if(inFlight.current||pending)return;
     inFlight.current=true;
@@ -59,10 +60,10 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     }catch(reason){setError(reason instanceof Error?reason.message:'Status could not be verified.');}
     finally{inFlight.current=false;setBusy(false);}
   }
-  return <section aria-label="Weekly review" className="mb-6 min-w-0 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
+  return <section id="weekly-review" tabIndex={-1} aria-label="Weekly review" className="mb-5 min-w-0 scroll-mt-20 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
     <h2 className="text-lg font-semibold">Review your week</h2>
     <p className="mt-1 text-xs text-text-2">{weeklyPeriodLabel(period.today,period.until,period.timeZone)}</p>
-    <p className="mt-1 text-sm text-text-2">Read each post and tick the exact version you reviewed. Select up to 20 posts per request. Confirm words only, or explicitly request pictures. Final approval stays separate.</p>
+    <p className="mt-1 text-sm text-text-2">Select the posts you have reviewed. Final approval is always separate.</p>
     {loading&&<p role="status" className="mt-3 text-sm">Refreshing current versions…</p>}
     {error&&<p role="alert" className="mt-3 break-words text-sm text-red">{error}</p>}
     {pending&&<button type="button" disabled={busy} className={BTN.outline} onClick={()=>void verify()}>Check the previous request status</button>}
@@ -89,8 +90,8 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     {!loading&&rows.length===0&&!error&&<p className="mt-3 text-sm">Build your first week to review real posts here.</p>}
     <div className="mt-4 flex flex-wrap gap-3">
       <button type="button" disabled={busy||loading||!selection.length||Boolean(pending)} className={BTN.outline} onClick={()=>void execute('words')}>Approve selected words only ({selection.length})</button>
-      <button type="button" disabled={busy||loading||!selection.length||!pictures||!affordable||Boolean(pending)} className={BTN.primary} onClick={()=>setConfirm('pictures')}>Approve words and make {pictures} pictures · {total} credits</button>
-      <button type="button" disabled={busy||loading||!finalSelection.length||Boolean(pending)} className={BTN.primary} onClick={()=>setConfirm('approve')}>Final approve selected posts ({finalSelection.length})</button>
+      <button type="button" disabled={busy||loading||!selection.length||!pictures||!affordable||Boolean(pending)} className={BTN.outline} onClick={()=>setConfirm('pictures')}>Approve words and make {pictures} pictures · {total} credits</button>
+      <button type="button" disabled={busy||loading||!finalSelection.length||Boolean(pending)} className={BTN.outline} onClick={()=>setConfirm('approve')}>Final approve selected posts ({finalSelection.length})</button>
       <button type="button" disabled={busy} className={BTN.quiet} onClick={()=>void load()}>Refresh weekly status</button>
     </div>
     {!affordable&&selection.length>0&&<p className="mt-3 text-sm">These pictures require {total} credits and a plan that includes image generation. You can confirm words only or upload your own visuals.</p>}
@@ -103,6 +104,9 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       <div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={busy||!finalSelection.length} className={BTN.primary} onClick={()=>void execute('approve')}>Confirm final approval of {finalSelection.length} posts</button><button type="button" disabled={busy} className={BTN.outline} onClick={()=>setConfirm(null)}>Cancel</button></div>
     </div>}
     {results.length>0&&<div role="status" className="mt-4"><h3 className="font-semibold">Request results</h3><ul className="mt-2 space-y-2">{results.map(result=><li key={result.id} className="break-words text-sm"><b>{rows.find(row=>row.item.draftId===result.id)?.item.concept??result.id}: {result.state}</b> — {result.message}</li>)}</ul><p className="mt-2 text-sm text-text-2">Results describe this request. The current status above is authoritative; verify any failed or unknown item before another explicit request.</p></div>}
-    <p className="mt-4 text-sm text-text-2">Final bulk approval includes eligible Instagram posts only. Open other channels or excluded posts individually for their version, schedule and consent checks. Cancelled or expired versions require a saved new version and fresh review; weekly actions cannot revive them.</p>
+    <details className="mt-4 text-sm text-text-2">
+      <summary className="cursor-pointer font-semibold">About weekly actions</summary>
+      <p className="mt-2">Select up to 20 posts per request. Picture requests are explicit and do not grant final approval. Final bulk approval includes eligible Instagram posts only. Open other channels or excluded posts individually for their version, schedule and consent checks. Cancelled or expired versions require a saved new version and fresh review; weekly actions cannot revive them.</p>
+    </details>
   </section>;
 }

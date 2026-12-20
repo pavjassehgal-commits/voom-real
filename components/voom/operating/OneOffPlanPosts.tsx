@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { ChannelGlyph } from "@/components/voom/redesign/ui";
+import { Icon } from "@/components/voom/icons";
 import { useModal } from "@/lib/voom/modal";
 import type { ContentItem } from "@/lib/voom/content-library-core";
 import { oneOffTimeLabel } from "@/lib/voom/plan-one-off";
@@ -39,19 +40,30 @@ export function OneOffPlanPosts({ ownerId, timeZone }: { ownerId: string; timeZo
     return () => { active = false; invalidate(); window.removeEventListener("voom:data-changed", changed); };
   }, [refresh, invalidate]);
   const current = state?.ownerId === ownerId ? state : null;
-  return <section className="voom-card mb-5 min-w-0 p-5 sm:p-6" aria-labelledby="one-off-posts">
-    <h2 id="one-off-posts" className="text-[18px] font-semibold text-text">One-off posts</h2>
-    <p className="mt-1 text-sm text-text-2">Posts made in Create. Unscheduled drafts stay outside the dated week and do not fill marketing slots.</p>
-    {pending && <p role="status" className="mt-3 text-sm text-text-2">Updating one-off posts…</p>}
-    {error && <p role="alert" className="mt-3 text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry one-off posts</button></p>}
-    {!pending && !error && current?.items.length === 0 && <p className="mt-3 text-sm text-text-2">No active one-off posts. Your published posts remain in Library.</p>}
-    {!error && <ul className="mt-3 divide-y divide-line">
-      {current?.items.map(item => <li key={item.id} className="flex min-w-0 items-center gap-3 py-3">
-        <ChannelGlyph channel={item.channel} size={22} />
-        <div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.title}</p><p className="text-xs text-text-2">{item.typeLabel} · {item.stateLabel} · {oneOffTimeLabel(item, timeZone)}</p></div>
-        <button type="button" className="shrink-0 text-sm font-semibold underline" onClick={() => open(<UnifiedEditor draftId={item.id} kind={item.kind} onChanged={() => void refresh()} />)}>Open editor</button>
-      </li>)}
-    </ul>}
-    {current?.limited && <p className="mt-3 text-xs text-text-2">Showing up to 50 recent one-off posts per channel group. <Link href="/app/library" className="underline">View Library</Link></p>}
+  const preview = current?.items.slice(0, 3) ?? [];
+  const summary = pending ? 'Updating…' : error ? 'Could not load' : current?.items.length ? `${current.items.length} active` : 'None active';
+  return <section className="voom-card mb-5 min-w-0 p-4 sm:p-5" aria-labelledby="one-off-posts">
+    <details>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+        <span className="min-w-0"><span id="one-off-posts" role="heading" aria-level={2} className="block text-[16px] font-semibold text-text">One-off posts</span><span className="text-xs text-text-2">Created outside this week’s plan</span></span>
+        <span className="flex shrink-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-text-2">{summary}<Icon name="chevD" size={13} /></span>
+      </summary>
+      <div className="mt-3 border-t border-line pt-3">
+        <p className="text-sm text-text-2">These posts stay separate from your seven-day plan.</p>
+        {pending && <p role="status" className="mt-3 text-sm text-text-2">Updating one-off posts…</p>}
+        {error && <p role="alert" className="mt-3 text-sm">{error} <button type="button" className="underline" onClick={() => void refresh()}>Retry one-off posts</button></p>}
+        {!pending && !error && current?.items.length === 0 && <p className="mt-3 text-sm text-text-2">No active one-off posts. Your published posts remain in Library.</p>}
+        {!error && <ul className="mt-2 divide-y divide-line">
+          {preview.map(item => <li key={item.id} className="flex min-w-0 items-center gap-3 py-3">
+            <ChannelGlyph channel={item.channel} size={22} />
+            <div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.title}</p><p className="text-xs text-text-2">{item.typeLabel} · {item.stateLabel} · {oneOffTimeLabel(item, timeZone)}</p></div>
+            <button type="button" className="shrink-0 text-sm font-semibold underline" onClick={() => open(<UnifiedEditor draftId={item.id} kind={item.kind} onChanged={() => void refresh()} />)}>Open editor</button>
+          </li>)}
+        </ul>}
+        {(current?.items.length ?? 0) > preview.length || current?.limited
+          ? <p className="mt-3 text-xs text-text-2">Showing the 3 most recent. <Link href="/app/library" className="font-semibold underline">View all in Library</Link></p>
+          : <p className="mt-3 text-xs text-text-2"><Link href="/app/library" className="font-semibold underline">View in Library</Link></p>}
+      </div>
+    </details>
   </section>;
 }

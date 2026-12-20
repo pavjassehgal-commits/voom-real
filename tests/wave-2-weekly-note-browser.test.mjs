@@ -7,7 +7,7 @@ import {buildClientBundle} from './helpers/client-bundle.mjs';
 test('Plan weekly note saves, remounts and switches accounts on desktop and 375px phone',async t=>{
   const bundle=buildClientBundle(`
     import {createRoot} from 'react-dom/client';
-    import {createElement as h} from 'react';
+    import {Fragment, createElement as h, useEffect} from 'react';
     import {Providers} from './app/app/Providers.tsx';
     import {PlanWorkspace} from './components/voom/operating/PlanWorkspace.tsx';
     const saved={}; let owner='account-a',sequence=0;
@@ -30,7 +30,8 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
       return new Response(JSON.stringify(response),{headers:{'Content-Type':'application/json'}});
     };
     const root=createRoot(document.getElementById('root'));
-    window.__render=next=>{owner=next;sequence++;root.render(h(Providers,{key:sequence,initialOwnerId:owner,initialBusiness:{owner_user_id:owner}},h(PlanWorkspace,{ownerId:owner,initial:snapshot()})));};
+    function Revision({value}){useEffect(()=>{window.__renderedRevision=value;},[value]);return null;}
+    window.__render=next=>{owner=next;sequence++;const revision=sequence;root.render(h(Providers,{key:revision,initialOwnerId:owner,initialBusiness:{owner_user_id:owner}},h(Fragment,null,h(PlanWorkspace,{ownerId:owner,initial:snapshot()}),h(Revision,{value:revision}))));};
     window.__render(owner);
   `);
   const html=withClientBundle(await documentFrom('<div id="root"></div>'),bundle);
@@ -38,6 +39,7 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
     const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,30));}throw new Error('Timed out: '+predicate)};
     const field=()=>document.querySelector('#plan-weekly-note');
     const button=text=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text);
+    const primary=()=>document.querySelector('[data-plan-primary]');
     const type=text=>{const el=field();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,text);el.dispatchEvent(new Event('input',{bubbles:true}));};
     await wait(()=>field()&&!field().disabled&&button('Build plan')&&!button('Build plan').disabled);
     const optional=field().maxLength===800&&document.querySelector('label[for="plan-weekly-note"]').textContent.includes('Anything happening this week?');
@@ -47,17 +49,24 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
     const noGenerationOnEdit=window.__calls.every(c=>c.method!=='POST');
     button('Save weekly note').click();await wait(()=>document.getElementById('root').textContent.includes('Weekly note saved.'));
     const saveOnly=window.__calls.filter(c=>c.method==='PUT').length===1&&window.__calls.every(c=>c.method!=='POST');
-    window.__render('account-a');await wait(()=>field()&&!field().disabled&&field().value.startsWith('Terrace'));
+    const reloadRevision=window.__renderedRevision+1;window.__render('account-a');
+    await wait(()=>window.__renderedRevision===reloadRevision&&button('Edit note'));
+    button('Edit note').click();await wait(()=>field()&&!field().disabled&&field().value.startsWith('Terrace'));
     const reloaded=field().value;
-    window.__render('account-b');await wait(()=>field()&&!field().disabled&&field().value==='');
+    button('Done').click();await wait(()=>button('Edit note'));
+    const ownerBRevision=window.__renderedRevision+1;window.__render('account-b');
+    await wait(()=>window.__renderedRevision===ownerBRevision&&field()&&!field().disabled&&field().value==='');
     type('Account B offer');await wait(()=>!button('Save weekly note').disabled);button('Save weekly note').click();
     await wait(()=>document.getElementById('root').textContent.includes('Weekly note saved.'));
-    window.__render('account-a');await wait(()=>field()&&!field().disabled&&field().value===reloaded&&!button('Build plan').disabled);
-    button('Build plan').click();await wait(()=>window.__calls.some(c=>c.method==='POST'));
+    const returnARevision=window.__renderedRevision+1;window.__render('account-a');
+    await wait(()=>window.__renderedRevision===returnARevision&&button('Edit note')&&primary()&&!primary().disabled);
+    button('Edit note').click();await wait(()=>field()&&!field().disabled&&field().value===reloaded);
+    primary().click();await wait(()=>window.__calls.some(c=>c.method==='POST'));
     const build=window.__calls.find(c=>c.method==='POST');
     await wait(()=>!document.getElementById('root').textContent.includes('Building…'));
     type('   ');await wait(()=>!button('Save weekly note').disabled);button('Save weekly note').click();
-    await wait(()=>field().value==='');
+    await wait(()=>button('Edit note')&&document.getElementById('root').textContent.includes('Weekly note saved.'));
+    button('Edit note').click();await wait(()=>field()&&field().value==='');
     return {optional,dirtyBlocksBuild,noGenerationOnEdit,saveOnly,reloaded,build,empty:field().value,overflow:document.documentElement.scrollWidth>innerWidth,errors:[...document.querySelectorAll('[role="alert"]')].map(el=>el.textContent)};
   })()`}));
   if(process.env.VOOM_WEEKLY_NOTE_BROWSER_FIXTURE){

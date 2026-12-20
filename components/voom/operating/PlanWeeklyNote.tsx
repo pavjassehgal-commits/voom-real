@@ -2,6 +2,7 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {BTN, FORM} from '@/components/voom/redesign/ui';
+import {cx} from '@/lib/voom/cx';
 import {formatLocalDate} from '@/lib/voom/timezone';
 import {WEEKLY_NOTE_LIMIT, type PlanWeeklyNote as Note} from '@/lib/voom/workflow/weekly-note';
 
@@ -17,6 +18,7 @@ export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const alive = useRef(false);
   const dirty = saved !== null && note !== saved.note;
   const load = useCallback(async () => {
@@ -26,9 +28,10 @@ export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
       const body = await response.json();
       if (!alive.current) return;
       if (!response.ok || body.ownerId !== ownerId) throw new Error(body.error ?? 'The weekly note could not load.');
-      setSaved(body); setNote(body.note);
-    } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : 'The weekly note could not load.'); }
-    finally { if (alive.current) setBusy(false); }
+      setSaved(body); setNote(body.note); setExpanded(body.note.length === 0);
+    } catch (reason) {
+      if (alive.current) { setError(reason instanceof Error ? reason.message : 'The weekly note could not load.'); setExpanded(true); }
+    } finally { if (alive.current) setBusy(false); }
   }, [ownerId]);
   useEffect(() => {
     alive.current = true;
@@ -49,25 +52,38 @@ export function PlanWeeklyNote({ownerId, onReady, onStatusChange}: {
       const body = await response.json();
       if (!alive.current) return;
       if (!response.ok || body.ownerId !== ownerId) throw new Error(body.error ?? 'Your note could not be saved. Your typing is kept.');
-      setSaved(body); setNote(body.note); setMessage('Weekly note saved.');
+      setSaved(body); setNote(body.note); setMessage('Weekly note saved.'); setExpanded(false);
     } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : 'Your note could not be saved.'); }
     finally { if (alive.current) setBusy(false); }
   }
 
-  return <section aria-label="Week in words" className="voom-card mb-5 min-w-0 p-4 sm:p-5">
-    <h2 className="mb-3 text-sm font-semibold text-text-2">Stage 1 · The week in words</h2>
-    <label htmlFor="plan-weekly-note" className="block text-sm font-semibold">Anything happening this week? <span className="font-normal text-text-2">(optional)</span></label>
-    {saved && <p className="mt-1 text-xs text-text-2">{formatLocalDate(saved.week)} – {formatLocalDate(saved.until)}</p>}
-    <textarea id="plan-weekly-note" className={`${FORM.area} mt-2 w-full min-w-0`} rows={3} maxLength={WEEKLY_NOTE_LIMIT}
-      disabled={busy || !saved} value={note} onChange={event => {setNote(event.target.value); setMessage(''); onReady(null);}}
-      placeholder="Terrace opens Saturday. 20% off beans till Sunday." aria-describedby="plan-weekly-note-help" />
-    <p id="plan-weekly-note-help" className="mt-2 text-xs text-text-2">{note.length}/{WEEKLY_NOTE_LIMIT} · Save before Build or Replenish. The note applies to new ideas; saving it keeps existing posts and credits unchanged.</p>
-    <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" className={BTN.outline} disabled={busy || !saved || !dirty} onClick={() => void save()}>{busy ? 'Loading…' : 'Save weekly note'}</button>
-      {error && <button type="button" className={BTN.quiet} disabled={busy} onClick={() => void load()}>Reload saved note</button>}
+  const showSavedNote = Boolean(saved && !expanded && !error);
+  return <section aria-label="Week in words" className="voom-card mb-4 min-w-0 p-4 sm:p-5">
+    <div className="flex min-w-0 items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold text-text-2">This week’s context</h2>
+        <p className="mt-1 text-xs text-text-2">Optional note for new ideas{saved ? ` · ${formatLocalDate(saved.week)} – ${formatLocalDate(saved.until)}` : ''}</p>
+      </div>
+      {showSavedNote && <button type="button" className={BTN.outline} onClick={() => {setMessage(''); setExpanded(true);}}>Edit note</button>}
     </div>
-    {dirty && !busy && <p role="status" className="mt-2 text-xs text-text-2">Unsaved note. Save it before leaving or replenishing.</p>}
-    {message && <p role="status" className="mt-2 text-sm text-text-2">{message}</p>}
-    {error && <p role="alert" className="mt-2 text-sm text-red">{error}</p>}
+    {showSavedNote ? <>
+      <p className="mt-3 line-clamp-2 break-words text-sm text-text-2">{saved?.note || 'No extra context saved for this week.'}</p>
+      <p className="mt-1 text-xs text-text-3">New ideas only; existing posts and credits stay unchanged.</p>
+      {message && <p role="status" className="mt-2 text-sm text-text-2">{message}</p>}
+    </> : <>
+      <label htmlFor="plan-weekly-note" className="mt-3 block text-sm font-semibold">Anything happening this week? <span className="font-normal text-text-2">(optional)</span></label>
+      <textarea id="plan-weekly-note" className={`${FORM.area} mt-2 w-full min-w-0`} rows={3} maxLength={WEEKLY_NOTE_LIMIT}
+        disabled={busy || !saved} value={note} onChange={event => {setNote(event.target.value); setMessage(''); onReady(null);}}
+        placeholder="A launch, event or promotion…" aria-describedby="plan-weekly-note-help" />
+      <p id="plan-weekly-note-help" className="mt-2 text-xs text-text-2">{note.length}/{WEEKLY_NOTE_LIMIT} · Save before building or replenishing. Existing posts and credits stay unchanged.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={cx(dirty && !busy ? BTN.primary : BTN.outline, 'w-full sm:w-auto')} disabled={busy || !saved || !dirty} onClick={() => void save()}>{busy ? 'Loading…' : 'Save weekly note'}</button>
+        {saved && expanded && !dirty && !busy && <button type="button" className={BTN.quiet} onClick={() => setExpanded(false)}>Done</button>}
+        {error && <button type="button" className={BTN.quiet} disabled={busy} onClick={() => void load()}>Reload saved note</button>}
+      </div>
+      {dirty && !busy && <p role="status" className="mt-2 text-xs text-text-2">Unsaved note. Save it before building or replenishing.</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-red">{error}</p>}
+      {message && <p role="status" className="mt-2 text-sm text-text-2">{message}</p>}
+    </>}
   </section>;
 }

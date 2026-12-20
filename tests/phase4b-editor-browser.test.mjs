@@ -344,28 +344,50 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
         onDocumentStart: POST_ON_START,
         evaluate: `(async () => {
           const open = document.getElementById("open-btn");
+          const spacer = document.createElement("div");
+          spacer.style.height = "2400px";
+          document.body.appendChild(spacer);
+          window.scrollTo(0, 420);
+          await __sleep(60);
           const previous = {
             rootOverflow: document.documentElement.style.overflow,
             bodyOverflow: document.body.style.overflow,
             rootOverscroll: document.documentElement.style.overscrollBehavior,
             bodyOverscroll: document.body.style.overscrollBehavior,
+            bodyPosition: document.body.style.position,
+            bodyTop: document.body.style.top,
+            scrollY: window.scrollY,
           };
-          open.focus();
+          open.focus({ preventScroll: true });
+          const scrollBeforeOpen = window.scrollY;
           ${OPEN_POST}
           const locked = {
             rootOverflow: document.documentElement.style.overflow === "hidden",
             bodyOverflow: document.body.style.overflow === "hidden",
             rootOverscroll: document.documentElement.style.overscrollBehavior === "none",
             bodyOverscroll: document.body.style.overscrollBehavior === "none",
+            bodyFixed: document.body.style.position === "fixed",
+            bodyTopPreservesScroll: Math.abs(parseFloat(document.body.style.top) + scrollBeforeOpen) <= 1, bodyTopActual: document.body.style.top, scrollBeforeOpen, savedScrollY: previous.scrollY,
           };
+          const outsideTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+          document.body.dispatchEvent(outsideTouch);
+          const backgroundTouchBlocked = outsideTouch.defaultPrevented;
+          const modalTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+          document.querySelector('[role="dialog"] [data-page-scroll-lock-scrollable]').dispatchEvent(modalTouch);
+          const modalTouchAllowed = !modalTouch.defaultPrevented;
           document.querySelector('[role="dialog"] [data-modal-close]').click();
           await __waitFor(() => !document.querySelector('[role="dialog"]'), 3000, "editor close did not release the page lock");
           return {
             ...locked,
+            backgroundTouchBlocked,
+            modalTouchAllowed,
             restored: document.documentElement.style.overflow === previous.rootOverflow
               && document.body.style.overflow === previous.bodyOverflow
               && document.documentElement.style.overscrollBehavior === previous.rootOverscroll
-              && document.body.style.overscrollBehavior === previous.bodyOverscroll,
+              && document.body.style.overscrollBehavior === previous.bodyOverscroll
+              && document.body.style.position === previous.bodyPosition
+              && document.body.style.top === previous.bodyTop,
+            scrollRestored: Math.abs(window.scrollY - previous.scrollY) <= 1,
             focusReturned: document.activeElement === open,
           };
         })()`,
@@ -545,8 +567,8 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
 
   assertClean(scrollLock, "post-editor-scroll-lock-restores");
   assert.deepEqual(
-    { rootOverflow: scrollLock.evaluate.rootOverflow, bodyOverflow: scrollLock.evaluate.bodyOverflow, rootOverscroll: scrollLock.evaluate.rootOverscroll, bodyOverscroll: scrollLock.evaluate.bodyOverscroll, restored: scrollLock.evaluate.restored, focusReturned: scrollLock.evaluate.focusReturned },
-    { rootOverflow: true, bodyOverflow: true, rootOverscroll: true, bodyOverscroll: true, restored: true, focusReturned: true },
+    { rootOverflow: scrollLock.evaluate.rootOverflow, bodyOverflow: scrollLock.evaluate.bodyOverflow, rootOverscroll: scrollLock.evaluate.rootOverscroll, bodyOverscroll: scrollLock.evaluate.bodyOverscroll, bodyFixed: scrollLock.evaluate.bodyFixed, bodyTopPreservesScroll: scrollLock.evaluate.bodyTopPreservesScroll, backgroundTouchBlocked: scrollLock.evaluate.backgroundTouchBlocked, modalTouchAllowed: scrollLock.evaluate.modalTouchAllowed, restored: scrollLock.evaluate.restored, scrollRestored: scrollLock.evaluate.scrollRestored, focusReturned: scrollLock.evaluate.focusReturned },
+    { rootOverflow: true, bodyOverflow: true, rootOverscroll: true, bodyOverscroll: true, bodyFixed: true, bodyTopPreservesScroll: true, backgroundTouchBlocked: true, modalTouchAllowed: true, restored: true, scrollRestored: true, focusReturned: true },
     `global editor scroll lock: ${JSON.stringify(scrollLock.evaluate)}`,
   );
 

@@ -68,9 +68,12 @@ test("the plan screen keeps a single replenish action and the gap note explains 
   assert.match(uncovered, /Voom has no executable item on these dates/);
   assert.doesNotMatch(uncovered, /<button/, "the note explains; the header owns the action");
   assert.match(plan, /Replenish plan/, "the header CTA still carries the label");
-  // Exactly four build entry points remain: header, empty state, the per-gap
-  // link and the cadence switch — the uncovered note is not one of them.
-  assert.equal(plan.split("void build(").length - 1, 4);
+  // Build/replenish is routed through the single progress-derived primary
+  // action. Cadence pills only select a rhythm; they never trigger a build.
+  assert.equal(plan.split("void build(").length - 1, 1);
+  assert.match(plan, /progress\.action === "build" \|\| progress\.action === "replenish"/);
+  assert.match(plan, /onClick=\{\(\) => setCadence\(value\)\}/);
+  assert.doesNotMatch(plan, /setCadence\(value\); void build\(value\)/);
 });
 
 test("customer copy uses the nav's one glossary: plan, not Marketing Plan", () => {
