@@ -377,8 +377,11 @@ test("own-asset uploads are private, owner-isolated and preserved unchanged", as
   assert.match(data, /export const POST_ASSET_BUCKET = "mara-media"/);
   assert.match(data, /createSignedUrl\(String\(asset!\.storage_path\), POST_ASSET_SIGNED_TTL_SECONDS\)/);
   assert.match(data, /POST_ASSET_SIGNED_TTL_SECONDS = 600/);
-  // Owner-prefixed, unpredictable paths.
-  assert.match(data, /const storagePath = `\$\{ownerId\}\/post-assets\//);
+  // Owner-prefixed, unpredictable paths: normal uploads stay in post-assets;
+  // only validated MARA MP4 output receives its dedicated size-limited path.
+  assert.match(data, /const storagePath = isMaraGeneratedVideo/);
+  assert.match(data, /\$\{ownerId\}\/mara-generated-videos\/\$\{digest\}-\$\{draftId\}\.mp4/);
+  assert.match(data, /\$\{ownerId\}\/post-assets\/\$\{digest\}-\$\{draftId\}\.\$\{input\.extension\}/);
 });
 
 test("replacing a visual never deletes the object it just wrote", async () => {

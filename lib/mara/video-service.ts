@@ -7,7 +7,9 @@ import type { VideoConfig } from "@/lib/media/video-config";
 import type { VideoGenerationProvider } from "@/lib/media/video-provider";
 import { loadPostBrandContext, loadPostPlanContext, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
 import { advanceVideoGeneration, startVideoGeneration, type StartInput, type StartResult, type AdvanceResult, type VideoGenerationPorts, type VideoJobRow } from "./video-generation";
-import { buildVideoGenerationPorts } from "./video-ports";
+import { abandonQueuedVideoGenerationRow, buildVideoGenerationPorts } from "./video-ports";
+import { abandonedDiagnostic, isAbandonedBeforeSubmission } from "./video-generation";
+import { releaseReservationOnFailure } from "@/lib/billing/entitlement-guard";
 import { VIDEO_JOB_SELECT } from "./video-generation";
 import {
   ACTIVE_VIDEO_STATES,
@@ -105,7 +107,17 @@ export async function latestVideoGeneration(admin: AdminClient, ownerId: string,
     .limit(1)
     .maybeSingle();
   if (error) throw new Error("video_job_read_failed");
-  return (data as Record<string, unknown> | null) ? (data as unknown as VideoJobRow) : null;
+  const row = (data as Record<string, unknown> | null) ? (data as unknown as VideoJobRow) : null;
+  // Credit protection on read: a terminally failed delivery (storage or
+  // database-attachment failure) is refunded exactly once. The ledger RPC is
+  // idempotent, so every reader re-asserts the refund after a crash between
+  // the failure mark and the original refund attempt; only the owner's own
+  // row is ever considered, and delivery-failed rows are terminal, so this
+  // can never credit a generation that later attaches.
+  if (row && row.status === "failed" && (row.error_code === "storage_failure" || row.error_code === "db_failure")) {
+    await releaseReservationOnFailure(admin, ownerId, row.id).catch(() => null);
+  }
+  return row;
 }
 
 export async function findVideoGeneration(admin: AdminClient, ownerId: string, generationId: string): Promise<VideoJobRow | null> {
@@ -140,6 +152,16 @@ export async function enforceVideoJobHardTimeout(
     updatedAtMs: Date.parse(row.updated_at) || nowMs,
   };
   if (staleDecision(row.status, clock) !== "timeout") return { enforced: false, row };
+
+  if (isAbandonedBeforeSubmission(row)) {
+    // Never reached the provider: release the reservation exactly once (only
+    // the transition winner refunds; the ledger RPC is idempotent as well).
+    const abandoned = await abandonQueuedVideoGenerationRow(admin, ownerId, generationId, abandonedDiagnostic(nowMs, clock.createdAtMs));
+    if (abandoned) {
+      await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
+      return { enforced: true, row: abandoned };
+    }
+  }
 
   const { data, error } = await admin.from("mara_media_generations")
     .update({
@@ -236,6 +258,10 @@ export async function startPostStudioVideo(args: PostStudioVideoStartArgs): Prom
   } catch {
     return { status: 400, error: "That request was not valid.", generation: null };
   }
+  // A prior delivery-failed row may have been marked terminal just before a
+  // worker/process crash interrupted its refund. Re-read it before authorizing
+  // any new charge; the ledger refund is owner-scoped and idempotent.
+  await latestVideoGeneration(admin, ownerId, post.id);
   const resolvedSource = args.sourceAsset === undefined ? await findSourceImageAsset(admin, ownerId, post.id) : args.sourceAsset;
   const result = await startVideoJob(service, {
     draftId: post.id,

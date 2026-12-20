@@ -46,6 +46,56 @@ export const storyVideoPlanSchema = z.object({
 export type ReelVideoPlan = z.infer<typeof reelVideoPlanSchema>;
 export type StoryVideoPlan = z.infer<typeof storyVideoPlanSchema>;
 
+/**
+ * Provider-side strict JSON Schemas mirroring the zod schemas above exactly
+ * (see lib/post/prompt.ts). The zod schemas remain the second safety layer.
+ */
+export const reelVideoPlanJsonSchema = {
+  name: "mara_reel_video_plan",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["concept", "visualObjective", "visualPrompt", "motionDirection", "overlayCopy", "cta", "durationSeconds"],
+    properties: {
+      concept: { type: "string", minLength: 1, maxLength: 160, description: "Short internal name for the video (max 12 words)." },
+      visualObjective: { type: "string", minLength: 1, maxLength: 300, description: "One sentence stating what the visual must communicate to the target customer." },
+      visualPrompt: { type: "string", minLength: 1, maxLength: 1200, description: "Precise text-to-image prompt for one clean, brandable 9:16 vertical frame (20-80 words), no readable text, logos or watermarks." },
+      motionDirection: { type: "string", minLength: 1, maxLength: 400, description: "1-2 sentences of camera/motion direction. No dialogue, no on-screen text, no cuts." },
+      overlayCopy: {
+        type: "object",
+        additionalProperties: false,
+        required: ["hook", "message", "value", "cta"],
+        properties: {
+          hook: { type: "string", minLength: 1, maxLength: 80, description: "Viewer-facing opening hook (3-8 words)." },
+          message: { type: "string", minLength: 1, maxLength: 120, description: "Main point of the video (4-10 words)." },
+          value: { type: "string", minLength: 1, maxLength: 120, description: "Supporting line grounded only in the supplied context (4-10 words)." },
+          cta: { type: "string", minLength: 1, maxLength: 80, description: "One short action (at most 6 words)." },
+        },
+      },
+      cta: { type: "string", minLength: 1, maxLength: 160, description: "One short call to action, max 8 words." },
+      durationSeconds: { type: "integer", minimum: 4, maximum: 15, description: "Target duration as an integer between 4 and 15 seconds." },
+    },
+  },
+} as const;
+
+export const storyVideoPlanJsonSchema = {
+  name: "mara_story_video_plan",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["concept", "visualObjective", "visualPrompt", "motionDirection", "durationSeconds"],
+    properties: {
+      concept: { type: "string", minLength: 1, maxLength: 160, description: "Short internal name for the Story (max 12 words)." },
+      visualObjective: { type: "string", minLength: 1, maxLength: 300, description: "One sentence stating what the full-screen visual must communicate." },
+      visualPrompt: { type: "string", minLength: 1, maxLength: 1200, description: "Precise text-to-image prompt for one clean, brandable 9:16 full-screen frame (20-80 words), no readable text, logos or watermarks." },
+      motionDirection: { type: "string", minLength: 1, maxLength: 400, description: "1-2 sentences of camera/motion direction. No dialogue, no on-screen text, no cuts." },
+      durationSeconds: { type: "integer", minimum: 3, maximum: 15, description: "Target duration as an integer between 3 and 15 seconds." },
+    },
+  },
+} as const;
+
 export const REEL_VIDEO_SYSTEM_PROMPT = `You are MARA, Voom's practical AI marketing manager, planning ONE 9:16 Reel video for the authenticated user's own business.
 
 Return JSON only, with exactly these keys:
