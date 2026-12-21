@@ -24,6 +24,7 @@ const globals = read("app/globals.css");
 const modal = read("components/voom/ui/Modal.tsx");
 const game = read("components/voom/game/VOOMFlight.tsx");
 const panel = read("components/voom/modals/GenerationPanel.tsx");
+const boundary = read("lib/voom/dialog-boundary.tsx");
 const editor = read("components/voom/modals/PostEditorModal.tsx");
 const setup = read("lib/voom/setup.ts");
 const threeScreen = read("components/voom/onboarding/ThreeScreenOnboarding.tsx");
@@ -134,16 +135,21 @@ test("VOOM Flight portals to document.body with voom-portal tokens and owns Esca
   assert.match(game, /document\.body/);
   assert.match(game, /voom-portal fixed inset-0 z-\[120\]/);
   assert.match(game, /aria-modal="true"/);
-  // Focus the game on open…
-  assert.match(game, /wrapRef\.current\?\.focus/);
-  assert.match(game, /tabIndex=\{-1\}/);
-  // …Escape minimizes here (capture phase, never reaches the editor)…
-  assert.match(game, /event\.key === "Escape"/);
-  assert.match(game, /document\.addEventListener\("keydown", onKeyDown, true\)/);
-  assert.match(game, /minimizeRef\.current\(\)/);
-  // …and Tab cycles inside the overlay only.
-  assert.match(game, /event\.key !== "Tab"/);
-  assert.match(game, /event\.stopPropagation\(\)/);
+  // Flight joins the shared dialog boundary as the topmost surface, which
+  // focuses the play area on open, traps Tab and turns Escape into Minimize.
+  assert.match(game, /import \{ isDialogBoundaryTopmost, useDialogBoundary \} from "@\/lib\/voom\/dialog-boundary"/);
+  assert.match(game, /useDialogBoundary\(rootRef, \{\s*active: true,\s*onRequestClose: onMinimize,\s*initialFocus: \(\) => wrapRef\.current,\s*\}\)/);
+  assert.match(game, /tabIndex=\{0\}/);
+  // None of the boundary safety defaults may be switched off for Flight.
+  assert.doesNotMatch(game, /trapFocus:\s*false|escapeToClose:\s*false|lockScroll:\s*false|restoreFocus:\s*false/);
+  // Steering keys yield the moment another dialog is layered above Flight.
+  assert.match(game, /if \(!isDialogBoundaryTopmost\(rootRef\.current\)\) return;/);
+  // The boundary itself: only the topmost surface handles keys, so Escape
+  // minimizes Flight and never reaches the editor beneath; Tab stays inside.
+  assert.match(boundary, /if \(topBoundary\(doc\) !== record\) return;/);
+  assert.match(boundary, /event\.key === "Tab" && trapFocus/);
+  assert.match(boundary, /config\.onRequestClose\?\.\(\)/);
+  assert.match(boundary, /focusInside\(record\.lastFocused\)/);
   // The panel restores focus to the launcher when the flight closes.
   assert.match(panel, /launcherRef/);
   assert.match(panel, /flightWasOpen/);
