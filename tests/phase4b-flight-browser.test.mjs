@@ -3,8 +3,9 @@
  *
  * The optional mini-game mounts over an ACTIVE MARA video job, shows the
  * real phase status, steers with keyboard and pointer, scores locally, and
- * minimizes without touching the generation (zero POSTs from the game).
- * Screenshots land in `artifacts/phase4b/`.
+ * minimizes without touching the generation (zero POSTs from the game). The
+ * editor integration also checks the shared dialog's focus isolation, Escape,
+ * nested scroll lock, and focus restoration. Screenshots land in `artifacts/phase4b/`.
  * Skips cleanly when no Chromium binary is available.
  */
 import assert from "node:assert/strict";
@@ -129,9 +130,51 @@ const PANEL_ENTRY = `
   );
 `;
 
+const EDITOR_FLIGHT_ENTRY = `
+  import { createRoot } from "react-dom/client";
+  import { Providers } from "@/app/app/Providers";
+  import { businessRecord } from "@/tests/helpers/shell-surface";
+  import { useModal } from "@/lib/voom/modal";
+  import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
+  function Launcher() {
+    const { open } = useModal();
+    return <button type="button" id="open-btn" onClick={() => open(<PostEditorModal postId="p1" />)}>Open editor</button>;
+  }
+  createRoot(document.getElementById("root")).render(
+    <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
+      <Launcher />
+    </Providers>,
+  );
+`;
+
+function editorFlightOnStart() {
+  return `${onStart()}
+    window.__post = {
+      id: "p1", contentVersion: 3, timeZone: "Asia/Dubai", kind: "reel", typeLabel: "Instagram Reel",
+      concept: "Flight safety harness", caption: "Reviewed caption", cta: "Visit us", hashtags: ["video"],
+      format: "9:16", origin: "mara", originLabel: "MARA", status: "draft", internalState: "draft",
+      internalStateLabel: "Draft", scheduledAt: null, visual: null, visualReady: false, mediaBrief: "A vertical cafe reel",
+    };
+    window.__generation = {
+      id: "g-1", status: "queued", phase: "preparing", mediaType: "video", generationMode: "provider",
+      durationSeconds: 8, createdAt: "2035-03-11T10:00:00.000Z", startedAt: null,
+      completedAt: null, safeError: null, previewUrl: null,
+    };
+    window.__mockFetch = async ({ method, pathname }) => {
+      if (pathname === "/api/integrations/instagram/status") return { body: { connected: false } };
+      if (pathname === "/api/posts/p1" && method === "GET") return { body: { post: window.__post } };
+      if (pathname === "/api/posts/p1/generation" && method === "GET") return { body: { generation: window.__generation } };
+      if (pathname === "/api/posts/p1/versions" && method === "GET") return { body: { versions: [] } };
+      if (pathname === "/api/posts/p1" && method === "PATCH") return { body: { post: window.__post } };
+      return null;
+    };
+  `;
+}
+
 test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, desktop and mobile", async (t) => {
   const results = await runScenarios(t, async () => {
     const page = await mountPage("generation-panel-flight", PANEL_ENTRY);
+    const editorPage = await mountPage("post-editor-flight-shared-dialog", EDITOR_FLIGHT_ENTRY);
     return [
       {
         name: "flight-desktop-light",
@@ -212,11 +255,89 @@ test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, d
           };
         })()`,
       },
+      {
+        name: "flight-shared-dialog-boundary",
+        html: editorPage,
+        width: 390,
+        height: 844,
+        mobile: true,
+        onDocumentStart: editorFlightOnStart(),
+        evaluate: `(async () => {
+          const openEditor = document.getElementById("open-btn");
+          const original = {
+            rootOverflow: document.documentElement.style.overflow,
+            bodyOverflow: document.body.style.overflow,
+            bodyPosition: document.body.style.position,
+            bodyTop: document.body.style.top,
+            rootOverscroll: document.documentElement.style.overscrollBehavior,
+            bodyOverscroll: document.body.style.overscrollBehavior,
+          };
+          openEditor.focus({ preventScroll: true });
+          openEditor.click();
+          await __waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.querySelector(".voom-dialog-shell") && dialog.innerText.includes("Flight safety harness")), 6000, "post editor never opened");
+          const editor = [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.querySelector(".voom-dialog-shell"));
+          await __waitFor(() => {
+            const launcher = editor.querySelector("[data-voom-flight-launcher]");
+            return launcher && !launcher.disabled;
+          }, 4000, "active job Flight launcher missing");
+          const flightLauncher = editor.querySelector("[data-voom-flight-launcher]");
+          flightLauncher.click();
+          await __waitFor(() => document.querySelector('[role="dialog"][aria-label="VOOM Flight"]'), 5000, "Flight never opened over the editor");
+          const flight = document.querySelector('[role="dialog"][aria-label="VOOM Flight"]');
+          const playArea = flight.querySelector('[tabindex="0"][aria-label^="VOOM Flight play area"]');
+          const minimize = flight.querySelector('button[aria-label="Minimize VOOM Flight — generation continues"]');
+          const focusInitiallyInsideFlight = flight.contains(document.activeElement);
+          const backgroundIsolated = document.getElementById("root").inert || Boolean(openEditor.closest("[inert]"));
+          const scrollLockedWhileFlight = document.documentElement.style.overflow === "hidden" && document.body.style.overflow === "hidden";
+          const realStatusVisible = flight.innerText.includes("MARA is preparing your video");
+          playArea.focus({ preventScroll: true });
+          playArea.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+          await __waitFor(() => document.activeElement === minimize, 1500, "Flight focus did not wrap inside the shared dialog boundary");
+          const focusTrapWraps = flight.contains(document.activeElement);
+          minimize.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          await __waitFor(() => !document.querySelector('[role="dialog"][aria-label="VOOM Flight"]'), 3000, "Escape did not minimize Flight");
+          await __waitFor(() => {
+            const currentLauncher = editor.querySelector("[data-voom-flight-launcher]");
+            return editor.isConnected && currentLauncher && document.activeElement === currentLauncher;
+          }, 2000, "focus did not return to the active editor's Flight launcher");
+          const editorRemainsOpen = editor.isConnected;
+          const nestedScrollLockRemains = document.documentElement.style.overflow === "hidden" && document.body.style.overflow === "hidden";
+          const jobRemainsActive = editor.innerText.includes("Play VOOM Flight while MARA works")
+            && [...editor.querySelectorAll("button")].some((button) => button.textContent.trim() === "Cancel");
+          const zeroPostsBeforeEditorClose = window.__fetchLog.filter((request) => request.method === "POST").length === 0;
+          const blockedBeforeEditorClose = window.__blockedRequests.slice();
+          editor.querySelector("[data-modal-close]").click();
+          await __waitFor(() => !editor.isConnected, 3000, "parent editor did not close");
+          await __waitFor(() => document.documentElement.style.overflow === original.rootOverflow && document.body.style.overflow === original.bodyOverflow, 2000, "parent scroll lock did not release");
+          return {
+            editorOpens: true,
+            flightOpens: true,
+            ariaModal: flight.getAttribute("aria-modal") === "true",
+            focusInitiallyInsideFlight,
+            backgroundIsolated,
+            scrollLockedWhileFlight,
+            realStatusVisible,
+            focusTrapWraps,
+            escapeMinimizesOnlyFlight: editorRemainsOpen,
+            focusReturnsToLauncher: document.activeElement === openEditor,
+            nestedScrollLockRemains,
+            parentLockRestored: document.documentElement.style.overflow === original.rootOverflow
+              && document.body.style.overflow === original.bodyOverflow
+              && document.body.style.position === original.bodyPosition
+              && document.body.style.top === original.bodyTop
+              && document.documentElement.style.overscrollBehavior === original.rootOverscroll
+              && document.body.style.overscrollBehavior === original.bodyOverscroll,
+            jobRemainsActive,
+            zeroPosts: zeroPostsBeforeEditorClose && window.__fetchLog.filter((request) => request.method === "POST").length === 0,
+            blocked: blockedBeforeEditorClose.concat(window.__blockedRequests),
+          };
+        })()`,
+      },
     ];
   });
   if (!results) return;
 
-  const [desktop, mobile, minimized] = results;
+  const [desktop, mobile, minimized, sharedDialog] = results;
 
   assertClean(desktop, desktop.name);
   assert.deepEqual(desktop.evaluate, {
@@ -246,4 +367,23 @@ test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, d
     posts: 0,
     blocked: [],
   }, minimized.name);
+
+  assertClean(sharedDialog, sharedDialog.name);
+  assert.deepEqual(sharedDialog.evaluate, {
+    editorOpens: true,
+    flightOpens: true,
+    ariaModal: true,
+    focusInitiallyInsideFlight: true,
+    backgroundIsolated: true,
+    scrollLockedWhileFlight: true,
+    realStatusVisible: true,
+    focusTrapWraps: true,
+    escapeMinimizesOnlyFlight: true,
+    focusReturnsToLauncher: true,
+    nestedScrollLockRemains: true,
+    parentLockRestored: true,
+    jobRemainsActive: true,
+    zeroPosts: true,
+    blocked: [],
+  }, sharedDialog.name);
 });

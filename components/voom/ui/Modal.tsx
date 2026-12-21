@@ -70,17 +70,24 @@ export function ModalShell({
   );
 }
 
-export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: ReactNode; onClose: () => void }) {
+export function ModalHead({ title, sub, onClose, className, titleClassName, subClassName }: {
+  title: ReactNode;
+  sub?: ReactNode;
+  onClose: () => void;
+  className?: string;
+  titleClassName?: string;
+  subClassName?: string;
+}) {
   const titleId = useContext(ModalTitleId);
   // Sticky inside the shell's scroll area: context (title, state tags, close)
   // stays reachable while a long editor body scrolls beneath it.
   return (
     // Opaque and theme-aware: body copy scrolling beneath a sticky head must
     // never bleed through the title and state tags, in light or dark.
-    <div className="sticky top-0 z-10 flex min-w-0 items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:gap-4 sm:px-6 sm:pt-6">
+    <div className={cx("sticky top-0 z-10 flex min-w-0 items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:gap-4 sm:px-6 sm:pt-6", className)}>
       <div className="min-w-0">
-        <h2 id={titleId} className="break-words font-display text-[18px] font-semibold tracking-tight">{title}</h2>
-        {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{sub}</p>}
+        <h2 id={titleId} className={cx("break-words font-display text-[18px] font-semibold tracking-tight", titleClassName)}>{title}</h2>
+        {sub && <p className={cx("mt-1 text-[13px] leading-relaxed text-text-2", subClassName)}>{sub}</p>}
       </div>
       <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-11 !w-11 shrink-0 rounded-[9px] border border-line bg-surface-2 sm:!h-9 sm:!w-9">
         <Icon name="x" size={14} />

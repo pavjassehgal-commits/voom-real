@@ -151,15 +151,22 @@ test("the DELETE route is authenticated, owner-scoped and explains every refusal
   assert.match(handler, /deleted: true/);
 });
 
-test("the editor offers Delete post (with a confirm step) and Cancel approval for approved posts", async () => {
+test("the editor routes secondary actions through an accessible menu and retains delete confirmation", async () => {
   const editor = await read("components/voom/modals/PostEditorModal.tsx");
   assert.match(editor, /Delete post/);
   assert.match(editor, /Delete this post for good\? Its caption, schedule and stored visual are removed\. This cannot be undone\./);
   assert.match(editor, /Yes, delete it/);
   assert.match(editor, /fetch\(endpoint, \{ method: "DELETE" \}\)/, "deletes through the post's own endpoint");
-  // The confirm step must come before the request: the DELETE call lives in deletePost(), which only the confirm button triggers.
+  // The accessible menu item only enters the confirmation state; only the
+  // explicit confirmation button invokes deletePost() and sends DELETE.
+  assert.match(editor, /role="menu"/);
+  assert.match(editor, /aria-haspopup="menu"/);
+  assert.match(editor, /role="menuitem"[\s\S]*Delete post/);
+  assert.match(editor, /onDelete=\{\(\) => beginDeleteConfirmation\(secondaryActionsTriggerRef\.current\)\}/);
+  assert.match(editor, /function beginDeleteConfirmation\([\s\S]*setConfirmDelete\(true\)/);
+  assert.match(editor, /aria-label="Confirm permanent post deletion"/);
   assert.match(editor, /onClick=\{\(\) => void deletePost\(\)\}/);
-  assert.match(editor, /onClick=\{\(\) => setConfirmDelete\(true\)\}/);
+  assert.match(editor, /onClick=\{cancelDeleteConfirmation\}/);
   assert.match(editor, /onChanged\?\.\(\);\s*close\(\);/, "the editor closes and the list refreshes after a delete");
   // Cancel approval reuses the server action that already stops auto-publishing.
   assert.match(editor, /post\.internalState !== "draft" \? \(/);

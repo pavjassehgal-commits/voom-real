@@ -281,6 +281,19 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
           state.headSticky = Boolean(headRect && Math.abs(headRect.top - shellRect.top) < 4 && headRect.height > 0);
           state.footSticky = Boolean(footRect && footRect.height > 0 && footRect.top < window.innerHeight && footRect.bottom <= window.innerHeight + 1);
           state.footHasSave = Boolean(foot && foot.innerText.includes("Save Draft"));
+          const footerButtons = [...foot.querySelectorAll("button")];
+          state.footerCloseButtons = footerButtons.filter((button) => button.textContent.trim() === "Close").length;
+          state.desktopDeleteVisible = footerButtons.some((button) => button.textContent.trim() === "Delete post" && button.getClientRects().length > 0);
+          const more = foot.querySelector('[data-secondary-actions-trigger]');
+          state.mobileMoreHidden = Boolean(more && more.getClientRects().length === 0);
+          const desktopSave = footerButtons.find((button) => button.textContent.trim() === "Save Draft");
+          const desktopApprove = footerButtons.find((button) => /^(Approve|Save and approve)$/.test(button.textContent.trim()));
+          const desktopSaveRect = desktopSave && desktopSave.getBoundingClientRect();
+          const desktopApproveRect = desktopApprove && desktopApprove.getBoundingClientRect();
+          state.desktopPrimarySideBySide = Boolean(desktopSaveRect && desktopApproveRect
+            && Math.abs(desktopSaveRect.top - desktopApproveRect.top) <= 2
+            && desktopSaveRect.right <= desktopApproveRect.left + 2);
+          state.desktopPrimaryHeights = [desktopSaveRect?.height, desktopApproveRect?.height].map((height) => Math.round(height ?? 0));
 
           // Keyboard: focus stays inside the dialog through many synthetic Tabs.
           for (let i = 0; i < 15; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
@@ -329,10 +342,16 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
           const shell = dialog.querySelector(".voom-dialog-shell");
           const grid = [...dialog.querySelectorAll("div")].find((element) => element.className.includes("md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]"));
           const foot = dialog.querySelector("div.sticky.bottom-0");
+          const save = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save Draft");
           const approve = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Approve");
+          const saveRect = save && save.getBoundingClientRect();
+          const approveRect = approve && approve.getBoundingClientRect();
+          const primarySideBySide = Boolean(saveRect && approveRect
+            && Math.max(saveRect.top, approveRect.top) < Math.min(saveRect.bottom, approveRect.bottom)
+            && (saveRect.right <= approveRect.left + 2 || approveRect.right <= saveRect.left + 2));
+          const more = foot.querySelector('[data-secondary-actions-trigger]');
+          const directDelete = [...foot.querySelectorAll("button")].some((button) => button.textContent.trim() === "Delete post" && button.getClientRects().length > 0);
           const footRect = foot.getBoundingClientRect();
-          const footStyle = getComputedStyle(foot);
-          const footContentWidth = foot.clientWidth - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
           const generate = [...dialog.querySelectorAll("button")].find((button) => button.textContent.includes("Generate image with MARA"));
           return {
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -342,9 +361,12 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
             touchScrolled: shell.scrollTop > 0,
             touchScrollTop: Math.round(shell.scrollTop),
             stickyFooter: footRect.height > 0 && footRect.bottom <= window.innerHeight + 1,
-            primaryFullWidth: Boolean(approve && approve.offsetWidth >= footContentWidth - 2),
-            primaryWidth: approve ? approve.offsetWidth : 0,
-            footContentWidth: Math.round(footContentWidth),
+            primarySideBySide,
+            primaryTargets44: Boolean(saveRect && approveRect && saveRect.height >= 44 && approveRect.height >= 44),
+            secondaryActions: Boolean(more),
+            moreActionTarget44: Boolean(more && more.getBoundingClientRect().width >= 44 && more.getBoundingClientRect().height >= 44),
+            directDeleteHidden: !directDelete,
+            footHeight: Math.round(footRect.height),
             generateButtonWraps: Boolean(generate && getComputedStyle(generate).whiteSpace !== "nowrap"),
           };
         })()`,
@@ -587,8 +609,8 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
 
   assertClean(desktop, "post-editor-desktop");
   assert.deepEqual(
-    { ladder: desktop.evaluate.ladder, currentSteps: desktop.evaluate.currentSteps, hasSave: desktop.evaluate.hasSave, hasApprove: desktop.evaluate.hasApprove, scrolled: desktop.evaluate.scrolled, headSticky: desktop.evaluate.headSticky, footSticky: desktop.evaluate.footSticky, footHasSave: desktop.evaluate.footHasSave, focusInside: desktop.evaluate.focusInside, stillOpenOnEscape: desktop.evaluate.stillOpenOnEscape, escapeOptOut: desktop.evaluate.escapeOptOut },
-    { ladder: true, currentSteps: 1, hasSave: true, hasApprove: true, scrolled: true, headSticky: true, footSticky: true, footHasSave: true, focusInside: true, stillOpenOnEscape: true, escapeOptOut: true },
+    { ladder: desktop.evaluate.ladder, currentSteps: desktop.evaluate.currentSteps, hasSave: desktop.evaluate.hasSave, hasApprove: desktop.evaluate.hasApprove, scrolled: desktop.evaluate.scrolled, headSticky: desktop.evaluate.headSticky, footSticky: desktop.evaluate.footSticky, footHasSave: desktop.evaluate.footHasSave, footerCloseButtons: desktop.evaluate.footerCloseButtons, desktopDeleteVisible: desktop.evaluate.desktopDeleteVisible, mobileMoreHidden: desktop.evaluate.mobileMoreHidden, desktopPrimarySideBySide: desktop.evaluate.desktopPrimarySideBySide, desktopPrimaryHeights: desktop.evaluate.desktopPrimaryHeights, focusInside: desktop.evaluate.focusInside, stillOpenOnEscape: desktop.evaluate.stillOpenOnEscape, escapeOptOut: desktop.evaluate.escapeOptOut },
+    { ladder: true, currentSteps: 1, hasSave: true, hasApprove: true, scrolled: true, headSticky: true, footSticky: true, footHasSave: true, footerCloseButtons: 0, desktopDeleteVisible: true, mobileMoreHidden: true, desktopPrimarySideBySide: true, desktopPrimaryHeights: [40, 40], focusInside: true, stillOpenOnEscape: true, escapeOptOut: true },
     `desktop state: ${JSON.stringify(desktop.evaluate)}`,
   );
   assert.match(desktop.evaluate.banner, /Ready to approve/);
@@ -605,8 +627,8 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
 
   assertClean(mobile320, "post-editor-320");
   assert.deepEqual(
-    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
-    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primaryFullWidth: true, generateButtonWraps: true },
+    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primarySideBySide: mobile320.evaluate.primarySideBySide, primaryTargets44: mobile320.evaluate.primaryTargets44, secondaryActions: mobile320.evaluate.secondaryActions, moreActionTarget44: mobile320.evaluate.moreActionTarget44, directDeleteHidden: mobile320.evaluate.directDeleteHidden, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
+    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primarySideBySide: true, primaryTargets44: true, secondaryActions: true, moreActionTarget44: true, directDeleteHidden: true, generateButtonWraps: true },
     `320px real touch-emulated editor: ${JSON.stringify(mobile320.evaluate)}`,
   );
 
