@@ -1,0 +1,1102 @@
+diff --git a/components/voom/modals/PostEditorModal.tsx b/components/voom/modals/PostEditorModal.tsx
+index 9ba20681bb2c89b46a6255e2ebe9b23ac0825748..d23beeb9929f6c66c08e5ccc2ae1d91f24f65478 100644
+--- a/components/voom/modals/PostEditorModal.tsx
++++ b/components/voom/modals/PostEditorModal.tsx
+@@ -1,8 +1,10 @@
+ "use client";
+ 
+-import { useCallback, useEffect, useRef, useState } from "react";
++import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
++import { createPortal } from "react-dom";
+ import { useModal } from "@/lib/voom/modal";
+ import { useIgConnectedOptional } from "@/lib/voom/store";
++import { focusableWithin } from "@/lib/voom/focus-trap";
+ import { Btn, Card, Chip, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
+ import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
+ import { Icon } from "@/components/voom/icons";
+@@ -63,6 +65,7 @@ const STATE_TONE: Record<Post["internalState"], string> = {
+ const STORY_ASPECT = 9 / 16;
+ const STORY_ASPECT_TOLERANCE = 0.34;
+ const STORY_MAX_VIDEO_SECONDS = 60;
++const EDITOR_TAG_CLASSES = "px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-[3px] sm:text-[11px]";
+ 
+ /**
+  * Wave 2.3 unified editor (Instagram Post / Reel / Story).
+@@ -102,6 +105,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+   const [mediaBrief, setMediaBrief] = useState("");
+   const [confirmRemove, setConfirmRemove] = useState(false);
+   const [confirmDelete, setConfirmDelete] = useState(false);
++  const deleteButtonRef = useRef<HTMLButtonElement>(null);
++  const secondaryActionsTriggerRef = useRef<HTMLButtonElement>(null);
++  const deleteConfirmationKeepRef = useRef<HTMLButtonElement>(null);
++  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
+   /** Instagram Posts only: where the visual comes from. Sent with the next upload; switched on the server once a visual exists. */
+   const [source, setSource] = useState<"own_asset" | "existing_content">("own_asset");
+   const [videoJob, setVideoJob] = useState<{ preparing: boolean; generation: ClientGeneration | null } | null>(null);
+@@ -295,6 +302,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+       window.dispatchEvent(new Event("voom:data-changed"));
+     } catch (reason) {
+       setConfirmDelete(false);
++      window.requestAnimationFrame(() => deleteReturnFocusRef.current?.focus({ preventScroll: true }));
+       setError(reason instanceof Error ? reason.message : "Voom couldn't delete that post. Please retry.");
+     } finally {
+       setBusy(null);
+@@ -563,16 +571,42 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+     close();
+   }
+ 
++  useEffect(() => {
++    if (confirmDelete) deleteConfirmationKeepRef.current?.focus({ preventScroll: true });
++  }, [confirmDelete]);
++
++  function beginDeleteConfirmation(returnFocus: HTMLElement | null) {
++    deleteReturnFocusRef.current = returnFocus;
++    setConfirmDelete(true);
++  }
++
++  function cancelDeleteConfirmation() {
++    setConfirmDelete(false);
++    window.requestAnimationFrame(() => deleteReturnFocusRef.current?.focus({ preventScroll: true }));
++  }
++
++  function cancelApproval() {
++    void send(
++      endpoint,
++      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel" }) },
++      "cancel",
++      "Approval cancelled. Voom will not publish this.",
++    );
++  }
++
+   return (
+     <ModalShell wide maxWidth={760} escapeToClose={false}>
+       <ModalHead
++        className="!px-3 !pb-2.5 !pt-2.5 sm:!px-6 sm:!pb-3 sm:!pt-6"
++        titleClassName="max-sm:!text-[16px] max-sm:!leading-snug"
++        subClassName="!mt-0.5 !text-[11.5px] !leading-snug sm:!mt-1 sm:!text-[13px] sm:!leading-relaxed"
+         title={
+           <>
+-            <span className="mb-2 flex flex-wrap gap-1.5">
+-              {isStory ? <Tag tone="t-story">Story</Tag> : null}
+-              <Tag tone={isStory ? "t-grey" : "t-brand"}>{post?.typeLabel ?? "Content"}</Tag>
++            <span className="mb-1 flex flex-wrap gap-1 sm:mb-2 sm:gap-1.5">
++              {isStory ? <Tag tone="t-story" className={`max-sm:sr-only sm:inline-flex ${EDITOR_TAG_CLASSES}`}>Story</Tag> : null}
++              <Tag tone={isStory ? "t-grey" : "t-brand"} className={EDITOR_TAG_CLASSES}>{post?.typeLabel ?? "Content"}</Tag>
+               {post ? (
+-                <Tag tone={approvalCancelled ? "t-grey" : stateChipNeedsConnect ? "t-amber" : STATE_TONE[post.internalState]}>
++                <Tag className={EDITOR_TAG_CLASSES} tone={approvalCancelled ? "t-grey" : stateChipNeedsConnect ? "t-amber" : STATE_TONE[post.internalState]}>
+                   {approvalCancelled
+                     ? "Approval cancelled"
+                     : stateChipNeedsConnect
+@@ -580,16 +614,23 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+                       : post.internalStateLabel}
+                 </Tag>
+               ) : null}
+-              {post ? <Tag tone="t-grey">{post.originLabel}</Tag> : null}
+-              {post ? <Tag tone={busy === "save" || busy === "approve" ? "t-brand" : isDirty ? "t-amber" : "t-grey"}>{busy === "save" ? "Saving…" : busy === "approve" ? "Approving…" : isDirty ? "Unsaved changes" : "Saved"}</Tag> : null}
++              {post ? <Tag tone="t-grey" className={`max-sm:sr-only sm:inline-flex ${EDITOR_TAG_CLASSES}`}>{post.originLabel}</Tag> : null}
++              {post ? (
++                <Tag
++                  className={`${EDITOR_TAG_CLASSES} ${busy === "save" || busy === "approve" || isDirty ? "" : "max-sm:sr-only"}`}
++                  tone={busy === "save" || busy === "approve" ? "t-brand" : isDirty ? "t-amber" : "t-grey"}
++                >
++                  {busy === "save" ? "Saving…" : busy === "approve" ? "Approving…" : isDirty ? "Unsaved changes" : "Saved"}
++                </Tag>
++              ) : null}
+             </span>
+-            <div>{concept || "Untitled"}</div>
++            <div className="break-words max-sm:line-clamp-2 sm:line-clamp-none">{concept || "Untitled"}</div>
+           </>
+         }
+-        sub="Saved inside Voom only. Nothing is published to Instagram."
++        sub={<><span className="hidden sm:inline">Saved inside Voom only. Nothing is published to Instagram.</span><span className="sm:hidden">Nothing publishes without your approval.</span></>}
+         onClose={requestClose}
+       />
+-      <ModalBody>
++      <ModalBody className="!px-3 !py-3 sm:!px-6 sm:!py-4">
+         {confirmDiscard ? (
+           <div role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text">
+             <span>You have unsaved changes. Close and discard them?</span>
+@@ -691,7 +732,8 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+                 <div className="mt-3.5">
+                   <h3 className="mb-1.5 text-xs font-semibold text-text-2">Source</h3>
+                   <p className="mb-1.5 text-[11px] leading-relaxed text-text-3">
+-                    Existing content is a photo you already shot: MARA can then suggest a caption, CTA and timing for it. When image reading is on, she first looks at a small copy of the photo, sent once to Voom&apos;s AI provider.
++                    <span className="hidden sm:inline">Existing content is a photo you already shot: MARA can then suggest a caption, CTA and timing for it. When image reading is on, she first looks at a small copy of the photo, sent once to Voom&apos;s AI provider.</span>
++                    <span className="sm:hidden">Existing content is a photo you shot. MARA can suggest a caption, CTA and timing; if image reading is on, she first sees a small copy sent once to Voom&apos;s AI provider.</span>
+                   </p>
+                   <div className="flex flex-wrap gap-1.5">
+                     <Chip active={source === "own_asset"} disabled={busy !== null} onClick={() => void chooseSource("own_asset")}>
+@@ -707,9 +749,9 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+               <div className="mt-3.5">
+                 <h3 className="mb-1.5 text-xs font-semibold text-text-2">Format</h3>
+                 {isStory ? (
+-                  <p className="mb-1.5 text-[11px] leading-relaxed text-text-3">Instagram Stories are 9:16 full screen. Voom keeps this format locked.</p>
++                  <p className="mb-1.5 text-[11px] leading-relaxed text-text-3"><span className="hidden sm:inline">Instagram Stories are 9:16 full screen. Voom keeps this format locked.</span><span className="sm:hidden">Stories stay locked to 9:16 full screen.</span></p>
+                 ) : (
+-                  <p className="mb-1.5 text-[11px] leading-relaxed text-text-3">Saved with the draft, so it is still {format} when you come back — even before a visual exists.</p>
++                  <p className="mb-1.5 text-[11px] leading-relaxed text-text-3"><span className="hidden sm:inline">Saved with the draft, so it is still {format} when you come back — even before a visual exists.</span><span className="sm:hidden">Saved with the draft, even before a visual exists.</span></p>
+                 )}
+                 <div className="flex flex-wrap gap-1.5">
+                   {formatChoices.map((value) => (
+@@ -897,72 +939,282 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
+           </div>
+         ) : null}
+       </ModalBody>
+-      <ModalFoot>
+-        <Btn variant="ghost" onClick={requestClose}>
+-          Close
+-        </Btn>
++      <ModalFoot className="!gap-2 !px-3 !pt-2 !pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:!gap-2.5 sm:!px-6 sm:!pt-4 sm:!pb-4">
+         {post ? (
+-          confirmDelete ? (
+-            <div className="flex w-full flex-wrap items-center justify-end gap-2.5 rounded-xl border border-red/35 bg-red/10 px-3 py-2">
+-              <p className="mr-auto text-[11.5px] leading-relaxed text-text-2">
+-                Delete this post for good? Its caption, schedule and stored visual are removed. This cannot be undone.
+-              </p>
+-              <Btn variant="danger" size="sm" disabled={busy !== null} onClick={() => void deletePost()}>
+-                {busy === "delete" ? "Deleting…" : "Yes, delete it"}
+-              </Btn>
+-              <Btn variant="ghost" size="sm" disabled={busy !== null} onClick={() => setConfirmDelete(false)}>
+-                Keep it
+-              </Btn>
+-            </div>
+-          ) : (
+           <>
+-            <Btn variant="ghost" className="mr-auto text-red" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
+-              <Icon name="trash" size={14} /> Delete post
+-            </Btn>
+-            {!approvalCancelled && post.internalState !== "draft" ? (
++            <div className={confirmDelete ? "!hidden" : "flex w-full min-w-0 items-center gap-2 sm:contents"}>
++              <SecondaryActionsMenu
++                triggerRef={secondaryActionsTriggerRef}
++                busy={busy !== null}
++                onDelete={() => beginDeleteConfirmation(secondaryActionsTriggerRef.current)}
++                onCancelApproval={!approvalCancelled && post.internalState !== "draft" ? cancelApproval : undefined}
++              />
+               <Btn
+-                variant="outline"
++                ref={deleteButtonRef}
++                variant="ghost"
++                className="!hidden sm:!inline-flex mr-auto text-red"
+                 disabled={busy !== null}
+-                onClick={() =>
+-                  void send(
+-                    endpoint,
+-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel" }) },
+-                    "cancel",
+-                    "Approval cancelled. Voom will not publish this.",
+-                  )
+-                }
++                onClick={() => beginDeleteConfirmation(deleteButtonRef.current)}
+               >
+-                {busy === "cancel" ? "Cancelling…" : "Cancel approval"}
++                <Icon name="trash" size={14} /> Delete post
+               </Btn>
+-            ) : null}
+-            {/* Approved and unchanged: nothing to save and nothing to approve
+-                again — those buttons return the moment the post is edited.
+-                One meaningful primary per state; approval safety unchanged. */}
+-            {post.status !== "approved" || isDirty ? (
+-              <>
+-                <Btn variant="outline" disabled={busy !== null} onClick={submitSave}>
+-                  {busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save Draft"}
++              {!approvalCancelled && post.internalState !== "draft" ? (
++                <Btn variant="outline" className="!hidden sm:!inline-flex" disabled={busy !== null} onClick={cancelApproval}>
++                  {busy === "cancel" ? "Cancelling…" : "Cancel approval"}
+                 </Btn>
+-                <Btn
+-                  variant="primary"
+-                  disabled={busy !== null || approvalCancelled}
+-                  onClick={() =>
+-                    void approveReviewedPost()
+-                  }
+-                >
+-                  {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
++              ) : null}
++              {/* Approved and unchanged: nothing to save and nothing to approve
++                  again — those buttons return the moment the post is edited.
++                  One meaningful primary per state; approval safety unchanged. */}
++              {post.status !== "approved" || isDirty ? (
++                <>
++                  <Btn
++                    variant="outline"
++                    className="min-w-0 flex-1 !whitespace-normal !h-auto !min-h-11 !px-2.5 py-2 text-center sm:flex-none sm:!whitespace-nowrap sm:!h-10 sm:!min-h-0 sm:!px-4 sm:!py-0"
++                    disabled={busy !== null}
++                    onClick={submitSave}
++                  >
++                    {busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save Draft"}
++                  </Btn>
++                  <Btn
++                    variant="primary"
++                    className="min-w-0 flex-1 !whitespace-normal !h-auto !min-h-11 !px-2.5 py-2 text-center sm:flex-none sm:!whitespace-nowrap sm:!h-10 sm:!min-h-0 sm:!px-4 sm:!py-0"
++                    disabled={busy !== null || approvalCancelled}
++                    onClick={() => void approveReviewedPost()}
++                  >
++                    {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
++                  </Btn>
++                </>
++              ) : null}
++            </div>
++            {confirmDelete ? (
++              <div role="alert" aria-label="Confirm permanent post deletion" className="flex w-full flex-wrap items-center justify-end gap-2.5 rounded-xl border border-red/35 bg-red/10 px-3 py-2">
++                <p className="mr-auto text-[11.5px] leading-relaxed text-text-2">
++                  Delete this post for good? Its caption, schedule and stored visual are removed. This cannot be undone.
++                </p>
++                <Btn variant="danger" size="sm" disabled={busy !== null} onClick={() => void deletePost()}>
++                  {busy === "delete" ? "Deleting…" : "Yes, delete it"}
+                 </Btn>
+-              </>
++                <Btn ref={deleteConfirmationKeepRef} variant="ghost" size="sm" disabled={busy !== null} onClick={cancelDeleteConfirmation}>
++                  Keep it
++                </Btn>
++              </div>
+             ) : null}
+-            {busy === "save" || busy === "approve" ? <WaitingMessage set="save" className="w-full justify-end" /> : null}
++            {!confirmDelete && (busy === "save" || busy === "approve") ? <WaitingMessage set="save" className="w-full justify-end" /> : null}
+           </>
+-          )
+         ) : null}
+       </ModalFoot>
+     </ModalShell>
+   );
+ }
+ 
++interface SecondaryActionsPlacement {
++  left: number;
++  width: number;
++  top?: number;
++  bottom?: number;
++}
++
++/** Mobile-only menu for destructive/secondary editor actions. It is portaled
++ * into the editor dialog so the scroll shell cannot clip it. */
++function SecondaryActionsMenu({
++  triggerRef,
++  busy,
++  onDelete,
++  onCancelApproval,
++}: {
++  triggerRef: RefObject<HTMLButtonElement | null>;
++  busy: boolean;
++  onDelete: () => void;
++  onCancelApproval?: () => void;
++}) {
++  const id = useId();
++  const triggerId = `${id}-trigger`;
++  const menuId = `${id}-menu`;
++  const [open, setOpen] = useState(false);
++  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
++  const [placement, setPlacement] = useState<SecondaryActionsPlacement | null>(null);
++  const menuRef = useRef<HTMLDivElement | null>(null);
++  const cancelItemRef = useRef<HTMLButtonElement | null>(null);
++  const deleteItemRef = useRef<HTMLButtonElement | null>(null);
++  const focusLastItemRef = useRef(false);
++
++  const focusMenuItem = useCallback((last: boolean) => {
++    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
++    const target = items.length ? items[last ? items.length - 1 : 0] : null;
++    (target ?? triggerRef.current)?.focus({ preventScroll: true });
++  }, [triggerRef]);
++
++  const closeMenu = useCallback((returnFocus = false) => {
++    setOpen(false);
++    setPortalRoot(null);
++    setPlacement(null);
++    if (returnFocus) window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
++  }, [triggerRef]);
++
++  function openMenu(button: HTMLButtonElement, focusLast: boolean) {
++    const root = button.closest<HTMLElement>(".voom-dialog-boundary");
++    const rect = button.getBoundingClientRect();
++    const width = Math.min(208, Math.max(0, window.innerWidth - 16));
++    if (!root || width <= 0 || rect.width <= 0) return;
++    const itemCount = onCancelApproval ? 2 : 1;
++    const estimatedHeight = itemCount * 44 + 12;
++    const viewportHeight = window.visualViewport?.height || window.innerHeight;
++    const spaceBelow = viewportHeight - rect.bottom;
++    const spaceAbove = rect.top;
++    const openUp = spaceBelow < estimatedHeight + 8 && spaceAbove > spaceBelow;
++    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
++    const maxTop = Math.max(8, viewportHeight - estimatedHeight - 8);
++    setPlacement({
++      left,
++      width,
++      ...(openUp
++        ? { bottom: Math.max(8, viewportHeight - rect.top + 6) }
++        : { top: Math.max(8, Math.min(rect.bottom + 6, maxTop)) }),
++    });
++    setPortalRoot(root);
++    focusLastItemRef.current = focusLast;
++    setOpen(true);
++  }
++
++  useEffect(() => {
++    if (!open) return;
++    const frame = window.requestAnimationFrame(() => focusMenuItem(focusLastItemRef.current));
++    const onPointerDown = (event: PointerEvent) => {
++      const target = event.target;
++      if (!(target instanceof Node) || (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target))) closeMenu();
++    };
++    const onScroll = (event: Event) => {
++      const target = event.target;
++      if (!(target instanceof Node) || !menuRef.current?.contains(target)) closeMenu();
++    };
++    const onResize = () => closeMenu();
++    document.addEventListener("pointerdown", onPointerDown, true);
++    document.addEventListener("scroll", onScroll, true);
++    window.addEventListener("resize", onResize);
++    return () => {
++      window.cancelAnimationFrame(frame);
++      document.removeEventListener("pointerdown", onPointerDown, true);
++      document.removeEventListener("scroll", onScroll, true);
++      window.removeEventListener("resize", onResize);
++    };
++  }, [open, portalRoot, closeMenu, focusMenuItem, triggerRef]);
++
++  function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
++    if (event.key === "Escape") {
++      event.preventDefault();
++      event.stopPropagation();
++      closeMenu(true);
++      return;
++    }
++    if (event.key === "Tab") {
++      const root = triggerRef.current?.closest<HTMLElement>("[role='dialog']");
++      const candidates = root ? focusableWithin(root).filter((element) => !menuRef.current?.contains(element)) : [];
++      const current = candidates.indexOf(triggerRef.current as HTMLButtonElement);
++      if (candidates.length) {
++        const direction = event.shiftKey ? -1 : 1;
++        const next = (current + direction + candidates.length) % candidates.length;
++        event.preventDefault();
++        event.stopPropagation();
++        const target = candidates[next];
++        closeMenu();
++        target.focus({ preventScroll: true });
++      }
++      return;
++    }
++    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
++    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
++    if (!items.length) return;
++    event.preventDefault();
++    event.stopPropagation();
++    const current = items.indexOf(document.activeElement as HTMLButtonElement);
++    const next = event.key === "Home"
++      ? 0
++      : event.key === "End"
++        ? items.length - 1
++        : event.key === "ArrowDown"
++          ? (current + 1 + items.length) % items.length
++          : (current - 1 + items.length) % items.length;
++    items[next].focus({ preventScroll: true });
++  }
++
++  return (
++    <>
++      <button
++        ref={triggerRef}
++        id={triggerId}
++        type="button"
++        aria-label="More actions"
++        aria-haspopup="menu"
++        aria-expanded={open}
++        aria-controls={open ? menuId : undefined}
++        data-secondary-actions-trigger=""
++        onClick={(event) => open ? closeMenu() : openMenu(event.currentTarget, false)}
++        onKeyDown={(event) => {
++          if (open && event.key === "Escape") {
++            event.preventDefault();
++            event.stopPropagation();
++            closeMenu(true);
++          } else if (!open && event.key === "ArrowDown") {
++            event.preventDefault();
++            openMenu(event.currentTarget, false);
++          } else if (!open && event.key === "ArrowUp") {
++            event.preventDefault();
++            openMenu(event.currentTarget, true);
++          }
++        }}
++        className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:hidden"
++      >
++        <Icon name="dots" size={16} />
++      </button>
++      {open && portalRoot && placement ? createPortal(
++        <div
++          ref={menuRef}
++          id={menuId}
++          role="menu"
++          aria-labelledby={triggerId}
++          onKeyDown={onMenuKeyDown}
++          style={{ position: "fixed", left: placement.left, top: placement.top, bottom: placement.bottom, width: placement.width }}
++          className="voom-portal z-[110] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
++        >
++          {onCancelApproval ? (
++            <button
++              ref={cancelItemRef}
++              type="button"
++              role="menuitem"
++              tabIndex={-1}
++              disabled={busy}
++              onClick={() => {
++                closeMenu();
++                window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
++                onCancelApproval();
++              }}
++              className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-[13.5px] text-text transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-45"
++            >
++              <Icon name="x" size={14} /> {busy ? "Cancelling…" : "Cancel approval"}
++            </button>
++          ) : null}
++          <button
++            ref={deleteItemRef}
++            type="button"
++            role="menuitem"
++            tabIndex={-1}
++            disabled={busy}
++            onClick={() => {
++              closeMenu();
++              onDelete();
++            }}
++            className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-[13.5px] text-red transition hover:bg-red/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-45"
++          >
++            <Icon name="trash" size={14} /> Delete post
++          </button>
++        </div>,
++        portalRoot,
++      ) : null}
++    </>
++  );
++}
++
+ async function checkStoryFile(file: File): Promise<string | null> {
+   const isVideo = file.type.startsWith("video/");
+   try {
+diff --git a/components/voom/ui/Modal.tsx b/components/voom/ui/Modal.tsx
+index de4e844c1b1e1059747db4f4845176c2f28a49f1..2335ecf502e5637920dd54ea7682f3d67d1c6732 100644
+--- a/components/voom/ui/Modal.tsx
++++ b/components/voom/ui/Modal.tsx
+@@ -70,17 +70,24 @@ export function ModalShell({
+   );
+ }
+ 
+-export function ModalHead({ title, sub, onClose }: { title: ReactNode; sub?: ReactNode; onClose: () => void }) {
++export function ModalHead({ title, sub, onClose, className, titleClassName, subClassName }: {
++  title: ReactNode;
++  sub?: ReactNode;
++  onClose: () => void;
++  className?: string;
++  titleClassName?: string;
++  subClassName?: string;
++}) {
+   const titleId = useContext(ModalTitleId);
+   // Sticky inside the shell's scroll area: context (title, state tags, close)
+   // stays reachable while a long editor body scrolls beneath it.
+   return (
+     // Opaque and theme-aware: body copy scrolling beneath a sticky head must
+     // never bleed through the title and state tags, in light or dark.
+-    <div className="sticky top-0 z-10 flex min-w-0 items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:gap-4 sm:px-6 sm:pt-6">
++    <div className={cx("sticky top-0 z-10 flex min-w-0 items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:gap-4 sm:px-6 sm:pt-6", className)}>
+       <div className="min-w-0">
+-        <h2 id={titleId} className="break-words font-display text-[18px] font-semibold tracking-tight">{title}</h2>
+-        {sub && <p className="mt-1 text-[13px] leading-relaxed text-text-2">{sub}</p>}
++        <h2 id={titleId} className={cx("break-words font-display text-[18px] font-semibold tracking-tight", titleClassName)}>{title}</h2>
++        {sub && <p className={cx("mt-1 text-[13px] leading-relaxed text-text-2", subClassName)}>{sub}</p>}
+       </div>
+       <IconBtn onClick={onClose} aria-label="Close" data-modal-close="" className="!h-11 !w-11 shrink-0 rounded-[9px] border border-line bg-surface-2 sm:!h-9 sm:!w-9">
+         <Icon name="x" size={14} />
+diff --git a/tests/phase4b-editor-browser.test.mjs b/tests/phase4b-editor-browser.test.mjs
+index 61df5980ef9717a2a0d0b9488391255ad1722d42..14bf3675983f126957db90a7d6d1523066eed10b 100644
+--- a/tests/phase4b-editor-browser.test.mjs
++++ b/tests/phase4b-editor-browser.test.mjs
+@@ -281,6 +281,19 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+           state.headSticky = Boolean(headRect && Math.abs(headRect.top - shellRect.top) < 4 && headRect.height > 0);
+           state.footSticky = Boolean(footRect && footRect.height > 0 && footRect.top < window.innerHeight && footRect.bottom <= window.innerHeight + 1);
+           state.footHasSave = Boolean(foot && foot.innerText.includes("Save Draft"));
++          const footerButtons = [...foot.querySelectorAll("button")];
++          state.footerCloseButtons = footerButtons.filter((button) => button.textContent.trim() === "Close").length;
++          state.desktopDeleteVisible = footerButtons.some((button) => button.textContent.trim() === "Delete post" && button.getClientRects().length > 0);
++          const more = foot.querySelector('[data-secondary-actions-trigger]');
++          state.mobileMoreHidden = Boolean(more && more.getClientRects().length === 0);
++          const desktopSave = footerButtons.find((button) => button.textContent.trim() === "Save Draft");
++          const desktopApprove = footerButtons.find((button) => /^(Approve|Save and approve)$/.test(button.textContent.trim()));
++          const desktopSaveRect = desktopSave && desktopSave.getBoundingClientRect();
++          const desktopApproveRect = desktopApprove && desktopApprove.getBoundingClientRect();
++          state.desktopPrimarySideBySide = Boolean(desktopSaveRect && desktopApproveRect
++            && Math.abs(desktopSaveRect.top - desktopApproveRect.top) <= 2
++            && desktopSaveRect.right <= desktopApproveRect.left + 2);
++          state.desktopPrimaryHeights = [desktopSaveRect?.height, desktopApproveRect?.height].map((height) => Math.round(height ?? 0));
+ 
+           // Keyboard: focus stays inside the dialog through many synthetic Tabs.
+           for (let i = 0; i < 15; i++) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+@@ -329,10 +342,16 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+           const shell = dialog.querySelector(".voom-dialog-shell");
+           const grid = [...dialog.querySelectorAll("div")].find((element) => element.className.includes("md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]"));
+           const foot = dialog.querySelector("div.sticky.bottom-0");
++          const save = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Save Draft");
+           const approve = [...foot.querySelectorAll("button")].find((button) => button.textContent.trim() === "Approve");
++          const saveRect = save && save.getBoundingClientRect();
++          const approveRect = approve && approve.getBoundingClientRect();
++          const primarySideBySide = Boolean(saveRect && approveRect
++            && Math.max(saveRect.top, approveRect.top) < Math.min(saveRect.bottom, approveRect.bottom)
++            && (saveRect.right <= approveRect.left + 2 || approveRect.right <= saveRect.left + 2));
++          const more = foot.querySelector('[data-secondary-actions-trigger]');
++          const directDelete = [...foot.querySelectorAll("button")].some((button) => button.textContent.trim() === "Delete post" && button.getClientRects().length > 0);
+           const footRect = foot.getBoundingClientRect();
+-          const footStyle = getComputedStyle(foot);
+-          const footContentWidth = foot.clientWidth - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
+           const generate = [...dialog.querySelectorAll("button")].find((button) => button.textContent.includes("Generate image with MARA"));
+           return {
+             overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+@@ -342,9 +361,12 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+             touchScrolled: shell.scrollTop > 0,
+             touchScrollTop: Math.round(shell.scrollTop),
+             stickyFooter: footRect.height > 0 && footRect.bottom <= window.innerHeight + 1,
+-            primaryFullWidth: Boolean(approve && approve.offsetWidth >= footContentWidth - 2),
+-            primaryWidth: approve ? approve.offsetWidth : 0,
+-            footContentWidth: Math.round(footContentWidth),
++            primarySideBySide,
++            primaryTargets44: Boolean(saveRect && approveRect && saveRect.height >= 44 && approveRect.height >= 44),
++            secondaryActions: Boolean(more),
++            moreActionTarget44: Boolean(more && more.getBoundingClientRect().width >= 44 && more.getBoundingClientRect().height >= 44),
++            directDeleteHidden: !directDelete,
++            footHeight: Math.round(footRect.height),
+             generateButtonWraps: Boolean(generate && getComputedStyle(generate).whiteSpace !== "nowrap"),
+           };
+         })()`,
+@@ -587,8 +609,8 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+ 
+   assertClean(desktop, "post-editor-desktop");
+   assert.deepEqual(
+-    { ladder: desktop.evaluate.ladder, currentSteps: desktop.evaluate.currentSteps, hasSave: desktop.evaluate.hasSave, hasApprove: desktop.evaluate.hasApprove, scrolled: desktop.evaluate.scrolled, headSticky: desktop.evaluate.headSticky, footSticky: desktop.evaluate.footSticky, footHasSave: desktop.evaluate.footHasSave, focusInside: desktop.evaluate.focusInside, stillOpenOnEscape: desktop.evaluate.stillOpenOnEscape, escapeOptOut: desktop.evaluate.escapeOptOut },
+-    { ladder: true, currentSteps: 1, hasSave: true, hasApprove: true, scrolled: true, headSticky: true, footSticky: true, footHasSave: true, focusInside: true, stillOpenOnEscape: true, escapeOptOut: true },
++    { ladder: desktop.evaluate.ladder, currentSteps: desktop.evaluate.currentSteps, hasSave: desktop.evaluate.hasSave, hasApprove: desktop.evaluate.hasApprove, scrolled: desktop.evaluate.scrolled, headSticky: desktop.evaluate.headSticky, footSticky: desktop.evaluate.footSticky, footHasSave: desktop.evaluate.footHasSave, footerCloseButtons: desktop.evaluate.footerCloseButtons, desktopDeleteVisible: desktop.evaluate.desktopDeleteVisible, mobileMoreHidden: desktop.evaluate.mobileMoreHidden, desktopPrimarySideBySide: desktop.evaluate.desktopPrimarySideBySide, desktopPrimaryHeights: desktop.evaluate.desktopPrimaryHeights, focusInside: desktop.evaluate.focusInside, stillOpenOnEscape: desktop.evaluate.stillOpenOnEscape, escapeOptOut: desktop.evaluate.escapeOptOut },
++    { ladder: true, currentSteps: 1, hasSave: true, hasApprove: true, scrolled: true, headSticky: true, footSticky: true, footHasSave: true, footerCloseButtons: 0, desktopDeleteVisible: true, mobileMoreHidden: true, desktopPrimarySideBySide: true, desktopPrimaryHeights: [40, 40], focusInside: true, stillOpenOnEscape: true, escapeOptOut: true },
+     `desktop state: ${JSON.stringify(desktop.evaluate)}`,
+   );
+   assert.match(desktop.evaluate.banner, /Ready to approve/);
+@@ -605,8 +627,8 @@ test("Phase 4B rendered editors — desktop and mobile states", async (t) => {
+ 
+   assertClean(mobile320, "post-editor-320");
+   assert.deepEqual(
+-    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primaryFullWidth: mobile320.evaluate.primaryFullWidth, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
+-    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primaryFullWidth: true, generateButtonWraps: true },
++    { overflow: mobile320.evaluate.overflow, modalOverflow: mobile320.evaluate.modalOverflow, previewOverflow: mobile320.evaluate.previewOverflow, focused: mobile320.evaluate.focused, touchScrolled: mobile320.evaluate.touchScrolled, stickyFooter: mobile320.evaluate.stickyFooter, primarySideBySide: mobile320.evaluate.primarySideBySide, primaryTargets44: mobile320.evaluate.primaryTargets44, secondaryActions: mobile320.evaluate.secondaryActions, moreActionTarget44: mobile320.evaluate.moreActionTarget44, directDeleteHidden: mobile320.evaluate.directDeleteHidden, generateButtonWraps: mobile320.evaluate.generateButtonWraps },
++    { overflow: false, modalOverflow: false, previewOverflow: false, focused: true, touchScrolled: true, stickyFooter: true, primarySideBySide: true, primaryTargets44: true, secondaryActions: true, moreActionTarget44: true, directDeleteHidden: true, generateButtonWraps: true },
+     `320px real touch-emulated editor: ${JSON.stringify(mobile320.evaluate)}`,
+   );
+ 
+diff --git a/tests/phase4b-editor-experience.test.mjs b/tests/phase4b-editor-experience.test.mjs
+index 2b3f9d82c51011f3f4e6e4c013fd6dbefe2f8327..a4b28c18703fef5295d82e841ca0af73f95cce21 100644
+--- a/tests/phase4b-editor-experience.test.mjs
++++ b/tests/phase4b-editor-experience.test.mjs
+@@ -526,8 +526,8 @@ test("modal chrome keeps the primary actions visible while the body scrolls", ()
+   assert.match(modal.slice(footAt, footAt + 500), /sticky bottom-0/);
+   // Opaque bar — the sticky foot/head use the opaque theme-aware siblings.
+   assert.match(modal.slice(footAt, footAt + 600), /bg-\[var\(--surface-2-solid\)\]/, "sticky foot is opaque and theme-aware");
+-  assert.match(modal.slice(headAt, headAt + 600), /sticky top-0/);
+-  assert.match(modal.slice(headAt, headAt + 600), /bg-\[var\(--surface-solid\)\]/, "sticky head is opaque and theme-aware");
++  assert.match(modal.slice(headAt, headAt + 1000), /sticky top-0/);
++  assert.match(modal.slice(headAt, headAt + 1000), /bg-\[var\(--surface-solid\)\]/, "sticky head is opaque and theme-aware");
+   // The shell marks protected editors, and the shared boundary honors that
+   // marker for both Escape and backdrop dismissal.
+   assert.match(modal, /data-escape-close=\{escapeToClose \? undefined : "false"\}/);
+diff --git a/tests/phase4b-flight-browser.test.mjs b/tests/phase4b-flight-browser.test.mjs
+index 4b8649fdcc7d81b5011ffa0386c9efc79952571a..cb8ade4efb766792736a0c3e342dac75403ebfd2 100644
+--- a/tests/phase4b-flight-browser.test.mjs
++++ b/tests/phase4b-flight-browser.test.mjs
+@@ -3,8 +3,9 @@
+  *
+  * The optional mini-game mounts over an ACTIVE MARA video job, shows the
+  * real phase status, steers with keyboard and pointer, scores locally, and
+- * minimizes without touching the generation (zero POSTs from the game).
+- * Screenshots land in `artifacts/phase4b/`.
++ * minimizes without touching the generation (zero POSTs from the game). The
++ * editor integration also checks the shared dialog's focus isolation, Escape,
++ * nested scroll lock, and focus restoration. Screenshots land in `artifacts/phase4b/`.
+  * Skips cleanly when no Chromium binary is available.
+  */
+ import assert from "node:assert/strict";
+@@ -129,9 +130,51 @@ const PANEL_ENTRY = `
+   );
+ `;
+ 
++const EDITOR_FLIGHT_ENTRY = `
++  import { createRoot } from "react-dom/client";
++  import { Providers } from "@/app/app/Providers";
++  import { businessRecord } from "@/tests/helpers/shell-surface";
++  import { useModal } from "@/lib/voom/modal";
++  import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
++  function Launcher() {
++    const { open } = useModal();
++    return <button type="button" id="open-btn" onClick={() => open(<PostEditorModal postId="p1" />)}>Open editor</button>;
++  }
++  createRoot(document.getElementById("root")).render(
++    <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
++      <Launcher />
++    </Providers>,
++  );
++`;
++
++function editorFlightOnStart() {
++  return `${onStart()}
++    window.__post = {
++      id: "p1", contentVersion: 3, timeZone: "Asia/Dubai", kind: "reel", typeLabel: "Instagram Reel",
++      concept: "Flight safety harness", caption: "Reviewed caption", cta: "Visit us", hashtags: ["video"],
++      format: "9:16", origin: "mara", originLabel: "MARA", status: "draft", internalState: "draft",
++      internalStateLabel: "Draft", scheduledAt: null, visual: null, visualReady: false, mediaBrief: "A vertical cafe reel",
++    };
++    window.__generation = {
++      id: "g-1", status: "queued", phase: "preparing", mediaType: "video", generationMode: "provider",
++      durationSeconds: 8, createdAt: "2035-03-11T10:00:00.000Z", startedAt: null,
++      completedAt: null, safeError: null, previewUrl: null,
++    };
++    window.__mockFetch = async ({ method, pathname }) => {
++      if (pathname === "/api/integrations/instagram/status") return { body: { connected: false } };
++      if (pathname === "/api/posts/p1" && method === "GET") return { body: { post: window.__post } };
++      if (pathname === "/api/posts/p1/generation" && method === "GET") return { body: { generation: window.__generation } };
++      if (pathname === "/api/posts/p1/versions" && method === "GET") return { body: { versions: [] } };
++      if (pathname === "/api/posts/p1" && method === "PATCH") return { body: { post: window.__post } };
++      return null;
++    };
++  `;
++}
++
+ test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, desktop and mobile", async (t) => {
+   const results = await runScenarios(t, async () => {
+     const page = await mountPage("generation-panel-flight", PANEL_ENTRY);
++    const editorPage = await mountPage("post-editor-flight-shared-dialog", EDITOR_FLIGHT_ENTRY);
+     return [
+       {
+         name: "flight-desktop-light",
+@@ -212,11 +255,89 @@ test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, d
+           };
+         })()`,
+       },
++      {
++        name: "flight-shared-dialog-boundary",
++        html: editorPage,
++        width: 390,
++        height: 844,
++        mobile: true,
++        onDocumentStart: editorFlightOnStart(),
++        evaluate: `(async () => {
++          const openEditor = document.getElementById("open-btn");
++          const original = {
++            rootOverflow: document.documentElement.style.overflow,
++            bodyOverflow: document.body.style.overflow,
++            bodyPosition: document.body.style.position,
++            bodyTop: document.body.style.top,
++            rootOverscroll: document.documentElement.style.overscrollBehavior,
++            bodyOverscroll: document.body.style.overscrollBehavior,
++          };
++          openEditor.focus({ preventScroll: true });
++          openEditor.click();
++          await __waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.querySelector(".voom-dialog-shell") && dialog.innerText.includes("Flight safety harness")), 6000, "post editor never opened");
++          const editor = [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.querySelector(".voom-dialog-shell"));
++          await __waitFor(() => {
++            const launcher = editor.querySelector("[data-voom-flight-launcher]");
++            return launcher && !launcher.disabled;
++          }, 4000, "active job Flight launcher missing");
++          const flightLauncher = editor.querySelector("[data-voom-flight-launcher]");
++          flightLauncher.click();
++          await __waitFor(() => document.querySelector('[role="dialog"][aria-label="VOOM Flight"]'), 5000, "Flight never opened over the editor");
++          const flight = document.querySelector('[role="dialog"][aria-label="VOOM Flight"]');
++          const playArea = flight.querySelector('[tabindex="0"][aria-label^="VOOM Flight play area"]');
++          const minimize = flight.querySelector('button[aria-label="Minimize VOOM Flight — generation continues"]');
++          const focusInitiallyInsideFlight = flight.contains(document.activeElement);
++          const backgroundIsolated = document.getElementById("root").inert || Boolean(openEditor.closest("[inert]"));
++          const scrollLockedWhileFlight = document.documentElement.style.overflow === "hidden" && document.body.style.overflow === "hidden";
++          const realStatusVisible = flight.innerText.includes("MARA is preparing your video");
++          playArea.focus({ preventScroll: true });
++          playArea.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
++          await __waitFor(() => document.activeElement === minimize, 1500, "Flight focus did not wrap inside the shared dialog boundary");
++          const focusTrapWraps = flight.contains(document.activeElement);
++          minimize.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
++          await __waitFor(() => !document.querySelector('[role="dialog"][aria-label="VOOM Flight"]'), 3000, "Escape did not minimize Flight");
++          await __waitFor(() => {
++            const currentLauncher = editor.querySelector("[data-voom-flight-launcher]");
++            return editor.isConnected && currentLauncher && document.activeElement === currentLauncher;
++          }, 2000, "focus did not return to the active editor's Flight launcher");
++          const editorRemainsOpen = editor.isConnected;
++          const nestedScrollLockRemains = document.documentElement.style.overflow === "hidden" && document.body.style.overflow === "hidden";
++          const jobRemainsActive = editor.innerText.includes("Play VOOM Flight while MARA works")
++            && [...editor.querySelectorAll("button")].some((button) => button.textContent.trim() === "Cancel");
++          const zeroPostsBeforeEditorClose = window.__fetchLog.filter((request) => request.method === "POST").length === 0;
++          const blockedBeforeEditorClose = window.__blockedRequests.slice();
++          editor.querySelector("[data-modal-close]").click();
++          await __waitFor(() => !editor.isConnected, 3000, "parent editor did not close");
++          await __waitFor(() => document.documentElement.style.overflow === original.rootOverflow && document.body.style.overflow === original.bodyOverflow, 2000, "parent scroll lock did not release");
++          return {
++            editorOpens: true,
++            flightOpens: true,
++            ariaModal: flight.getAttribute("aria-modal") === "true",
++            focusInitiallyInsideFlight,
++            backgroundIsolated,
++            scrollLockedWhileFlight,
++            realStatusVisible,
++            focusTrapWraps,
++            escapeMinimizesOnlyFlight: editorRemainsOpen,
++            focusReturnsToLauncher: document.activeElement === openEditor,
++            nestedScrollLockRemains,
++            parentLockRestored: document.documentElement.style.overflow === original.rootOverflow
++              && document.body.style.overflow === original.bodyOverflow
++              && document.body.style.position === original.bodyPosition
++              && document.body.style.top === original.bodyTop
++              && document.documentElement.style.overscrollBehavior === original.rootOverscroll
++              && document.body.style.overscrollBehavior === original.bodyOverscroll,
++            jobRemainsActive,
++            zeroPosts: zeroPostsBeforeEditorClose && window.__fetchLog.filter((request) => request.method === "POST").length === 0,
++            blocked: blockedBeforeEditorClose.concat(window.__blockedRequests),
++          };
++        })()`,
++      },
+     ];
+   });
+   if (!results) return;
+ 
+-  const [desktop, mobile, minimized] = results;
++  const [desktop, mobile, minimized, sharedDialog] = results;
+ 
+   assertClean(desktop, desktop.name);
+   assert.deepEqual(desktop.evaluate, {
+@@ -246,4 +367,23 @@ test("Phase 4B VOOM Flight — open, steer, minimize without touching the job, d
+     posts: 0,
+     blocked: [],
+   }, minimized.name);
++
++  assertClean(sharedDialog, sharedDialog.name);
++  assert.deepEqual(sharedDialog.evaluate, {
++    editorOpens: true,
++    flightOpens: true,
++    ariaModal: true,
++    focusInitiallyInsideFlight: true,
++    backgroundIsolated: true,
++    scrollLockedWhileFlight: true,
++    realStatusVisible: true,
++    focusTrapWraps: true,
++    escapeMinimizesOnlyFlight: true,
++    focusReturnsToLauncher: true,
++    nestedScrollLockRemains: true,
++    parentLockRestored: true,
++    jobRemainsActive: true,
++    zeroPosts: true,
++    blocked: [],
++  }, sharedDialog.name);
+ });
+diff --git a/tests/phase4c-mobile-editor-compactness-browser.test.mjs b/tests/phase4c-mobile-editor-compactness-browser.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dca276912db42ca2b69a91a16ded423e973053a
+--- /dev/null
++++ b/tests/phase4c-mobile-editor-compactness-browser.test.mjs
+@@ -0,0 +1,280 @@
++/**
++ * Focused mobile-editor before/after record. Captures the real Phase 4C editor
++ * at 320, 390 and 430 CSS pixels with draft, approved and cancelled states.
++ * The `before` capture mode is for the accepted-baseline review only; normal
++ * test runs assert the compact layout and write screenshots under `after/`.
++ */
++import assert from "node:assert/strict";
++import test from "node:test";
++import { mkdirSync } from "node:fs";
++import {
++  RenderedSurfaceUnavailable,
++  documentFrom,
++  findBrowser,
++  measureRenderedPages,
++  withClientBundle,
++} from "./helpers/rendered-surface.mjs";
++import { buildClientBundle } from "./helpers/client-bundle.mjs";
++
++const capture = process.env.VOOM_MOBILE_EDITOR_CAPTURE === "before" ? "before" : "after";
++mkdirSync(`artifacts/phase4c-${capture}`, { recursive: true });
++
++let browserChecked = false;
++let browserAvailable = false;
++function hasBrowser() {
++  if (!browserChecked) {
++    browserChecked = true;
++    browserAvailable = Boolean(findBrowser());
++  }
++  return browserAvailable;
++}
++
++let pagePromise;
++async function mountPage() {
++  if (!pagePromise) {
++    const entry = `
++      import { createRoot } from "react-dom/client";
++      import { Providers } from "@/app/app/Providers";
++      import { businessRecord } from "@/tests/helpers/shell-surface";
++      import { useModal } from "@/lib/voom/modal";
++      import { PostEditorModal } from "@/components/voom/modals/PostEditorModal";
++      function Launcher() {
++        const { open } = useModal();
++        return <button type="button" id="open-btn" onClick={() => open(<PostEditorModal postId="p-mobile" />)}>Open editor</button>;
++      }
++      createRoot(document.getElementById("root")).render(
++        <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord()}>
++          <Launcher />
++        </Providers>,
++      );
++    `;
++    pagePromise = withClientBundle(await documentFrom('<div id="root"></div>'), buildClientBundle(entry));
++  }
++  return pagePromise;
++}
++
++function postFixture(state) {
++  const approved = state === "approved";
++  const cancelled = state === "cancelled";
++  const initialConcept = state === "long-draft" ? "A considered summer menu for our neighbourhood cafe" : "Morning espresso";
++  const post = {
++    id: "p-mobile", contentVersion: 3, timeZone: "Asia/Dubai", kind: "instagram_post",
++    typeLabel: "Instagram Post", concept: initialConcept, caption: "Original caption",
++    cta: "Visit us", hashtags: ["coffee"], format: "1:1", origin: "mara", originLabel: "MARA",
++    status: cancelled ? "rejected" : approved ? "approved" : "draft",
++    internalState: cancelled ? "draft" : approved ? "approved" : "draft",
++    internalStateLabel: cancelled ? "Draft" : approved ? "Approved" : "Draft",
++    scheduledAt: approved ? "2035-06-10T06:00:00.000Z" : null,
++    visual: null, visualReady: false, mediaBrief: "Warm latte art on oak table",
++  };
++  return `
++    window.__post = ${JSON.stringify(post)};
++    window.__blockedRequests = [];
++    window.__fetchLog = [];
++    window.fetch = async (input, init = {}) => {
++      const raw = typeof input === "string" ? input : (input && input.url) || String(input);
++      const url = new URL(raw, window.location.origin);
++      if (url.origin !== window.location.origin) {
++        window.__blockedRequests.push(url.href);
++        throw new Error("Blocked external fetch: " + url.href);
++      }
++      const method = (init.method || "GET").toUpperCase();
++      window.__fetchLog.push({ method, path: url.pathname + url.search });
++      if (url.pathname === "/api/integrations/instagram/status") return new Response(JSON.stringify({ connected: false }), { headers: { "Content-Type": "application/json" } });
++      if (url.pathname === "/api/posts/p-mobile" && method === "GET") return new Response(JSON.stringify({ post: window.__post }), { headers: { "Content-Type": "application/json" } });
++      if (url.pathname === "/api/posts/p-mobile/versions" && method === "GET") return new Response(JSON.stringify({ versions: [] }), { headers: { "Content-Type": "application/json" } });
++      if (url.pathname === "/api/posts/p-mobile" && method === "PATCH") {
++        const body = JSON.parse(init.body || "{}");
++        window.__post = { ...window.__post, ...body, contentVersion: window.__post.contentVersion + 1 };
++        return new Response(JSON.stringify({ post: window.__post, message: "Fixture saved." }), { headers: { "Content-Type": "application/json" } });
++      }
++      window.__blockedRequests.push(method + " " + url.pathname + url.search);
++      throw new Error("Unmocked local fetch: " + method + " " + url.pathname + url.search);
++    };
++    window.__sleep = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
++    window.__waitFor = async (fn, ms = 5000, message = "timed out") => {
++      const end = Date.now() + ms;
++      while (Date.now() < end) {
++        const value = fn();
++        if (value) return value;
++        await new Promise((resolve) => setTimeout(resolve, 20));
++      }
++      throw new Error(message);
++    };
++    window.__setInput = (element, value) => {
++      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
++      setter.call(element, value);
++      element.dispatchEvent(new Event("input", { bubbles: true }));
++      element.dispatchEvent(new Event("change", { bubbles: true }));
++    };
++  `;
++}
++
++function scenario({ name, width, height, state, longTitle = false, screenshot }) {
++  return {
++    name,
++    html: null,
++    width,
++    height,
++    mobile: true,
++    deviceScaleFactor: 3,
++    onDocumentStart: postFixture(state),
++    ...(screenshot ? { screenshot: `artifacts/phase4c-${capture}/${screenshot}` } : {}),
++    evaluate: `(async () => {
++      document.getElementById("open-btn").click();
++      const initialTitle = ${JSON.stringify(state === "long-draft" ? "A considered summer menu for our neighbourhood cafe" : "Morning espresso")};
++      await __waitFor(() => {
++        const editor = document.querySelector('[role="dialog"]');
++        return editor && [...editor.querySelectorAll("input")].some((input) => input.value === initialTitle);
++      }, 6000, "editor never opened");
++      const dialog = document.querySelector('[role="dialog"]');
++      const shell = dialog.querySelector(".voom-dialog-shell");
++      if (${JSON.stringify(longTitle)}) {
++        const concept = [...dialog.querySelectorAll("input")].find((input) => input.value === "A considered summer menu for our neighbourhood cafe");
++        __setInput(concept, "A thoughtfully curated seasonal menu and community brunch experience for the independent neighbourhood cafe, opening this summer across Dubai");
++        await __waitFor(() => dialog.innerText.includes("Unsaved changes"), 1500, "long-title edit did not become dirty");
++      }
++      await __sleep(120);
++      const head = dialog.querySelector("div.sticky.top-0");
++      const foot = dialog.querySelector("div.sticky.bottom-0");
++      const body = dialog.querySelector("div.min-w-0.px-4.py-4") || dialog.querySelector("[data-editor-body]");
++      const headRect = head.getBoundingClientRect();
++      const footRect = foot.getBoundingClientRect();
++      const shellRect = shell.getBoundingClientRect();
++      const save = [...foot.querySelectorAll("button")].find((button) => ["Save Draft", "Save changes"].includes(button.textContent.trim()));
++      const approve = [...foot.querySelectorAll("button")].find((button) => /^(Approve|Save and approve)$/.test(button.textContent.trim()));
++      const primaryRects = [save, approve].filter(Boolean).map((button) => button.getBoundingClientRect());
++      const visibleText = dialog.innerText;
++      let menuBehavior = null;
++      if (window.innerWidth === 430 && window.__post.status === "approved") {
++        const more = dialog.querySelector('[data-secondary-actions-trigger]');
++        more.focus();
++        more.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
++        await __waitFor(() => document.querySelector('[role="menu"]') && document.activeElement?.getAttribute("role") === "menuitem", 1500, "secondary menu did not take keyboard focus");
++        const firstMenuItem = document.activeElement.textContent.trim();
++        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
++        const secondMenuItem = document.activeElement.textContent.trim();
++        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
++        await __waitFor(() => !document.querySelector('[role="menu"]') && document.activeElement === more, 1500, "Escape did not close the menu and restore trigger focus");
++        const escapeRestoresTrigger = document.activeElement === more;
++        more.click();
++        await __waitFor(() => document.querySelector('[role="menu"]'), 1500, "secondary menu did not reopen");
++        [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === "Delete post").click();
++        const confirmation = await __waitFor(() => dialog.querySelector('[role="alert"][aria-label="Confirm permanent post deletion"]'), 1500, "delete confirmation did not appear");
++        const keep = [...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Keep it");
++        const confirmationFocused = document.activeElement === keep;
++        keep.click();
++        await __waitFor(() => !dialog.querySelector('[aria-label="Confirm permanent post deletion"]') && document.activeElement === more, 1500, "canceling deletion did not return focus to More actions");
++        menuBehavior = {
++          firstMenuItem,
++          secondMenuItem,
++          escapeRestoresTrigger,
++          confirmationText: confirmation.querySelector("p").textContent.trim(),
++          confirmationFocused,
++          noDeleteRequest: !window.__fetchLog.some((request) => request.method === "DELETE"),
++          noWrite: !window.__fetchLog.some((request) => request.method === "PATCH"),
++        };
++        more.blur();
++      }
++      const metrics = {
++        viewportWidth: window.innerWidth,
++        viewportHeight: window.innerHeight,
++        shellWidth: Math.round(shellRect.width),
++        shellHeight: Math.round(shellRect.height),
++        headerHeight: Math.round(headRect.height),
++        footerHeight: Math.round(footRect.height),
++        usableScrollViewportPx: Math.max(0, Math.round(shell.clientHeight - headRect.height - footRect.height)),
++        contentScrollHeight: shell.scrollHeight,
++        hasHeaderClose: Boolean(dialog.querySelector('[data-modal-close]')),
++        headerTags: [...head.querySelectorAll("span.rounded-full")].map((tag) => tag.textContent.trim()),
++        visibleHeaderTags: [...head.querySelectorAll("span.rounded-full")]
++          .filter((tag) => { const style = getComputedStyle(tag); return style.display !== "none" && style.position !== "absolute" && tag.getBoundingClientRect().width > 2; })
++          .map((tag) => tag.textContent.trim()),
++        footerCloseButtons: [...foot.querySelectorAll("button")].filter((button) => button.textContent.trim() === "Close").length,
++        saveAndApproveShareRow: primaryRects.length === 2
++          && Math.max(primaryRects[0].top, primaryRects[1].top) < Math.min(primaryRects[0].bottom, primaryRects[1].bottom)
++          && (primaryRects[0].right <= primaryRects[1].left + 2 || primaryRects[1].right <= primaryRects[0].left + 2),
++        primaryButtonHeights: primaryRects.map((rect) => Math.round(rect.height)),
++        primaryButtonWidths: primaryRects.map((rect) => Math.round(rect.width)),
++        moreActionTarget: (() => { const button = dialog.querySelector('[data-secondary-actions-trigger]'); const rect = button.getBoundingClientRect(); return { width: Math.round(rect.width), height: Math.round(rect.height) }; })(),
++        directDeleteButtonVisible: [...foot.querySelectorAll("button")].some((button) => button.textContent.trim() === "Delete post" && button.getClientRects().length > 0),
++        menuBehavior,
++        stateText: ["Draft", "Approved", "Approval cancelled", "Unsaved changes"].filter((label) => visibleText.includes(label)),
++        consentDisclosurePresent: visibleText.includes("Approving never publishes immediately") && visibleText.includes("only after you approve"),
++        horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1 || shell.scrollWidth > shell.clientWidth + 1,
++        dialogTextLength: visibleText.length,
++        hasSecondaryActions: Boolean([...foot.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "More actions")),
++      };
++      window.__mobileEditorMetrics = metrics;
++      return metrics;
++    })()`,
++  };
++}
++
++test("Phase 4C mobile editor compactness — before/after viewport record", async (t) => {
++  if (!hasBrowser()) {
++    t.skip("no Chromium available for rendered mobile editor checks");
++    return;
++  }
++  let results;
++  try {
++    const page = await mountPage();
++    const scenarios = [
++      scenario({ name: "320px-long-draft", width: 320, height: 812, state: "long-draft", longTitle: true, screenshot: "editor-320-long-draft.png" }),
++      scenario({ name: "390px-draft", width: 390, height: 844, state: "draft", screenshot: "editor-390-draft.png" }),
++      scenario({ name: "430px-approved", width: 430, height: 932, state: "approved", screenshot: "editor-430-approved.png" }),
++      scenario({ name: "430px-draft-actions", width: 430, height: 932, state: "draft" }),
++      scenario({ name: "390px-cancelled", width: 390, height: 844, state: "cancelled", screenshot: "editor-390-cancelled.png" }),
++    ].map((item) => ({ ...item, html: page }));
++    results = await measureRenderedPages(scenarios);
++  } catch (error) {
++    if (error instanceof RenderedSurfaceUnavailable) {
++      t.skip("no Chromium available for rendered mobile editor checks");
++      return;
++    }
++    throw error;
++  }
++
++  const summary = results.map(({ name, evaluate, evaluateError }) => ({ name, evaluate, evaluateError }));
++  console.log(`PHASE4C_MOBILE_EDITOR_${capture.toUpperCase()}=${JSON.stringify(summary)}`);
++  for (const result of results) {
++    assert.equal(result.evaluateError, null, `${result.name}: ${result.evaluateError}`);
++    assert.deepEqual(result.consoleMessages.filter((message) => message.level === "exception" || message.level === "error"), [], `${result.name}: console errors`);
++    assert.equal(result.evaluate.horizontalOverflow, false, `${result.name}: horizontal overflow`);
++  }
++
++  if (capture === "after") {
++    const [longDraft, draft, approved, draft430, cancelled] = results.map((result) => result.evaluate);
++    for (const measurement of [longDraft, draft, approved, draft430, cancelled]) {
++      assert.equal(measurement.hasHeaderClose, true, "header retains the safe close action");
++      assert.equal(measurement.footerCloseButtons, 0, "the duplicate footer Close action is removed");
++      assert.equal(measurement.hasSecondaryActions, true, "mobile secondary actions stay available");
++      assert.equal(measurement.directDeleteButtonVisible, false, "Delete is not left as a direct mobile footer action");
++      assert.ok(measurement.headerTags.includes("MARA"), "origin status remains in the accessible heading");
++      assert.equal(measurement.visibleHeaderTags.includes("MARA"), false, "redundant origin chip is visually compact on mobile");
++      assert.equal(measurement.visibleHeaderTags.includes("Saved"), false, "the redundant Saved chip is visually compact on mobile");
++      assert.deepEqual(measurement.moreActionTarget, { width: 44, height: 44 }, "More actions keeps a 44px touch target");
++      assert.equal(measurement.consentDisclosurePresent, true, "approval consent wording remains present");
++    }
++    assert.equal(longDraft.saveAndApproveShareRow, true, "320px dirty draft keeps Save Draft and Save and approve side-by-side");
++    assert.equal(draft.saveAndApproveShareRow, true, "390px draft keeps Save Draft and Approve side-by-side");
++    assert.equal(draft430.saveAndApproveShareRow, true, "430px draft keeps Save Draft and Approve side-by-side");
++    assert.ok(longDraft.usableScrollViewportPx > 450 && draft.usableScrollViewportPx > 600 && approved.usableScrollViewportPx > 700 && draft430.usableScrollViewportPx > 700);
++    assert.ok(longDraft.primaryButtonHeights.every((height) => height >= 44), "mobile primary actions retain 44px touch targets");
++    assert.ok(draft.primaryButtonHeights.every((height) => height >= 44), "mobile primary actions retain 44px touch targets");
++    assert.ok(draft430.primaryButtonHeights.every((height) => height >= 44), "430px primary actions retain 44px touch targets");
++    assert.ok(longDraft.visibleHeaderTags.includes("Unsaved changes"), "unsaved status remains visible when changes need attention");
++    assert.ok(draft.visibleHeaderTags.includes("Draft"), "draft status remains visible in the header");
++    assert.ok(approved.visibleHeaderTags.includes("Approved"), "approved status remains visible in the header");
++    assert.ok(cancelled.visibleHeaderTags.includes("Approval cancelled"), "cancelled-approval status remains visible in the header");
++    assert.deepEqual(approved.menuBehavior, {
++      firstMenuItem: "Cancel approval",
++      secondMenuItem: "Delete post",
++      escapeRestoresTrigger: true,
++      confirmationText: "Delete this post for good? Its caption, schedule and stored visual are removed. This cannot be undone.",
++      confirmationFocused: true,
++      noDeleteRequest: true,
++      noWrite: true,
++    }, "secondary actions preserve keyboard navigation and the explicit delete confirmation");
++  }
++});
+diff --git a/tests/post-studio-delete.test.mjs b/tests/post-studio-delete.test.mjs
+index a9d106912733d0eb41d01310d7fca85e52244379..274e8a00feee3aeb9ad5d8852fe992f97bbfb78d 100644
+--- a/tests/post-studio-delete.test.mjs
++++ b/tests/post-studio-delete.test.mjs
+@@ -151,15 +151,22 @@ test("the DELETE route is authenticated, owner-scoped and explains every refusal
+   assert.match(handler, /deleted: true/);
+ });
+ 
+-test("the editor offers Delete post (with a confirm step) and Cancel approval for approved posts", async () => {
++test("the editor routes secondary actions through an accessible menu and retains delete confirmation", async () => {
+   const editor = await read("components/voom/modals/PostEditorModal.tsx");
+   assert.match(editor, /Delete post/);
+   assert.match(editor, /Delete this post for good\? Its caption, schedule and stored visual are removed\. This cannot be undone\./);
+   assert.match(editor, /Yes, delete it/);
+   assert.match(editor, /fetch\(endpoint, \{ method: "DELETE" \}\)/, "deletes through the post's own endpoint");
+-  // The confirm step must come before the request: the DELETE call lives in deletePost(), which only the confirm button triggers.
++  // The accessible menu item only enters the confirmation state; only the
++  // explicit confirmation button invokes deletePost() and sends DELETE.
++  assert.match(editor, /role="menu"/);
++  assert.match(editor, /aria-haspopup="menu"/);
++  assert.match(editor, /role="menuitem"[\s\S]*Delete post/);
++  assert.match(editor, /onDelete=\{\(\) => beginDeleteConfirmation\(secondaryActionsTriggerRef\.current\)\}/);
++  assert.match(editor, /function beginDeleteConfirmation\([\s\S]*setConfirmDelete\(true\)/);
++  assert.match(editor, /aria-label="Confirm permanent post deletion"/);
+   assert.match(editor, /onClick=\{\(\) => void deletePost\(\)\}/);
+-  assert.match(editor, /onClick=\{\(\) => setConfirmDelete\(true\)\}/);
++  assert.match(editor, /onClick=\{cancelDeleteConfirmation\}/);
+   assert.match(editor, /onChanged\?\.\(\);\s*close\(\);/, "the editor closes and the list refreshes after a delete");
+   // Cancel approval reuses the server action that already stops auto-publishing.
+   assert.match(editor, /post\.internalState !== "draft" \? \(/);
