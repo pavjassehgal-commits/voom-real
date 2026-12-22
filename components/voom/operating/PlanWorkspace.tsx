@@ -269,8 +269,8 @@ export function PlanWorkspace({
             <span className="min-w-0"><span className="block break-words text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} planned post{snapshot.items.length === 1 ? "" : "s"}</span></span>
           </span>
           {progress.action === "settings"
-            ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "w-full sm:w-auto")}><Icon name="settings" size={14} />Choose channels</Link>
-            : <button type="button" data-plan-primary="" className={cx(BTN.primary, "w-full sm:w-auto")} disabled={busy || (needsSavedNote && noteReady !== noteWeek)} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
+            ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "w-full whitespace-nowrap sm:w-auto sm:shrink-0")}><Icon name="settings" size={14} />Choose channels</Link>
+            : <button type="button" data-plan-primary="" className={cx(BTN.primary, "w-full whitespace-nowrap sm:w-auto sm:shrink-0")} disabled={busy || (needsSavedNote && noteReady !== noteWeek)} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
           {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 sm:max-w-[19rem]">{noteBlockedHint}</p>}
         </div>}
       />

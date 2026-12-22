@@ -27,22 +27,25 @@ test('one primary action builds normally, then becomes the explicit retry of exh
     };
     createRoot(document.getElementById('root')).render(h(Providers,{initialOwnerId:owner,initialBusiness:{owner_user_id:owner}},h(PlanWorkspace,{ownerId:owner,initial:snapshot()})));
   `);
-  const html=withClientBundle(await documentFrom('<div id="root"></div>'),bundle);
-  const results=await measureRenderedPages([1440,375].map(width=>({name:String(width),width,height:1000,html,evaluate:`(async()=>{
+  const html=withClientBundle(await documentFrom('<style>@media(min-width:1024px){#root{width:calc(100vw - 409px)}}</style><div id="root"></div>'),bundle);
+  const results=await measureRenderedPages([1440,1205,1024,768,375].map(width=>({name:String(width),width,height:1000,html,evaluate:`(async()=>{
     const wait=async p=>{for(let i=0;i<100;i++){if(p())return;await new Promise(r=>setTimeout(r,30));}throw new Error('Timed out: '+p)};
     const primary=()=>[...document.querySelectorAll('[data-plan-primary]')];
     const label=()=>primary()[0]?.textContent.trim();
     await wait(()=>label()==='Build plan'&&!primary()[0].disabled);primary()[0].click();
     await wait(()=>label()==='Retry unplanned dates'&&!primary()[0].disabled);
+    const button=primary()[0],text=document.createRange();text.selectNodeContents(button);const box=button.getBoundingClientRect(),label2=text.getBoundingClientRect();
+    const fits=label2.top>=box.top&&label2.bottom<=box.bottom&&label2.left>=box.left&&label2.right<=box.right&&box.right<=innerWidth;
     const during={count:primary().length,retryButtons:[...document.querySelectorAll('button')].filter(b=>b.textContent.includes('Retry unplanned')).length};
     primary()[0].click();await wait(()=>window.__posts.length===2&&label()==='Build plan');
-    return {during,posts:window.__posts,overflow:document.documentElement.scrollWidth>innerWidth};
+    return {during,fits,posts:window.__posts,overflow:document.documentElement.scrollWidth>innerWidth};
   })()`})));
   const base={cadence:'3x_week',stage:'planning_only',weeklyNoteWeek:'2026-11-30'};
   for(const result of results){
     assert.equal(result.evaluateError,null,JSON.stringify(result));
     assert.deepEqual(result.evaluate.during,{count:1,retryButtons:1});
     assert.deepEqual(result.evaluate.posts,[base,{...base,retryExhausted:true}]);
+    assert.equal(result.evaluate.fits,true,`the label stays inside its button at ${result.name}px`);
     assert.equal(result.evaluate.overflow,false);
   }
 });
