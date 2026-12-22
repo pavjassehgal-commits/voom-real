@@ -306,6 +306,19 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       return readRow((data as Record<string, unknown> | null) ?? null);
     },
 
+    async prepareGeneration(input) {
+      const { data, error } = await admin.rpc("claim_video_preparation", {
+        p_owner: input.ownerId, p_draft: input.draftId, p_generation: input.generationId,
+        p_key: input.idempotencyKey, p_conversation: input.conversationId, p_source: input.source,
+        p_estimate: input.estimate, p_monthly_limit: input.limit, p_native: input.native, p_provider: input.provider,
+      });
+      // Constraint/data/application SQL errors definitively roll back this
+      // transaction; connection errors can hide a committed claim.
+      if (error && /^(?:22|23|P0)[0-9A-Z]{3}$/i.test(String(error.code ?? ""))) return "refused";
+      if (error || !["claimed", "active", "existing", "spend_limit"].includes(String(data))) throw new Error("video_preparation_unconfirmed");
+      return data as "claimed" | "active" | "existing" | "spend_limit";
+    },
+
     async reserveCredits(input) {
       const billing = await loadBillingForVideo(admin, input.ownerId);
       const guard = await guardAndReserveMedia(admin, {
@@ -324,6 +337,14 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
     },
 
     async refundCredits(ownerId, generationId) {
+      const { data: row, error } = await admin.from(MEDIA_GENERATIONS_TABLE)
+        .select("status,provider_status,provider_job_id").eq("owner_user_id", ownerId).eq("id", generationId).maybeSingle();
+      if (error) return;
+      if (row && ["queued", "generating", "processing"].includes(String(row.status))) {
+        if (row.status !== "queued" || row.provider_status !== "preparing" || row.provider_job_id) return;
+        const aborted = await admin.rpc("abort_video_preparation", { p_owner: ownerId, p_generation: generationId });
+        if (aborted.error || aborted.data !== true) return;
+      }
       await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
     },
 

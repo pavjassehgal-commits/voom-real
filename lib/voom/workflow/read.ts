@@ -516,7 +516,7 @@ export async function loadWorkflowSnapshot(
     const submissionUncertain = Boolean(media && ((media.mediaType === "video" && media.status === "queued" && !media.providerJobId)
       || (media.mediaType === "image" && media.status === "processing"))
       && (media.errorCode === "submission_uncertain" || media.providerStatus === "submission_uncertain"
-        || (media.providerStatus === "submitting" && media.updatedAt !== null
+        || (["preparing", "submitting"].includes(media.providerStatus ?? "") && media.updatedAt !== null
           && Number.isFinite(Date.parse(media.updatedAt)) && now.getTime() - Date.parse(media.updatedAt) > 15 * 60_000)));
     const facts = {
       draftStatus,

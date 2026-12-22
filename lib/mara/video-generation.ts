@@ -108,8 +108,9 @@ export interface VideoGenerationPorts {
   refundCredits?(ownerId: string, generationId: string): Promise<void>;
   settleCredits?(ownerId: string, generationId: string): Promise<void>;
   recordUsageAttempt?(attempt: ProviderUsageAttempt): Promise<void>;
-  /** Native-only atomic job claim before paid planning/base-image work. */
-  prepareGeneration?(input: { ownerId: string; draftId: string; generationId: string; idempotencyKey: string }): Promise<boolean>;
+  /** Durable job and conservative provider-spend claim before any paid planning. */
+  prepareGeneration?(input: { ownerId: string; draftId: string; generationId: string; idempotencyKey: string;
+    conversationId: string; source: "user_request" | "autopilot" | "assisted"; estimate: number; limit: number | null; native: boolean; provider: string }): Promise<"claimed" | "active" | "existing" | "spend_limit" | "refused">;
   /**
    * Atomically link the generated asset and complete its generation. Null is a
    * definitive refusal; throws means the result is still uncertain and must
@@ -207,15 +208,30 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     }
   }
 
+  let prepared = false;
   if (ports.prepareGeneration) {
-    let prepared = false;
-    try { prepared = await ports.prepareGeneration({ ownerId: input.ownerId, draftId: input.draftId, generationId, idempotencyKey: input.idempotencyKey }); } catch { /* fail closed before any provider */ }
-    if (!prepared) {
-      if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
+    let claim: "claimed" | "active" | "existing" | "spend_limit" | "refused";
+    try {
+      claim = await ports.prepareGeneration({ ownerId: input.ownerId, draftId: input.draftId, generationId,
+        idempotencyKey: input.idempotencyKey, conversationId: input.conversationId,
+        source: input.source ?? "user_request", estimate: input.estimatedCostUsd ?? 0,
+        limit: input.monthlySpendLimitUsd, native: isNativeVideoKind(input.kind), provider: input.providerName });
+    } catch {
+      // A lost acknowledgement may hide a committed claim. Keep the credit
+      // reservation; do not start paid planning without knowing ownership.
+      return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't verify the video reservation. Contact support before retrying." };
+    }
+    if (claim !== "claimed") {
       const current = await ports.findActiveGeneration(input.ownerId, input.draftId);
+      const sameId = claim === "existing" ? await ports.findGeneration(input.ownerId, generationId) : null;
+      // A repeated generation UUID may be the winner, not a new reservation.
+      if (!sameId && current?.id !== generationId && ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
       if (current) return { ok: false, status: 409, code: "active", generation: current, message: "A video generation is already running for this content." };
+      if (sameId) return { ok: true, generation: sameId, created: false };
+      if (claim === "spend_limit") return { ok: false, status: 503, code: "spend_limit", errorCode: "spend_limit", message: "This video would exceed your configured monthly media limit. No generation was started." };
       return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't reserve that draft safely. Nothing was generated." };
     }
+    prepared = true;
   }
 
   const planContentType = isNativeVideoKind(input.kind) ? input.kind : input.kind === "reel" ? "reel" : "instagram_story";
@@ -350,7 +366,9 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     provider_diagnostic: null,
     attempt_count: 0,
   };
-  const inserted = await ports.insertGeneration(row);
+  const inserted = prepared
+    ? (await ports.updateGeneration(input.ownerId, generationId, row, ["queued"]) ? "inserted" : "error")
+    : await ports.insertGeneration(row);
   if (inserted === "idempotency_conflict") {
     const existing = await ports.findGenerationByIdempotency(input.ownerId, input.idempotencyKey);
     if (!existing) return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't verify that generation safely. Nothing changed." };
@@ -519,7 +537,7 @@ export async function advanceVideoGeneration(
   }
 
   const decision = staleDecision(row.status, clock);
-  if (row.status === "queued" && !storedProviderJobId && (row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
+  if (row.status === "queued" && !storedProviderJobId && (row.provider_status === "preparing" || row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
     // A timeout does not prove non-acceptance. Keep the active-job uniqueness
     // barrier and reserved credits, even if a provider handle was lost.
     return { ok: true, generation: row, previewUrl: null, attached: false, safeError: videoJobSafeError("submission_uncertain") };

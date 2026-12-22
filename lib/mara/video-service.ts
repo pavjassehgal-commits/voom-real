@@ -153,7 +153,7 @@ export async function enforceVideoJobHardTimeout(
   };
   if (staleDecision(row.status, clock) !== "timeout") return { enforced: false, row };
 
-  if (row.status === "queued" && !row.provider_job_id && (row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
+  if (row.status === "queued" && !row.provider_job_id && (row.provider_status === "preparing" || row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
     // Preserve the active-job barrier and the held reservation until the
     // provider outcome is reconciled; a timeout cannot prove rejection.
     return { enforced: false, row };

@@ -57,24 +57,18 @@ export function nativeVideoPorts(admin: AdminClient, base: VideoGenerationPorts,
       return base.updateGeneration(ownerId, id, patch, statuses);
     },
     async prepareGeneration(input) {
-      const result = await admin.rpc("begin_native_video_generation", {
-        p_owner: input.ownerId, p_draft: input.draftId, p_generation: input.generationId, p_key: input.idempotencyKey,
-      });
-      if (result.error) throw new Error("native_video_reservation_failed");
-      if (result.data === true) reservedOwner = input.ownerId;
-      return result.data === true;
+      if (!base.prepareGeneration) throw new Error("native_video_claim_unavailable");
+      const result = await base.prepareGeneration(input);
+      if (result === "claimed") reservedOwner = input.ownerId;
+      return result;
     },
     async insertGeneration(row) {
       const updated = await base.updateGeneration(String(row.owner_user_id), String(row.id), row, ["queued"]);
       return updated ? "inserted" : "error";
     },
     async refundCredits(ownerId, id) {
-      // Pre-provider failures release the early lease as well as the credits.
-      const row = await base.findGeneration(ownerId, id);
-      if (!row?.provider_job_id && ["submitting", "submission_uncertain"].includes(row?.provider_status ?? "")) return;
-      if (row?.status === "queued" && !row.provider_job_id) {
-        await base.updateGeneration(ownerId, id, { status: "failed", error_code: "unavailable" }, ["queued"]);
-      }
+      // The shared implementation conditionally retires only an owned,
+      // unsubmitted preparation before releasing its credit reservation.
       await base.refundCredits?.(ownerId, id);
     },
     async storeFinalAsset(ownerId, draftId, _generationId, input) {

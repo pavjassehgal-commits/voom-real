@@ -483,6 +483,7 @@ export async function produceWorkflowMedia(
     prompt: prompt.slice(0, 4000),
     aspect_ratio: format,
     status: "processing",
+    workflow_atomic_attachment: true,
     // Durable before the synchronous provider call: a crash here is ambiguous,
     // and must never trigger an automatic refund or duplicate submission.
     provider_status: "submitting",

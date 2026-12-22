@@ -206,3 +206,44 @@ existing mocked rolling-plan/publishing suites. The latter is not an integrated
 service journey. Typecheck and targeted ESLint pass (three existing media unused
 warnings), and git diff whitespace is clean. No browser or full npm test run.
 Migration 0112 SHA256: `426d322e4ba5f989d2b6e5625378f08411d0440333550c01cd4592a2abb611ab`.
+
+## Continuation checkpoint — local candidate still NOT accepted
+
+The uncommitted continuation after `242b17b1babf7cca50c5ed80b439d7f1542eeffe`
+adds local-only 0113/0114, video claim/reconciliation implementation, operator
+SQL runbook and focused tests. No deployment, shared DB, paid provider, real
+publication or customer-credit change was performed. See
+`docs/marketing-recovery-migrations.md` for the runbook and rollback notes.
+
+Recent evidence: the existing five-suite recovery run remains 113/113; isolated
+native + claim + operator + image tests 60/60; typecheck and changed-file ESLint
+pass (three existing unused-variable warnings in workflow/media); diff check
+passes. Ten native failures seen at the previous checkpoint were investigated:
+eight counted *calls* to an intentionally idempotent settlement rather than
+actual ledger transitions (now assert exactly one transition); two expected
+unsafe old failed/thrown submission states rather than the deliberately held
+queued/503 states (now assert hold and no second provider submission). The test
+also filters unrelated starter-image grant rows, not video reservations.
+
+Review found and fixed an advisory/business row lock inversion in 0114, and
+added an isolated test that cancels a preparing job while its worker is paused,
+then proves the resumed worker cannot submit video. Provider name is recorded at
+claim and recovered handles must match; duplicate handle adoption is guarded.
+PGlite uses a serialized single connection: these are NOT proof of true
+multi-connection concurrency or all lock order combinations. Image orphan
+refunds are intentionally disallowed because old image workers have no durable
+pre-call claim. Video orphan procedures require proof all old workers stopped.
+
+Still required before acceptance: perform independent real PostgreSQL
+multi-connection tests (including reservation vs reconciliation and customer
+asset write vs 0112), scrutinize all worker/credit race windows and the legacy
+rollout boundary; finish the requested integrated simulated first weekly plan
+across connected channels, actual image and video generation, authorized
+approval, scheduling and simulated publication with failure recovery; run full
+appropriate checks and report inherited failures. The existing end-to-end
+suite uses in-memory mocked media/approval and Instagram-only publication and
+is not a substitute for that journey. Verify operator action assumptions and
+spend-accounting semantics. Do not label ready or deploy. Produce exact final
+cumulative commit SHA, changed files, migration checksums and evidence only
+when complete. Previous migration hashes remain documented in the session;
+recalculate since 0113/0114 are not final.

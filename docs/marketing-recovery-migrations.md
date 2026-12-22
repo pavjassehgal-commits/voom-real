@@ -79,3 +79,101 @@ the RPC does not solve provider/credit reconciliation. Before rollback, stop
 new image workers and resolve in-flight and unknown attempts; never drop the
 function while new workers depend on it. Storage objects and credit history are
 not automatically deleted or refunded.
+
+## 0113 — video preparation and estimated spend (local candidate)
+
+`claim_video_preparation` and `abort_video_preparation` are service-only. The
+claim locks the business row and checks the reservation before inserting an
+active generation and conservative monthly estimated-spend claim, before paid
+planning. The owner lock serializes cooperating new claims; the generation row
+prevents a second active attempt for a draft. Claims are deliberately not
+released on rejection or cancellation, so the cap may be conservative for the
+rest of the month. Older generations without claims are included by estimate;
+this is not a provider invoice and does not cap non-video spending. An unknown
+claim acknowledgement stays held. A worker must not proceed after its
+preparation row is cancelled. This does not establish cross-session behavior of
+older application versions; stop old workers in any rollout rehearsal.
+
+Before rollback, stop all new and old video writers and pollers, inventory active
+and uncertain attempts, preserve the spend-claim table and ledger, and resolve
+only with documented evidence. Restore the prior application and RPC definitions
+in a coordinated transaction; do not discard claims or automatically retry or
+refund. Never run a schema downgrade while a worker still uses the new RPCs.
+
+## 0114 — evidence-based media reconciliation (local candidate)
+
+`reconcile_media_attempt` is service-only; browser roles cannot execute it or
+write its audit table. It serializes with credit operations and video claims,
+checks the exact generation `updated_at`, locks the draft/generation/ledger,
+and commits the action and its audit record together. Its evidence strings are
+operator assertions, **not independent verification**. Only current atomic
+workflow images can be cancelled this way. Orphan refunds are restricted to
+video; historical or legacy workers may not obey the new claim boundary and
+must be stopped and investigated separately. It cannot cancel an already
+completed image or authorize a new provider submission. This local candidate
+has not yet received multi-connection concurrency acceptance.
+
+### Operator procedure — local rehearsal only; do not apply to shared systems
+
+1. Stop the relevant worker and establish that no old-version worker can resume
+   the attempt. Obtain a support ticket with operator identity, owner and
+   generation IDs, timestamps, ledger history, storage/attachment history and
+   the provider's authoritative request record. Do not use age, a timeout,
+   missing logs, or an absent handle as proof of rejection or non-delivery.
+2. In a service-role SQL session inspect candidates without changing them:
+
+   ```sql
+   select l.owner_user_id, l.generation_id, l.media_type, l.status as credit_status,
+          g.draft_id, g.status, g.provider, g.provider_status, g.provider_job_id,
+          g.workflow_atomic_attachment, g.updated_at::text as exact_updated_at
+   from public.voom_credit_ledger l
+   left join public.mara_media_generations g
+     on g.owner_user_id=l.owner_user_id and g.id::text=l.generation_id
+   where l.status='reserved' and l.media_type in ('image','video')
+   order by l.created_at;
+   ```
+
+   Cross-check the owner and draft, current asset, ledger and provider records.
+   Copy the complete database timestamp with its fractional seconds and time
+   zone, without round-tripping through a millisecond-only date object. An
+   orphan has no generation row or timestamp. Never put a secret, signed URL,
+   token, or sensitive provider payload into the evidence reference.
+3. Choose **one** action, and document why it is true in the ticket:
+   - `recover_video_handle`: provider confirms this exact accepted video job
+     and its provider and handle. The RPC records the handle and settles the
+     reservation; polling can resume, but no provider request is replayed.
+   - `confirmed_video_rejected`: provider confirms this exact submission was
+     definitively rejected and no job or charge was accepted. A transport error
+     alone is not confirmation.
+   - `cancel_video_preparation`: the worker is stopped and this exact row is
+     still `preparing`, with no video submission or handle. Planning/base-image
+     provider cost, if any, is separate; this action refunds video credits only.
+   - `refund_undelivered_image`: only for `workflow_atomic_attachment=true`,
+     after checking delivery and confirming cancellation is appropriate. The RPC
+     fences any later atomic attachment. Legacy/non-atomic image jobs require
+     manual investigation, not this operation.
+   - `refund_orphan_reservation`: video only, with no generation row, and only
+     after establishing no old worker can issue a provider request. This is not
+     proof for historical or legacy attempts.
+4. Execute the following **parameterized** statement in an approved service-role
+   environment only after independent review and required operational approval;
+   bind the inspected values, not strings assembled into SQL. For an orphan,
+   bind NULL as the timestamp; provider and handle are NULL except for handle
+   recovery. `operator_ref` identifies the operator, `evidence_ref` is the
+   non-secret immutable ticket/evidence reference (12–240 characters).
+
+   ```sql
+   select public.reconcile_media_attempt($1::uuid,$2::uuid,$3::timestamptz,
+     $4::text,$5::text,$6::text,$7::text,$8::text);
+   ```
+
+   A `false`, exception, or lost acknowledgement is **not** permission to retry
+   or refund. Read back the exact generation, ledger and audit record and
+   independently re-evaluate evidence and timestamp before another decision.
+   The audit row is unique per generation. Never automatically replay a job.
+
+Rollback: stop new media writers and reconciliation operators; preserve audit,
+ledger, in-flight generation and evidence records, then resolve or explicitly
+hold all uncertain cases. Restore compatible application code before removing
+RPC/table/column in a rehearsed coordinated downgrade. Dropping the audit or
+flag loses safety evidence and does not undo a provider job or credit change.

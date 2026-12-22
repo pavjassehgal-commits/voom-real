@@ -44,7 +44,8 @@ async function fixture(t,{plan='pro',legacy=false,videoConfig=null,imageError=nu
 }
 const draft=async id=>(await query('select * from mara_drafts where id=$1',[id]))[0];
 const asset=async id=>(await query('select * from post_draft_assets where draft_id=$1',[id]))[0];
-const ledger=()=>query('select generation_id,credits,status from voom_credit_ledger order by generation_id');
+// Starter grants are separate non-video rows, not video reservations.
+const ledger=()=>query("select generation_id,credits,status from voom_credit_ledger where media_type='video' order by generation_id");
 const openRouterConfig=()=>getVideoConfig({VIDEO_PROVIDER:'openrouter',OPENROUTER_API_KEY:'synthetic-no-network'});
 async function rejectSql(sql,args,pattern) {
   await db.exec('savepoint expected_failure');
@@ -55,10 +56,10 @@ for(const [id,kind] of [[TIKTOK,'tiktok_video'],[SHORT,'youtube_short']]) {
   for(const imageError of [new Error('image_provider_not_configured'),new MediaError('not_configured'),new MediaError('unavailable'),new MediaError('rate_limited')]) {
     test(`${kind}: ${imageError.message} falls back without the premature HTTP 503/refund`,async t=>{
       const f=await fixture(t,{videoConfig:openRouterConfig(),imageError}),before=await draft(id),token=randomUUID();
-      let refunds=0,settlements=0;
+      let refunds=0,settlements=0,settlementCalls=0;
       const refund=f.ports.refundCredits,settle=f.ports.settleCredits,create=f.ports.createVideoJob;
       f.ports.refundCredits=async(...args)=>{refunds++;return refund(...args);};
-      f.ports.settleCredits=async(...args)=>{settlements++;return settle(...args);};
+      f.ports.settleCredits=async(...args)=>{settlementCalls++;const before=(await ledger())[0]?.status;const result=await settle(...args);if(before==='reserved' && (await ledger())[0]?.status==='settled')settlements++;return result;};
       f.ports.createVideoJob=async input=>{
         assert.equal(refunds,0);
         assert.deepEqual((await ledger()).map(r=>[r.credits,r.status]),[[40,'reserved']]);
@@ -78,7 +79,7 @@ for(const [id,kind] of [[TIKTOK,'tiktok_video'],[SHORT,'youtube_short']]) {
       assert.equal(after.status,'draft');assert.equal(after.approved_content_version,null);
       for(const table of ['tiktok_publish_queue','youtube_publish_queue'])assert.equal((await query(`select count(*)::int as n from ${table}`))[0].n,0);
       await f.advance(started.generation.id,kind);await f.start(id,token);
-      assert.equal(f.calls.submit,1);assert.equal(refunds,0);assert.equal(settlements,1);assert.equal((await ledger()).length,1);
+      assert.equal(f.calls.submit,1);assert.equal(refunds,0);assert.equal(settlements,1);assert.ok(settlementCalls>=1);assert.equal((await ledger()).length,1);
     });
   }
 }
@@ -318,7 +319,7 @@ test('poll during early planning lease cannot kill an in-flight start',async t=>
 });
 test('ambiguous provider submission holds one reservation and blocks retries, even with a new click token',async t=>{
   const f=await fixture(t);f.ports.createVideoJob=async()=>{f.calls.submit++;throw new MediaError('unavailable');};
-  const token=randomUUID();const failed=await f.start(TIKTOK,token);assert.equal(failed.status,503);assert.equal(failed.generation.status,'failed');assert.match(failed.generation.safeError,/Credits remain reserved/);
+  const token=randomUUID();const failed=await f.start(TIKTOK,token);assert.equal(failed.status,503);assert.equal(failed.generation.status,'queued');assert.match(failed.generation.safeError,/Credits remain reserved/);
   assert.deepEqual((await ledger()).map(r=>r.status),['reserved']);
   assert.equal((await f.start(TIKTOK,token)).status,409);assert.equal((await f.start(TIKTOK)).status,409);
   assert.equal(f.calls.submit,1);assert.equal((await ledger()).length,1);
@@ -329,7 +330,7 @@ test('ambiguous provider submission holds one reservation and blocks retries, ev
 test('provider acceptance followed by a lost database write cannot trigger another submission',async t=>{
   const f=await fixture(t);const original=f.ports.updateGeneration;
   f.ports.updateGeneration=async(...args)=>{if(args[2].provider_job_id)throw new Error('synthetic database outage');return original(...args);};
-  await assert.rejects(f.start(),/synthetic database outage/);assert.equal(f.calls.submit,1);
+  const failed=await f.start();assert.equal(failed.status,503);assert.equal(failed.generation.status,'queued');assert.match(failed.error,/reserved/i);assert.equal(f.calls.submit,1);
   assert.equal((await f.start()).status,409);assert.equal(f.calls.submit,1);assert.deepEqual((await ledger()).map(r=>r.status),['reserved']);
 });
 for(const step of ['plan','submit'])test(`failed ${step} refunds the same 40-credit reservation; explicit retry is idempotent`,async t=>{
