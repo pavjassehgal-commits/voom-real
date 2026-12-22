@@ -2,7 +2,7 @@ import './helpers/server-only-shim.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSupabaseLite } from './helpers/pglite-supabase.mjs';
-import { resolvePlanChannels } from '../lib/voom/workflow/channel-defaults.ts';
+import { resolvePlanChannels, resolveAutomatedPlanChannels } from '../lib/voom/workflow/channel-defaults.ts';
 
 const OLD='aaaaaaaa-0000-4000-8000-000000000061';
 const NEW='aaaaaaaa-0000-4000-8000-000000000062';
@@ -42,4 +42,12 @@ test('migration preserves prior channel choices, new businesses default in, and 
   await h.db.exec('reset role');
   assert.deepEqual(await get(NEW),['tiktok','youtube']);
   assert.deepEqual(await get(OLD),['linkedin','tiktok'], 'another owner is untouched');
+});
+
+test('automated plans exclude selected disconnected and unconfigured channels, preserving opt-outs',()=>{
+  const readiness=[{channel:'instagram',connected:true,configured:true},{channel:'tiktok',connected:true,configured:true},
+    {channel:'youtube',connected:true,configured:false},{channel:'linkedin',connected:false,configured:true}];
+  assert.deepEqual(resolveAutomatedPlanChannels(['LinkedIn','YouTube'],['tiktok'],readiness),['instagram']);
+  assert.deepEqual(resolveAutomatedPlanChannels(['LinkedIn'],['instagram','tiktok'],readiness),[]);
+  assert.deepEqual(resolvePlanChannels(['LinkedIn'],['tiktok'],readiness),['instagram','linkedin'],'stored/manual view remains intact');
 });

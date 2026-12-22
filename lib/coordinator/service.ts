@@ -10,6 +10,7 @@ import { proposeEmailFlow } from "@/lib/email-flows/create";
 import { assertAutonomousWorkAllowed } from "@/lib/voom/automation-safety";
 import type { AdminClient } from "@/lib/post/server-data";
 import type { PerformanceReport } from "@/lib/performance/insights";
+import type { SocialChannelReadiness } from "@/lib/social/readiness";
 import type { CoordinatorRunResult } from "./types";
 
 export interface CoordinatorRunOptions {
@@ -23,6 +24,9 @@ export interface CoordinatorRunOptions {
    * derived state, one read per request. Omitted, it is read exactly as before.
    */
   performanceReport?: PerformanceReport | Promise<PerformanceReport>;
+  channelReadiness?: Promise<SocialChannelReadiness[]>;
+  /** Read-only UI path only: share the already owner-scoped business row. */
+  uiBusiness?: Record<string, unknown>;
 }
 
 /**
@@ -50,6 +54,8 @@ export async function runCoordinatorForOwner(
   // Build the Authoritative Marketing State
   const state = await buildMarketingState(admin, ownerId, businessId, now, {
     performanceReport: options.performanceReport,
+    channelReadiness: options.channelReadiness,
+    uiBusiness: trigger === "ui_read" ? options.uiBusiness : undefined,
   });
 
   // Evaluate Needs

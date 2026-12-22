@@ -104,3 +104,21 @@ bbbce7a5622ffe8647a009fc95ac2d3473bb71f281b4d9e246ec81772d7de4d9  0111_plan_chan
 202d0ed6678c4d8d843f032e02405dcc3d60d565360d16ceeab88ff093ff881f  0113_video_preparation_claim.sql
 44a436781c740f5b89320555a4d7c8d449a848f0aa3a85a874c3a0abb1bff7b0  0114_media_operator_reconciliation.sql
 ```
+
+## Corrective migrations and preliminary local evidence — NOT final acceptance
+
+```
+242fa330b77f032f3046231a284c53ca2a04ae105469c59f3626e95848820707  0115_plan_slot_definite_recovery.sql
+eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6  0116_video_planning_recovery.sql
+```
+
+Permissions, operator evidence, rollback and native concurrency requirements are
+in the companion migration runbook. Probe A (with slot-local delay moved into
+past as the supplied probe permits): cases 1–5 recover; transport-unknown case
+6 stays blocked. Probe B (delay advanced): two planning calls, one video job,
+first 40-credit entry refunded, second 40-credit entry **settled**. Existing
+video-submission logic settles the accepted job; this is not a literal
+`reserved` ledger state as requested and requires independent reconciliation of
+the acceptance wording before declaring the probe a pass. No live provider or
+customer credit operation was performed. Full-suite comparison and native
+multi-connection verification for 0115/0116 remain outstanding.

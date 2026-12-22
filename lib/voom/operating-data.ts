@@ -1,3 +1,5 @@
+import { getInstagramConnection } from "@/lib/instagram/data";
+import { requirePlanChannelReadiness } from "@/lib/voom/workflow/channel-readiness";
 import "server-only";
 import { cache } from "react";
 
@@ -44,14 +46,19 @@ export const getOperatingData = cache(async () => {
   // failure behaves exactly as it did when the page loaded the report itself),
   // while the coordinator consumes it under its own graceful-degradation guard.
   const performancePromise = loadPerformanceReport(db, user.id);
+  // Share the same owner-scoped readiness snapshot across the two consumers.
+  const instagramConnection = getInstagramConnection(admin, user.id, true);
+  const channelReadiness = requirePlanChannelReadiness(admin, user.id, { instagramConnection });
 
   const [snapshot, coordinator, actions] = await Promise.all([
-    loadWorkflowSnapshot(admin, user.id, { business }),
+    loadWorkflowSnapshot(admin, user.id, { business, channelReadiness, instagramConnection }),
     (async () => {
       try {
         const res = await runCoordinatorForOwner(admin, user.id, business.id, {
           trigger: "ui_read",
           performanceReport: performancePromise,
+          channelReadiness,
+          uiBusiness: business as unknown as Record<string, unknown>,
         });
         return res.evaluation;
       } catch {
@@ -81,6 +88,7 @@ export const getOperatingData = cache(async () => {
     user,
     business,
     snapshot,
+    channelReadiness,
     attention,
     summary: {
       ...summary,

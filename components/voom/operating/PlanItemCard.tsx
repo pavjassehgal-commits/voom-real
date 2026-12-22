@@ -112,6 +112,7 @@ function InstagramPlanItemCard({
     mediaFromMara: item.mediaFromMara,
     mediaStatus: item.mediaStatus,
     mediaSubmissionUncertain: item.mediaSubmissionUncertain,
+    planningSubmissionUncertain: item.planningSubmissionUncertain,
     production,
   };
   const resolved2 = planItemActions(resolved);
@@ -408,7 +409,7 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
             <ProgressDots className="mt-2" steps={readinessSteps(item)} />
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
-            {eligible && <Btn variant="primary" size="sm" disabled={busy || generating || providerOwned || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
+            {eligible && <Btn variant="primary" size="sm" disabled={busy || generating || providerOwned || item.mediaSubmissionUncertain || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
               onClick={() => void generate()}><Icon name="spark" size={13} />
               {busy ? "Starting…" : item.mediaSubmissionUncertain ? "Generation needs attention" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
             </Btn>}

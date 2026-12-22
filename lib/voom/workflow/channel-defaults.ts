@@ -16,3 +16,14 @@ export function resolvePlanChannels(
   }
   return PLAN_CHANNELS.filter((channel) => selected.has(channel) && !excluded.has(channel));
 }
+
+/** Only operational connected channels enter an automated plan. Stored
+ * preferences remain intact and manual/history views may still display them. */
+export function resolveAutomatedPlanChannels(
+  preferred: unknown,
+  optOuts: unknown,
+  readiness: readonly { channel: PlanChannel; connected: boolean; configured: boolean }[],
+): PlanChannel[] {
+  return resolvePlanChannels(preferred, optOuts, readiness)
+    .filter((channel) => readiness.some((entry) => entry.channel === channel && entry.connected && entry.configured));
+}

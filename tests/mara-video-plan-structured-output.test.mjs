@@ -224,7 +224,7 @@ test("strict JSON schemas match the real zod video-plan schemas and Groq strict 
   assert.equal(storyVideoPlanJsonSchema.schema.properties.durationSeconds.maximum, 15);
 });
 
-test("planMedia sends max_tokens 1500 and strict json_schema matching each video content type", async () => {
+test("planMedia gives Reels sufficient reasoning budget and preserves strict schemas", async () => {
   const cases = [
     ["reel", "mara_reel_video_plan", VALID_REEL, true],
     ["tiktok_video", "mara_reel_video_plan", VALID_REEL, true],
@@ -251,7 +251,7 @@ test("planMedia sends max_tokens 1500 and strict json_schema matching each video
       });
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].body.max_tokens, 1500);
+      assert.equal(calls[0].body.max_tokens, contentType === "reel" ? 3000 : 1500);
       assert.equal(calls[0].body.temperature, 0.6);
       assert.equal("reasoning" in calls[0].body, false, "do not send Groq-rejected reasoning object");
       assert.equal(calls[0].body.response_format.type, "json_schema");
@@ -275,14 +275,14 @@ test("planMedia sends max_tokens 1500 and strict json_schema matching each video
   }
 });
 
-test("transient json_validate_failed and 5xx retry and recover within the bounded limit", async () => {
+test("definite invalid Reel outputs recover within the bounded limit", async () => {
   const attempts = [];
   const aiProvider = new OpenAiCompatibleProvider(GROQ_CONFIG, async (a) => attempts.push(a));
   const ports = makePorts(aiProvider);
 
   await withMockFetch([
     jsonValidateFailed(),
-    { status: 500, body: "{}" },
+    okResponse({ ...VALID_REEL, durationSeconds: 999 }),
     okResponse(VALID_REEL),
   ], async (calls) => {
     const plan = await ports.planMedia({
@@ -302,11 +302,32 @@ test("transient json_validate_failed and 5xx retry and recover within the bounde
       attempts.map((a) => [a.attemptNumber, a.status, a.errorCode]),
       [
         [1, "failed", "provider_validation"],
-        [2, "failed", "provider_unavailable"],
+        [2, "succeeded", null],
         [3, "succeeded", null],
       ],
     );
     assert.equal(new Set(attempts.map((a) => a.context.operationKey)).size, 1);
+  });
+});
+
+test("truncated Reel JSON is resampled within the existing budget", async () => {
+  const attempts = [];
+  const ports = makePorts(new OpenAiCompatibleProvider(GROQ_CONFIG, async a => attempts.push(a)));
+  const truncated = { status: 200, body: JSON.stringify({ choices: [{ message: { content: '{"concept":"truncated' } }] }) };
+  await withMockFetch([truncated, okResponse(VALID_REEL)], async calls => {
+    const plan = await ports.planMedia({ ownerId: "owner-1", draftId: "draft-1", generationId: randomUUID(), concept: "Idea", script: "", brief: "", contentType: "reel", hasSourceImage: false });
+    assert.equal(plan.concept, VALID_REEL.concept);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.body.max_tokens === 3000));
+  });
+});
+
+test("uncertain Reel planning 5xx does not resubmit a paid request", async () => {
+  const attempts=[];
+  const ports=makePorts(new OpenAiCompatibleProvider(GROQ_CONFIG, async a=>attempts.push(a)));
+  await withMockFetch([{status:500,body:"{}"},okResponse(VALID_REEL)],async calls=>{
+    await assert.rejects(ports.planMedia({ownerId:"owner-1",draftId:"draft-1",generationId:randomUUID(),concept:"Idea",script:"",brief:"",contentType:"reel",hasSourceImage:false}),e=>e instanceof AiError && e.code==="unavailable");
+    assert.equal(calls.length,1);assert.equal(attempts[0].errorCode,"provider_unavailable");
   });
 });
 
@@ -640,4 +661,22 @@ test("video-plan failure log builder strictly allow-lists fields and video-ports
   const planCatch = genSource.match(/ports\.planMedia\([\s\S]*?\} catch \(reason\) \{([\s\S]*?)return \{ ok: false, status: 503, code: "plan_failed"/);
   assert.ok(planCatch, "planMedia catch block must exist");
   assert.doesNotMatch(planCatch[1], /reason\.message|reason\.stack/);
+});
+
+test('autopilot never marks an uncertain AI planning submission for automatic replay', async () => {
+  for (const [reason,expected] of [[new AiError('unavailable','transport',undefined,true,'transport'),0], [new AiError('unavailable','server',undefined,true),0], [new AiError('malformed_response','invalid'),1]]) {
+    const {ports}=makeOrchestratorPorts(async()=>{throw reason});
+    let marks=0;ports.markRefundedPlanFailure=async()=>{marks++};
+    await captureWarnings(()=>startVideoGeneration(ports,{ownerId:'owner',draftId:'draft',conversationId:'conv',scope:'post',kind:'reel',concept:'Idea',script:'',brief:'',idempotencyKey:`video:post:draft:${randomUUID()}`,sourceAsset:null,providerName:'openrouter',supportsImageToVideo:false,estimatedCostUsd:.5,monthlySpendLimitUsd:null,source:'autopilot'}));
+    assert.equal(marks,expected,reason.message);
+  }
+});
+
+test('a refused uncertain-planning claim refunds only the new reservation and reports the hold', async () => {
+  const {ports,events}=makeOrchestratorPorts(async()=>{throw new Error('must not plan')});
+  ports.prepareGeneration=async()=> 'planning_uncertain';
+  const generationId=randomUUID();
+  const result=await startVideoGeneration(ports,{ownerId:'owner',draftId:'draft',conversationId:'conv',scope:'post',kind:'reel',concept:'Idea',script:'',brief:'',idempotencyKey:`video:post:draft:${generationId}`,sourceAsset:null,providerName:'openrouter',supportsImageToVideo:false,estimatedCostUsd:.5,monthlySpendLimitUsd:null,generationId,source:'user_request'});
+  assert.equal(result.ok,false);assert.equal(result.errorCode,'planning_submission_uncertain');
+  assert.deepEqual(events.refunded,[generationId]);assert.equal(events.videoJobs,0);
 });

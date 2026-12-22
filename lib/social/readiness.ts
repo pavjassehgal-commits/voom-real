@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { InstagramConnectionView } from "@/lib/instagram/types";
 import { getInstagramConnection } from "@/lib/instagram/data";
 import { instagramPublishReadiness } from "@/lib/instagram/publish-readiness";
 import { readInstagramConfig } from "@/lib/instagram/config";
@@ -35,6 +36,7 @@ export const SOCIAL_CHANNEL_READINESS_ORDER: readonly SocialChannelReadiness["ch
 export async function readSocialChannelReadiness(
   db: SupabaseClient,
   ownerId: string,
+  options: { instagramConnection?: Promise<InstagramConnectionView> } = {},
 ): Promise<SocialChannelReadiness[]> {
   const youTubeConfig = readYouTubeConfig();
   const tikTokConfig = readTikTokConfig();
@@ -42,8 +44,8 @@ export async function readSocialChannelReadiness(
   const linkedinConfig = readLinkedInConfig();
 
   const [instagram, tikTok, youTube, linkedin] = await Promise.all([
-    getInstagramConnection(db, ownerId, Boolean(instagramConfig))
-      .then((row) => ({ connected: instagramPublishReadiness(row) === "ready", configured: Boolean(row.configured) }))
+    (options.instagramConnection ?? getInstagramConnection(db, ownerId, Boolean(instagramConfig)))
+      .then((row) => ({ connected: instagramPublishReadiness(row) === "ready", configured: Boolean(instagramConfig) }))
       .catch(() => null),
     getTikTokConnection(db, ownerId, Boolean(tikTokConfig), tikTokConfig?.appAudited === true)
       .then((row) => ({ connected: Boolean(row?.connected) && Boolean(row?.scopes.includes("video.publish")), configured: Boolean(tikTokConfig) }))

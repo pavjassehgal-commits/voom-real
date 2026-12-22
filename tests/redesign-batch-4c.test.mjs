@@ -36,7 +36,8 @@ test("Settings keeps every real save path and shows no control without a backend
   assert.match(page, /href="\/app\/brand"/, "the brand itself is edited on the Brand page");
   assert.match(page, /\/api\/billing\/summary/, "credits come from the real ledger summary");
   assert.match(page, /<EmailIdentityCard \/>/, "the email identity editor is kept");
-  assert.match(page, /preferredChannels: channels/, "channel choices save through the existing profile payload");
+  assert.match(page, /preferredChannels: section === "channels" \? channels : brand\.channels/);
+  assert.match(page, /planChannelOptOuts: channelOptOuts, planChannelExpected: channelSettings\.expected/);
   assert.doesNotMatch(page, /visual-only|disabled in this prototype/i, "the old dead toasts are gone");
   assert.doesNotMatch(page, /Buy credits|Add card|Change logo|Team & permissions|Export your data|Change password|Ask MARA/i, "no unbacked control");
   assert.doesNotMatch(page, /stripe|checkout|card number/i, "no payment collection");

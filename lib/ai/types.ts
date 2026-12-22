@@ -45,6 +45,8 @@ export interface AiStructuredRequest<T> extends AiRequest {
   maxAttempts?: number;
   /** Do not resubmit after transport/5xx failures whose provider outcome is unknown. */
   retryUncertain?: boolean;
+  /** Retry a definitively received but schema-invalid output within maxAttempts. */
+  retryInvalidOutput?: boolean;
   /**
    * The provider-side schema for this structured call. When set, the request
    * uses `json_schema` structured output (strict unless marked otherwise)
@@ -88,6 +90,9 @@ export interface AiProvider {
 
 export type AiErrorCode = "not_configured" | "rate_limited" | "unavailable" | "malformed_response";
 
+/** Whether the provider definitely returned a response versus acceptance being unknown. */
+export type AiOutcome = "definite" | "uncertain";
+
 export type AiFailureStage =
   | "transport"
   | "response_json"
@@ -108,6 +113,12 @@ export class AiError extends Error {
   public readonly transient: boolean;
   /** Safe diagnostic category only; never contains provider output or request data. */
   public readonly stage?: AiFailureStage;
+
+  get outcome(): AiOutcome {
+    if (this.stage === "transport") return "uncertain";
+    if (this.code === "not_configured" || this.code === "rate_limited" || this.code === "malformed_response" || this.stage === "provider_http") return "definite";
+    return "uncertain";
+  }
 
   constructor(code: AiErrorCode, message: string, retryAfterSeconds?: number, transient: boolean = false, stage?: AiFailureStage) {
     super(message);

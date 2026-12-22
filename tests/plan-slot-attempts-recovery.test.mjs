@@ -12,7 +12,7 @@ const content = {concept:'A useful idea',hook:'',caption:'A practical update',ct
 test('durable slot attempts fence workers, persist cooldown and output, and never replay unknown submissions', async () => {
   const {db} = await createSupabaseLite();
   await db.query('insert into auth.users(id) values ($1),($2)', [OWNER,OTHER]);
-  const business = (await db.query("insert into public.businesses(owner_user_id,plan,automation_level) values($1,'max','autopilot') returning id", [OWNER])).rows[0].id;
+  const business = (await db.query("insert into public.businesses(owner_user_id,plan,automation_level,timezone) values($1,'max','autopilot','UTC') returning id", [OWNER])).rows[0].id;
   const plan = (await db.query(`insert into public.marketing_plans(owner_user_id,business_id,business_goal,weekly_strategy,content_frequency,valid_from,valid_until)
     values($1,$2,'grow','strategy','daily','2026-01-01','2026-01-07') returning id`,[OWNER,business])).rows[0].id;
   const claim = async (slot) => (await db.query('select * from public.claim_plan_slot_generation($1,$2,$3,60)',[OWNER,plan,slot])).rows[0];

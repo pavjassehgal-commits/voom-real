@@ -6,12 +6,13 @@ import { accountTimezone, addDays, isoToLocalDate, localDate, localToUtcIso } fr
 import { cadenceAnchorDate, normalizeCadence, slotDates, type ContentType } from "@/lib/voom/cadence";
 import { effectiveAutomationMode } from "@/lib/voom/automation-safety";
 import { requirePlanChannelReadiness } from "@/lib/voom/workflow/channel-readiness";
-import { resolvePlanChannels } from "@/lib/voom/workflow/channel-defaults";
+import { resolveAutomatedPlanChannels, resolvePlanChannels } from "@/lib/voom/workflow/channel-defaults";
 import { normalizePlan, canUseAutopilot, canGenerateExplicitMedia } from "@/lib/billing/plans";
 import { getCreditSummary } from "@/lib/billing/ledger";
 import { loadPerformancePlanContext } from "@/lib/performance/data";
 import { buildPerformancePlanContext } from "@/lib/performance/plan-context";
 import type { PerformanceReport } from "@/lib/performance/insights";
+import type { SocialChannelReadiness } from "@/lib/social/readiness";
 import type {
   AuthoritativeMarketingState,
   CalendarCommitment,
@@ -46,7 +47,7 @@ export async function buildMarketingState(
    * performance data is read once; the derived state is identical. Omitted
    * (cron, API routes) the report is read here exactly as before.
    */
-  options: { performanceReport?: PerformanceReport | Promise<PerformanceReport> } = {},
+  options: { performanceReport?: PerformanceReport | Promise<PerformanceReport>; channelReadiness?: Promise<SocialChannelReadiness[]>; uiBusiness?: Record<string, unknown> } = {},
 ): Promise<AuthoritativeMarketingState> {
   let businessQuery = admin.from("businesses")
     .select("id,owner_user_id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,timezone,plan,allow_automatic_paid_media")
@@ -56,7 +57,13 @@ export async function buildMarketingState(
     businessQuery = businessQuery.eq("id", businessId);
   }
 
-  const { data: businessRow, error: bErr } = await businessQuery.limit(1).maybeSingle();
+  const sharedBusiness = options.uiBusiness?.owner_user_id === ownerId
+    && (!businessId || options.uiBusiness?.id === businessId)
+    && Object.hasOwn(options.uiBusiness, "automation_plan_channel_opt_outs")
+    ? options.uiBusiness : null;
+  const { data: businessRow, error: bErr } = sharedBusiness
+    ? { data: sharedBusiness, error: null }
+    : await businessQuery.limit(1).maybeSingle();
   if (bErr || !businessRow) {
     throw new Error("business_not_found");
   }
@@ -87,6 +94,7 @@ export async function buildMarketingState(
   // and lifecycle-email follow-ups live in their own async helpers so their
   // internal follow-up queries overlap this wave too. Nothing about the data,
   // the filters or the derived state changes — only the await order.
+  const readinessPromise = options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId);
   const creditSummaryPromise = getCreditSummary(admin, ownerId, planId, now)
     .catch(() => ({ allowance: 0, additional: 0, used: 0, remaining: 0, starterRemaining:0, starterEligible:false, imageRemaining:0 }));
   const perfContextPromise = (async () => {
@@ -154,11 +162,11 @@ export async function buildMarketingState(
 
   const [
     creditSummary, perfContext, activePlanRes, pendingActionsRes, campaignState, draftsRes, calendarItemsRes,
-    queueItemsRes, eligibleCount, recentSendsRes, scheduledEmailsRes, lifecycle,
+    queueItemsRes, eligibleCount, recentSendsRes, scheduledEmailsRes, lifecycle, readiness,
   ] = await Promise.all([
     creditSummaryPromise, perfContextPromise, activePlanPromise, pendingActionsPromise,
     campaignsPromise, draftsPromise, calendarItemsPromise, queueItemsPromise,
-    contactsPromise, recentSendsPromise, scheduledEmailsPromise, lifecyclePromise,
+    contactsPromise, recentSendsPromise, scheduledEmailsPromise, lifecyclePromise, readinessPromise,
   ]);
   const { data: activePlan } = activePlanRes;
   const { data: pendingActions } = pendingActionsRes;
@@ -400,7 +408,8 @@ export async function buildMarketingState(
     mainGoal: String(businessRow.main_goal ?? "Grow awareness"),
     brandPersonality: Array.isArray(businessRow.brand_personality) ? businessRow.brand_personality : [],
     preferredChannels: [
-      ...resolvePlanChannels(businessRow.preferred_channels, businessRow.automation_plan_channel_opt_outs, await requirePlanChannelReadiness(admin, ownerId)),
+      ...(mode === "manual" ? resolvePlanChannels : resolveAutomatedPlanChannels)(
+        businessRow.preferred_channels, businessRow.automation_plan_channel_opt_outs, readiness),
       ...(Array.isArray(businessRow.preferred_channels) ? businessRow.preferred_channels.filter((value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "email") : []),
     ],
     contentFrequency: String(businessRow.content_frequency ?? "3x_week"),

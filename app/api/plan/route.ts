@@ -62,10 +62,11 @@ export async function POST(request: Request) {
   // it past the mode's policy). No owner identity is ever read from the body —
   // the run always operates on the authenticated owner below.
   let stage: "planning_only" | undefined;
+  let retryExhausted = false;
   let weeklyNote: string | undefined;
   let weeklyNoteWeek: string | undefined;
   try {
-    const body = await request.json() as { cadence?: unknown; stage?: unknown; weeklyNote?: unknown; weeklyNoteWeek?: unknown };
+    const body = await request.json() as { cadence?: unknown; stage?: unknown; weeklyNote?: unknown; weeklyNoteWeek?: unknown; retryExhausted?: unknown };
     if (body.weeklyNoteWeek !== undefined) {
       if (typeof body.weeklyNoteWeek !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.weeklyNoteWeek)) return Response.json({error: 'Reload the weekly note before building.'}, {status: 400});
       weeklyNoteWeek = body.weeklyNoteWeek;
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
       cadence = normalizeCadence(body.cadence);
     }
     if (body.stage === "planning_only") stage = "planning_only";
+    retryExhausted = body.retryExhausted === true;
     if (body.weeklyNote !== undefined) {
       if (typeof body.weeklyNote !== "string" || body.weeklyNote.length > 800) return Response.json({error: "Shorten this week's note to 800 characters."}, {status: 400});
       weeklyNote = body.weeklyNote.trim();
@@ -94,6 +96,10 @@ export async function POST(request: Request) {
   try {
     // An explicit owner request is the "replenish" trigger. The service reads
     // the account's saved mode itself; Manual stays Manual throughout.
+    if (retryExhausted) {
+      const retry = await admin.rpc("retry_exhausted_plan_slots", { p_owner: user.id });
+      if (retry.error) throw new Error("plan_retry_unavailable");
+    }
     const run = await runOwnerWorkflow(admin, { ownerId: user.id, cadence, stage, weeklyNote, weeklyNoteWeek, trigger: "replenish" });
     const snapshot = marketingPlanSnapshot(await loadWorkflowSnapshot(admin, user.id));
     const outcome = planReplenishOutcome(run, snapshot);
@@ -101,7 +107,7 @@ export async function POST(request: Request) {
     // run — the plan, copy and drafts were created and only the media waits.
     // The owner is told the truthful reason (disabled / budget reached).
     const mediaSpendNotice = mediaSpendRunNotice(run.failures);
-    const response = { run, snapshot, outcome, mediaSpendNotice };
+    const response = { run, snapshot, outcome, mediaSpendNotice, retryExhaustedAvailable: run.failures.some((failure) => failure.code === "slot_retry_exhausted") };
     if (outcome.state === "failed") {
       return Response.json({ ...response, error: replenishFailureMessage(run) }, { status: 503 });
     }

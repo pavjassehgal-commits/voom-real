@@ -54,7 +54,8 @@ test('relevant discovery surfaces consume the common policy; deep links and save
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   for (const path of ['components/voom/shell/nav.ts', 'components/voom/shell/Topbar.tsx', 'app/api/search/route.ts', 'app/app/(shell)/connections/page.tsx', 'app/app/(shell)/settings/page.tsx', 'components/voom/brand/BrandHub.tsx', 'components/voom/operating/PlanWorkspace.tsx', 'app/app/(shell)/automations/page.tsx']) assert.match(read(path), /feature-visibility/);
   assert.match(read('app/app/(shell)/settings/page.tsx'), /SECTION_IDS\.has\(id\)/, 'legacy settings hashes still resolve');
-  assert.match(read('app/app/(shell)/settings/page.tsx'), /preferredChannels: channels/, 'saved choices are not replaced with visible choices');
+  assert.match(read('app/app/(shell)/settings/page.tsx'), /preferredChannels: section === \"channels\" \? channels : brand\.channels/, 'other sections preserve stored channels');
+  assert.match(read('app/app/(shell)/settings/page.tsx'), /planChannelOptOuts: channelOptOuts, planChannelExpected: channelSettings\.expected/, 'channel changes include CAS values and opt-outs');
   for (const path of ['app/app/(shell)/campaigns/page.tsx', 'app/app/(shell)/contacts/page.tsx', 'app/app/(shell)/youtube/page.tsx']) assert.doesNotMatch(read(path), /featureVisible|notFound\(\)/, 'deep links remain available');
 });
 

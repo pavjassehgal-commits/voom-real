@@ -133,6 +133,8 @@ export interface RollingPlanPorts {
    * immediately before a generation and before a draft write. Throws to stop.
    */
   assertStillAuthorized?(): Promise<void>;
+  /** Read current channel authorization before creating a paid attempt. */
+  assertSlotAllowed?(slot: PlanSlot): Promise<void>;
 }
 
 export interface SlotLease {
@@ -140,8 +142,8 @@ export interface SlotLease {
   verify(): Promise<void>;
   release(): Promise<void>;
   /** Durable generation receipt; optional only for isolated in-memory ports. */
-  beginAttempt?(): Promise<{ state: "generate" | "retry_wait" | "uncertain" } | { state: "ready"; content: GeneratedContent }>;
-  finishAttempt?(state: "ready" | "retry_wait" | "uncertain", content?: GeneratedContent, retrySeconds?: number): Promise<void>;
+  beginAttempt?(): Promise<{ state: "generate" | "retry_wait" | "slot_wait" | "exhausted" | "uncertain" } | { state: "ready"; content: GeneratedContent }>;
+  finishAttempt?(state: "ready" | "retry_wait" | "slot_wait" | "not_started" | "uncertain", content?: GeneratedContent, retrySeconds?: number): Promise<void | "exhausted">;
   markPersisted?(): Promise<void>;
 }
 
@@ -435,8 +437,11 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
           result.reused += 1;
         } else {
           await ports.assertStillAuthorized?.();
+          await ports.assertSlotAllowed?.(slot);
           const attempt = await lease?.beginAttempt?.();
           if (attempt?.state === "retry_wait") throw new Error("content_rate_limited");
+          if (attempt?.state === "slot_wait") throw new Error("slot_retry_wait");
+          if (attempt?.state === "exhausted") throw new Error("slot_retry_exhausted");
           if (attempt?.state === "uncertain") throw new Error("slot_generation_uncertain");
           let content: GeneratedContent;
           if (attempt?.state === "ready") {
@@ -450,7 +455,11 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
               const hint = reason instanceof Error ? (reason as Error & { retryAfterSeconds?: number }).retryAfterSeconds : undefined;
               const seconds = hint === undefined ? 60 : Math.max(1, Math.ceil(hint));
               const retryable = codeOf(reason) === "content_rate_limited" && Number.isSafeInteger(seconds) && seconds <= 604800;
-              await lease?.finishAttempt?.(retryable ? "retry_wait" : "uncertain", undefined, retryable ? seconds : undefined);
+              const noRequest = codeOf(reason) === "plan_channel_opted_out" || codeOf(reason) === "plan_channel_state_unavailable";
+              const definite = reason instanceof Error && (reason as Error & {outcome?: string}).outcome === "definite";
+              const state = retryable ? "retry_wait" : noRequest ? "not_started" : definite ? "slot_wait" : "uncertain";
+              const saved = await lease?.finishAttempt?.(state, undefined, retryable ? seconds : definite ? 60 : undefined);
+              if (saved === "exhausted") throw new Error("slot_retry_exhausted");
               if (codeOf(reason) === "content_rate_limited" && !retryable) throw new Error("slot_generation_uncertain");
               throw reason;
             }

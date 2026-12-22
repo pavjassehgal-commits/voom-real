@@ -106,11 +106,13 @@ export interface VideoGenerationPorts {
   /** V1 billing: reserve Voom credits before provider submission. Optional for test fakes. */
   reserveCredits?(input: { ownerId: string; generationId: string; mediaType: "video"; source: "user_request" | "autopilot" }): Promise<{ ok: boolean; reason?: string; message?: string }>;
   refundCredits?(ownerId: string, generationId: string): Promise<void>;
+  markRefundedPlanFailure?(ownerId: string, generationId: string): Promise<void>;
+  abortPlanPreparation?(ownerId: string, generationId: string, definite: boolean): Promise<boolean>;
   settleCredits?(ownerId: string, generationId: string): Promise<void>;
   recordUsageAttempt?(attempt: ProviderUsageAttempt): Promise<void>;
   /** Durable job and conservative provider-spend claim before any paid planning. */
   prepareGeneration?(input: { ownerId: string; draftId: string; generationId: string; idempotencyKey: string;
-    conversationId: string; source: "user_request" | "autopilot" | "assisted"; estimate: number; limit: number | null; native: boolean; provider: string }): Promise<"claimed" | "active" | "existing" | "spend_limit" | "refused">;
+    conversationId: string; source: "user_request" | "autopilot" | "assisted"; estimate: number; limit: number | null; native: boolean; provider: string }): Promise<"claimed" | "active" | "existing" | "spend_limit" | "refused" | "planning_uncertain" | "retry_exhausted">;
   /**
    * Atomically link the generated asset and complete its generation. Null is a
    * definitive refusal; throws means the result is still uncertain and must
@@ -210,7 +212,7 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
 
   let prepared = false;
   if (ports.prepareGeneration) {
-    let claim: "claimed" | "active" | "existing" | "spend_limit" | "refused";
+    let claim: "claimed" | "active" | "existing" | "spend_limit" | "refused" | "planning_uncertain" | "retry_exhausted";
     try {
       claim = await ports.prepareGeneration({ ownerId: input.ownerId, draftId: input.draftId, generationId,
         idempotencyKey: input.idempotencyKey, conversationId: input.conversationId,
@@ -228,6 +230,8 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
       if (!sameId && current?.id !== generationId && ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
       if (current) return { ok: false, status: 409, code: "active", generation: current, message: "A video generation is already running for this content." };
       if (sameId) return { ok: true, generation: sameId, created: false };
+      if (claim === "planning_uncertain") return { ok: false, status: 503, code: "db_failure", errorCode: "planning_submission_uncertain", message: "A previous planning request could not be confirmed. Contact support before trying again." };
+      if (claim === "retry_exhausted") return { ok: false, status: 503, code: "db_failure", errorCode: "retry_exhausted", message: "Automatic planning retries are exhausted. Review the item and retry explicitly." };
       if (claim === "spend_limit") return { ok: false, status: 503, code: "spend_limit", errorCode: "spend_limit", message: "This video would exceed your configured monthly media limit. No generation was started." };
       return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't reserve that draft safely. Nothing was generated." };
     }
@@ -249,8 +253,18 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
       hasSourceImage: input.sourceAsset !== null,
     });
   } catch (reason) {
-    if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
     const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "plan_failed" : "plan_failed";
+    // A transport/5xx failure may conceal an accepted AI planning request.
+    // Refunding the unsubmitted video does not authorize replay of that call.
+    const definitePlanningFailure = reason instanceof AiError ? reason.outcome === "definite"
+      : reason instanceof Error && (code === "malformed_response" || code === "not_configured");
+    if (ports.abortPlanPreparation) {
+      const aborted = await ports.abortPlanPreparation(input.ownerId, generationId, definitePlanningFailure).catch(() => false);
+      if (!aborted) return {ok:false, status:503, code:"db_failure", errorCode:"planning_submission_uncertain", message:"Voom could not confirm the planning request. Contact support before retrying."};
+    } else if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => undefined);
+    if (input.source === "autopilot" && definitePlanningFailure && ports.markRefundedPlanFailure) {
+      await ports.markRefundedPlanFailure(input.ownerId, generationId).catch(() => undefined);
+    }
     const failedAt = ports.now();
     logVideoPlanFailure({
       generationId,

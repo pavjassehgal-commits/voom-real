@@ -376,3 +376,19 @@ test("the Approvals feed hides stale plan cards and passes everything else throu
 
   assert.deepEqual(filtered.map((action) => action.id), ["act-today", "act-chat", "act-other-plan", "act-reel"]);
 });
+
+test('unreadable connection readiness preserves the existing plan without claiming disconnection', async () => {
+  const db = createAdminClient(seedDb(demoshopDrafts(), { businesses: [{ owner_user_id: OWNER, content_frequency: 'Daily', automation_level: 'assisted', timezone: TZ, plan: 'pro' }] }));
+  const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, {
+    now: NOW,
+    channelReadiness: Promise.reject(new Error('connection read unavailable')),
+    instagramConnection: Promise.reject(new Error('connection read unavailable')),
+  });
+  assert.equal(snapshot.channelReadinessUnavailable, true);
+  assert.equal(snapshot.planId, 'plan-1');
+  assert.deepEqual(snapshot.items.map((item) => item.slotDate), HORIZON);
+  for (const item of snapshot.items) {
+    assert.notEqual(item.status, 'needs_connection');
+    assert.notEqual(item.connectionReady, false);
+  }
+});

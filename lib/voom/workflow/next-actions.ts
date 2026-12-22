@@ -107,6 +107,7 @@ export interface PlanItemFacts {
   /** Latest mara_media_generations status, when any — drives retry safety. */
   mediaStatus?: string | null;
   mediaSubmissionUncertain?: boolean;
+  planningSubmissionUncertain?: boolean;
   production?: ReelProductionFacts | null;
 }
 
@@ -136,7 +137,9 @@ export function planItemActions(item: PlanItemFacts): PlanItemActions {
   if (item.mediaSubmissionUncertain && !item.hasMedia && item.stage !== "published" && item.stage !== "publishing") {
     return {
       stage: item.stage, stageLabel: "Generation needs attention",
-      headline: `The ${item.contentType === "reel" ? "video" : "image"} provider may have accepted this request. Credits remain reserved and another generation is blocked. Contact support to reconcile it; nothing new was published.`,
+      headline: item.planningSubmissionUncertain
+        ? "The AI planning request could not be confirmed. Video credits were refunded, but another generation is blocked until support reconciles the request. Nothing was published."
+        : `The ${item.contentType === "reel" ? "video" : "image"} provider may have accepted this request. Credits remain reserved and another generation is blocked. Contact support to reconcile it; nothing new was published.`,
       actions: [],
       explanation: { ...explanation, autoPublish: "The generation outcome must be reconciled before another generation can start." },
     };

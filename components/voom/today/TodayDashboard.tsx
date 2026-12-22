@@ -67,6 +67,7 @@ export function TodayDashboard({
   weekNumber,
   view,
   needsYou,
+  channelReadinessUnavailable = false,
   performance,
   metrics,
   ideas,
@@ -92,6 +93,7 @@ export function TodayDashboard({
    * "caught up".
    */
   needsYou?: HomeNeedsYou | null;
+  channelReadinessUnavailable?: boolean;
   performance: PerformanceReport;
   metrics: TodayMetrics;
   ideas: Idea[];
@@ -131,6 +133,7 @@ export function TodayDashboard({
         </Link>
       </header>
 
+      {channelReadinessUnavailable && <p role="alert" className="rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is unchanged; new automated planning will wait until connections can be checked.</p>}
       {needsYou && <NeedsYouList needsYou={needsYou} />}
       <TodayOwnerProvider ownerId={ownerId}><Notices view={view} /></TodayOwnerProvider>
       {teachMara && <TeachMaraCard checklist={teachMara} />}

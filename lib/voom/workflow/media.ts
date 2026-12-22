@@ -1,3 +1,4 @@
+import { retryDeadlock } from "@/lib/db/retry-deadlock";
 import "server-only";
 import { BrandKitReadError, BusinessContextReadError } from "@/lib/brand/context";
 
@@ -235,6 +236,11 @@ export const defaultWorkflowMediaDeps: WorkflowMediaDeps = {
   startVideo: startPostStudioVideo,
 };
 
+async function retryChannelAllowed(admin: AdminClient, ownerId: string): Promise<boolean> {
+  const { data, error } = await admin.from("businesses").select("automation_plan_channel_opt_outs").eq("owner_user_id", ownerId).maybeSingle();
+  return !error && data !== null && Array.isArray(data.automation_plan_channel_opt_outs) && !data.automation_plan_channel_opt_outs.includes("instagram");
+}
+
 export async function ensureWorkflowMedia(
   admin: AdminClient,
   request: MediaRequest,
@@ -255,8 +261,19 @@ export async function ensureWorkflowMedia(
   // Historical terminal jobs are never replayed by a coordinator run. The
   // owner can explicitly retry or upload media after reviewing the failure.
   if (latest && ["failed", "cancelled", "completed"].includes(latest.status)) {
-    return await hasStoredAsset(admin, request.ownerId, request.draftId)
-      ? { ok: true, state: "exists" } : { ok: false, code: "media_generation_requires_attention" };
+    if (await hasStoredAsset(admin, request.ownerId, request.draftId)) return { ok: true, state: "exists" };
+    if (request.mode === "autopilot" && request.contentType === "reel" && latest.status === "failed" && latest.errorCode === "preparation_failed") {
+      const retry = await admin.rpc("can_retry_refunded_video_plan", { p_owner: request.ownerId, p_draft: request.draftId, p_generation: latest.id });
+      if (!retry.error && retry.data === true) {
+        // This is a new paid operation: re-read current settings and opt-out,
+        // never rely on billing or authorization captured by an earlier run.
+        if (!await retryChannelAllowed(admin, request.ownerId)) return {ok:false, code:"plan_channel_state_unavailable_or_opted_out"};
+        try { await assertAutonomousWorkAllowed(admin, request.ownerId); }
+        catch { return {ok:false, code:"automatic_media_disabled"}; }
+        return produceWorkflowMedia(admin, { ...request, planId: undefined, allowAutomaticPaidMedia: undefined }, { now, deps, automaticPlanningRetry: true });
+      }
+    }
+    return { ok: false, code: "media_generation_requires_attention" };
   }
   if (await mediaAlreadyHandled(admin, request.ownerId, request.draftId)) return { ok: true, state: "exists" };
   return produceWorkflowMedia(admin, request, { now, deps });
@@ -290,6 +307,8 @@ export async function produceWorkflowMedia(
   request: MediaRequest,
   options: {
     idempotencyToken?: string;
+    /** Internal marker: recheck channel preference at the final paid boundary. */
+    automaticPlanningRetry?: boolean;
     explicit?: boolean;
     mode?: "manual" | "assisted" | "autopilot";
     now?: Date;
@@ -309,6 +328,7 @@ export async function produceWorkflowMedia(
     getLatestGeneration(admin, request.ownerId, request.draftId),
     hasStoredAsset(admin, request.ownerId, request.draftId),
   ]);
+  if (latest?.errorCode === "planning_submission_uncertain") return {ok:false, code:"video_planning_uncertain"};
   const decision = decideMediaStart({
     contentType: request.contentType,
     latest,
@@ -414,6 +434,11 @@ export async function produceWorkflowMedia(
     }
   }
 
+  if (options.automaticPlanningRetry && !await retryChannelAllowed(admin, request.ownerId)) {
+    await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
+    return {ok:false, code:"plan_channel_state_unavailable_or_opted_out"};
+  }
+
   if (request.contentType === "reel") {
     // For video, we already reserved with generationIdForLedger. Pass same id to startVideo
     // so its internal guard uses same ledger row and does not double-charge.
@@ -517,12 +542,12 @@ export async function produceWorkflowMedia(
     const storagePath = await putWorkflowImageObject(admin, request.ownerId, request.draftId, imageGenId, {
       bytes: result.bytes, mimeType, extension,
     });
-    const completion = await admin.rpc("complete_workflow_image_generation", {
+    const completion = await retryDeadlock(() => admin.rpc("complete_workflow_image_generation", {
       p_owner: request.ownerId, p_draft: request.draftId, p_generation: imageGenId,
       p_version: expectedVersion, p_previous_path: previousStoragePath, p_path: storagePath,
       p_mime: mimeType, p_bytes: result.bytes.length,
       p_name: `MARA visual · ${request.concept.slice(0, 60)}`, p_provider: result.provider,
-    });
+    }));
     if (completion.error || completion.data !== true) throw new Error("image_completion_unconfirmed");
     if (previousStoragePath && previousStoragePath !== storagePath) {
       await removePostAssetObject(admin, request.ownerId, previousStoragePath).catch(() => undefined);

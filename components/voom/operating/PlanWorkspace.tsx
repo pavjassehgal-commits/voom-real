@@ -115,6 +115,7 @@ export function PlanWorkspace({
   const noteStatus = noteStatusState?.ownerId === ownerId && noteStatusState.week === noteWeek ? noteStatusState.status : "loading";
   const setNoteStatus = useCallback((status: PlanWeeklyNoteStatus) => setNoteStatusState({ownerId, week: noteWeek, status}), [noteWeek, ownerId]);
   const [error, setError] = useState("");
+  const [retryExhaustedAvailable, setRetryExhaustedAvailable] = useState(false);
   // AI Media Spend Control: the truthful reason a run left items waiting for
   // media (automatic generation off, or the month's budget reached).
   const [spendNotice, setSpendNotice] = useState("");
@@ -122,25 +123,27 @@ export function PlanWorkspace({
 
   const refresh = useCallback((_next?: WorkflowSnapshot, passive = false) => { void reader.refresh(passive); }, [reader]);
 
-  async function build(next: Cadence) {
+  async function build(next: Cadence, retryExhausted = false) {
     if (!noteReady || noteReady !== noteWeek) return;
     reader.invalidate();
     setBusy(true); setError(""); setSpendNotice(""); setOutcome(null);
     try {
       const response = await fetch("/api/plan", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only", weeklyNoteWeek: noteReady }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only", weeklyNoteWeek: noteReady, retryExhausted }),
       });
       const body = await response.json() as {
         snapshot?: WorkflowSnapshot;
         outcome?: PlanReplenishOutcome;
         error?: string;
         mediaSpendNotice?: string | null;
+        retryExhaustedAvailable?: boolean;
       };
       if (!reader.alive()) return;
       const authoritativeOutcome = body.outcome ?? {
         state: "failed", added: 0, horizonStart: null, horizonEnd: null, addedChannelFormats: [],
       } satisfies PlanReplenishOutcome;
       setOutcome(authoritativeOutcome);
+      setRetryExhaustedAvailable(body.retryExhaustedAvailable === true);
       if (response.ok && body.snapshot && authoritativeOutcome.state !== "failed") {
         refresh();
         setCadence(body.snapshot.cadence);
@@ -267,6 +270,8 @@ export function PlanWorkspace({
         </div>}
       />
 
+      {retryExhaustedAvailable && <button type="button" disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence, true)} className="mb-4 rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Retry unplanned dates</button>}
+      {snapshot.channelReadinessUnavailable && <p role="alert" className="mb-4 rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is still here; new planning will wait until connections can be checked.</p>}
       {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
 
       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}

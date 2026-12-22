@@ -464,7 +464,11 @@ test("source guards: every editing path routes through the database invariant", 
   assert.match(social, /\.eq\("content_version", written\.content_version\)\.eq\("status", "draft"\)/);
   const workflow = await read("lib/voom/workflow/service.ts");
   assert.match(workflow, /select\("title,content,proposed_publish_at,content_version"\)/);
-  assert.match(workflow, /approveWorkflowItem\(admin, context\.ownerId, item\.draftId, "autopilot", item\.contentVersion\)/);
+  assert.match(workflow, /completeAutopilotAfterMediaArrival\(admin, context\.ownerId, item\.draftId/);
+  const arrival = await read("lib/voom/workflow/media-arrival.ts");
+  assert.match(arrival, /contentVersion: Number\(draft\.content_version\)/);
+  assert.match(arrival, /deps\.approve\(admin, ownerId, draftId, item\.contentVersion as number\)/);
+  assert.match(arrival, /approveWorkflowItem\(admin, ownerId, draftId, "autopilot", contentVersion\)/);
   const worker = await read("lib/instagram/publish-worker.ts");
   assert.match(worker, /async approvalStillCurrent\(/);
   const route = await read("app/api/posts/[id]/route.ts");

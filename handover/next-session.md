@@ -266,3 +266,191 @@ reconciliation failures were independently reproduced on baseline. A genuine
 Brand Kit suite test-adapter incompatibility with the new timeout guard was
 fixed with a faithful SQL predicate; the original assertion now passes 17/17.
 Do not describe the full suite as passing.
+
+## P0 corrective work in progress — NOT accepted or complete
+
+HEAD is now `bec859d45a590761121f653abafaff2440b28e91`; corrective work
+remains uncommitted. `git reset --mixed` aligned the index to the existing
+candidate without discarding edits. No migration 0109–0114 has been changed.
+Claude's report was provided and its corrective scope approved; do not wait
+for new approval. The condensed context lists the six cases and broad failure
+areas but not the complete report text, exact 14 named assertions, or runnable
+probe scripts; locate the original report or request those missing details if
+necessary for final acceptance.
+
+Partial changes: owner-scoped readiness/Instagram and business reads are shared
+concurrently on Today. Performance tests 14/15 pass; the sole shell-navigation
+failure also occurs on Production baseline. Page-only Today profiler recorded
+39 reads; full cold render 42 including 3 auth calls, and no performance limit
+was raised. Reel planning has a 3000-token budget and bounded opt-in invalid
+output resampling, no uncertain 5xx/transport replay; Reel tests passed 9/9.
+Bounded SQLSTATE 40P01-only retries wrap customer asset upsert and image
+completion RPC, not provider/storage calls; standalone test passed 1/1.
+
+Readiness outage behavior is partially implemented: snapshot preserves plan,
+flags unavailable, and does not label unknown Instagram authorization as
+disconnected; an isolated outage test passed. Coordinator already fails closed
+on this read, and the planner fails closed. Automated plan/coordinator channel
+selection now filters disconnected/unconfigured channels, but needs direct
+behavioral tests, consent verification and regression review. These edits are
+not yet accepted. `performance-intelligence` and weekly-note fixtures were
+updated for opt-out/readiness data and passed together 27/27. Typecheck passed;
+changed-file ESLint has zero errors and three prior media warnings; diff check
+passed. The outage test's other horizon tests fail on an inherited missing fake
+RPC; only the new case was run independently and passed.
+
+Still essential: typed definite/uncertain plan-slot outcomes, slot-only bounded
+retry and customer Retry, evidence-fenced operator release, safe delayed
+refunded Reel retries and independent adapter test, all 14 named failures, both
+local probes, integrated/full-suite and baseline comparison, documentation and
+checksums if migrations change, native PostgreSQL review as needed, then export
+an exact new commit/tree. Never automatically replay uncertain submissions or
+historical jobs. No deployment, shared DB, paid provider, publication, customer
+credit changes or Track B changes were performed.
+
+### Subsequent corrective work (handoff received and persisted)
+
+The owner supplied the full report again. It is saved, with both runnable probes
+and the newer connected-only owner decision, at `docs/marketing-corrective-handoff.md`.
+The doc is the authoritative acceptance checklist: do not ask the user for it.
+Note: after a turn reset, Git metadata reverted to baseline despite workspace
+patch persistence; `git fetch origin arena/62570ccf-voom-real && git reset --mixed
+bec859d45a590761121f653abafaff2440b28e91` restored candidate HEAD while retaining
+all edits. Recheck this at the next turn; never discard changes.
+
+The 14 report-named test cases now pass in two targeted runs: 5/5
+`/tmp/corrective-five.log` (two perf plus three fixture gaps), and 9/9
+`/tmp/corrective-nine-final.log` (equally strong updated assertions, including
+real PGlite approval-card version behavior, CAS-channel stale save and active
+uncertain video submission refusal). These are local synthetic tests; do not
+infer that the broader full suite passes. Reel adapter now has an additional
+truncated JSON test; structured Reel suite 10/10. Typecheck passed
+`/tmp/corrective-type2.log`.
+
+In-progress slot work: `AiError.outcome` identifies definite vs uncertain,
+`generateWorkflowPlannedContent` propagates it while preserving public error
+codes, and a real channel opt-out precheck happens before beginAttempt; the
+later check remains. `tests/plan-slot-outcome.test.mjs` passes 2/2 and tests
+400/401, validation, transport/5xx and the real opt-out before attempt. **The
+planner does not yet consume the outcome**, so these are not recovery fixes.
+No schema migration or retry/release/customer UI was added. In particular a
+late opt-out can still become uncertain and must be fixed without replaying a
+possibly submitted request. Keep uncertain-by-default.
+
+Both supplied probes were run before correcting slot/Reel recovery: probe A
+all 6 BLOCKED (`/tmp/corrective-slot-before.log`); probe B run 2 remains
+`planCalls=1 jobs=0` with first reservation refunded (`/tmp/corrective-reel-before.log`).
+Persisted runnable scripts are fenced in the handoff and were also copied to
+`/tmp/slot-recovery-probe.mjs` and `/tmp/reel-plan-failure-probe.mjs` in this
+sandbox; /tmp may not survive turns. Need implement slot bounded per-slot delay,
+exhaustion and customer retry, audited evidence-gated operator release, safe
+bounded refunded Reel planning retry with fresh guards, and then rerun probes,
+focused/integrated/full baseline comparisons, checksums and export. Neither
+migration nor provider operations were applied externally. Never classify this
+worktree as final or independently accepted.
+
+Latest combined targeted check: 21/21 passed (`/tmp/corrective-targeted2.log`):
+slot recovery, channel defaults, Reel structured, integrated journey, deadlock
+retry, outcome/precheck. The first run failed one existing fixture because its
+slot used UTC while the business defaulted to Dubai and current UTC time was
+past 20:00; explicitly seeded business timezone UTC (assertion unchanged),
+then passed. This does not prove the new six-case or Reel recovery, which are
+still failing as documented above.
+
+### Latest continuation — local recovery implementation, not yet accepted
+
+Added unapplied 0115/0116 with checksums, permissions, evidence criteria and
+rollback notes in both recovery docs. Slot definite outcomes now use a distinct
+slot-only delay, three-attempt exhaustion, explicit authenticated-owner Retry,
+pre-request opt-out/config checks, late opt-out as not-started, and service-only
+stale-state/evidence/operator-audited uncertainty release that rejects live
+leases. `tests/plan-slot-definite-recovery.test.mjs` and
+`tests/plan-slot-outcome.test.mjs` cover owner scope, rate-limit separation,
+exhaustion/reset, unsafe evidence, stale and live-lease rejection, network vs
+response outcomes and real pre/late opt-outs. Probe A with `slot_wait` delay
+advanced: cases 1–5 RECOVERS, 6 BLOCKED (`/tmp/probe-a-final.log`).
+
+0116 marks only newly failed Autopilot Reel planning after verified refund,
+then checks provider handle, asset, active jobs, delay and bounded failures;
+the 0113 claim is replaced with same definition plus a business-locked budget
+check. Fresh pause/mode/opt-out/spend checks precede new work, with opt-out
+recheck immediately before submission. Probe B advanced delay: 2 plan calls,
+1 video job; ledger first 40 refunded, second 40 **settled**, not literally
+`reserved`, because existing accepted-provider behavior settles on submission.
+This acceptance discrepancy remains unresolved and must not be represented as
+an exact pass. `tests/autopilot-reel-plan-recovery.test.mjs` exercises local
+success, delay, provider-handle hold, budget, opt-out, pause and mode change.
+Native multi-connection review of new SQL remains required.
+
+Latest 14 named cases 14/14 (`/tmp/fourteen-rerun.log`); 11 relevant recovery
+suites 175/175 (`/tmp/focused-cumulative.log`, not the exact previous 191 list);
+additional slot/reel tests passed; typecheck and targeted lint passed (3 existing
+media warnings). Independent exact prior-191 re-run and user-required completed
+full suite comparison remain outstanding. Two simultaneous full runs exceeded
+memory and were stopped (their SIGKILL failures are not evidence). A subsequent
+sequential Production-then-candidate full comparison is running via process
+`full-suite-baseline-comparison-1d8ce310`, logging to
+`/tmp/production-full-sequential.log` and `/tmp/corrective-full-sequential.log`;
+only use complete runs, capture failures by file and test, and compare. Process
+and /tmp logs may not survive a sandbox reset. Do not export as final while
+checks or reservation-status discrepancy remain unresolved. No external provider,
+Production/shared migration, deployment, publication or customer credits touched.
+
+After the checkpoint above: the 0115 operator release additionally refuses a
+currently live slot lease; SHA-256 changed and both migration docs are updated.
+AI response-body transport interruption is classified uncertain rather than
+malformed/definite. Reel auto-recovery now marks only definite AI planning
+failures, never 5xx/transport, despite refunding the unsubmitted video; final
+channel opt-out and autonomy rechecks were added around retry. An AI planning
+unknown is not automatically retried, but review the **explicit customer Retry**
+path for that uncertain AI outcome: it currently may permit another attempt
+without operator evidence. Do not claim the evidence requirement complete until
+this is resolved. Also verify publishing-consent interpretation: a search found
+legacy `businesses.publishing_permission` is not read by the Autopilot gate;
+confirmed canonical Autopilot is the existing authorization, but the owner's
+consent rule requires independent confirmation before acceptance.
+
+Focused verification after these edits: 113/113 current changed-path tests
+(`/tmp/current-changes-focused.log`); Reel structured 11/11 including uncertain
+AI failure marker test; separate late opt-out tests 3/3. Last 14 named cases
+14/14 and 175/175 recovery suites passed earlier this continuation. The full
+sequential baseline/candidate suite is still running; capture actual results,
+not partial failure counts. 0115 hash as recorded in the docs is
+`242fa330b77f032f3046231a284c53ca2a04ae105469c59f3626e95848820707`;
+0116 is `eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6`.
+
+Subsequent uncertainty safeguard: 0116 now atomically holds a Reel generation
+with unknown AI planning outcome while refunding only its unsubmitted video
+reservation. The shared preparation claim refuses all retries (including explicit
+ones) until a service-only, owner/stale/evidence-fenced operator release records
+an audit row. `tests/video-plan-uncertain-reconciliation.test.mjs` passes 1/1;
+native multi-connection verification is still outstanding. The previous warning
+about explicit Retry bypass is superseded by this implementation, not by native
+acceptance. Final 0116 checksum changed to the value above; both docs updated.
+
+Final safeguard refinement: 0116 preparation claim returns distinct
+`planning_uncertain` / `retry_exhausted` statuses; the adapter recognizes these
+and safely refunds only the losing new reservation rather than interpreting a
+known refusal as a lost acknowledgement. Failed/ambiguous atomic-abort RPCs
+remain held; no outer refund/replay is authorized. The uncertainty is visible
+in Plan as a support hold with the accurate message that the unsubmitted video
+credits were refunded; the generation action is disabled. Current 0116 hash is
+`eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6`.
+The 14 named tests passed 14/14, 175/175 relevant suites passed earlier, and
+113/113 changed-path suites subsequently passed; uncertain AI UI/SQL tests
+passed 5/5, and the Reel structured suite passed 12/12. These runs overlap;
+do not add the counts or describe them as the prior exact 191.
+
+Latest read refinements: Today consumes the same request-scoped readiness promise
+as Plan and coordinator, renders an explicit availability alert on failure, and
+shows unknown channels as unavailable (not disconnected). The uncertain Reel
+hold appears on Plan with refunded-credit copy and disabled generation. Latest
+typecheck and targeted lint pass; local integrated/recovery 24/24 and outcome
+16/16; perf/channel suites 17/18, sole failure the previously baseline-confirmed
+shell navigation assertion. Probe outputs persisted in
+`docs/marketing-recovery-local-probes.md` including the settled-vs-reserved gap.
+Sequential baseline full run was still running at test 2921 when noted; do not
+claim complete comparison. User's separate publishing-consent criterion remains
+unresolved: canonical confirmed Autopilot exists but `publishing_permission`
+is not read by the automation gate. Independent owner/reviewer interpretation
+and native multi-connection validation of 0115/0116 are mandatory before GO.

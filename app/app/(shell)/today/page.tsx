@@ -1,5 +1,5 @@
 import { TodayDashboard, type TodayChannel, type TodayContentCard } from "@/components/voom/today/TodayDashboard";
-import { readSocialChannelReadiness, SOCIAL_CHANNEL_READINESS_ORDER } from "@/lib/social/readiness";
+import { SOCIAL_CHANNEL_READINESS_ORDER } from "@/lib/social/readiness";
 import { PLAN_CHANNEL_LABELS } from "@/lib/voom/workflow/channels";
 import { getResendAvailability } from "@/lib/email/config";
 import { automationModeConfirmed, normalizeAutomationMode } from "@/lib/voom/automation";
@@ -36,7 +36,7 @@ export default async function TodayPage() {
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
   const [performance, channels, scheduledItems, teachMara, profile] = await Promise.all([
-    data.performance, readChannels(data.user.id, data.business.id),
+    data.performance, readChannels(data.user.id, data.channelReadiness, data.business.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
     getProfileRecord().catch(() => null),
@@ -55,6 +55,7 @@ export default async function TodayPage() {
     weekNumber={isoWeek(data.snapshot.today)}
     view={view}
     needsYou={homeNeedsYou(data.attention)}
+    channelReadinessUnavailable={data.snapshot.channelReadinessUnavailable}
     performance={performance}
     metrics={metrics}
     ideas={data.pendingActions.slice(0, 4).map((action) => ({ id: action.id, summary: action.summary }))}
@@ -84,15 +85,15 @@ async function readTeachMara(userId: string): Promise<TeachMaraChecklist | null>
 }
 
 /** Real connection state, read alongside the TikTok connection summary (without mutating direct readiness). */
-async function readChannels(userId: string, businessId?: string): Promise<TodayChannel[]> {
+async function readChannels(userId: string, channelReadiness: ReturnType<typeof import("@/lib/voom/workflow/channel-readiness").requirePlanChannelReadiness>, businessId?: string): Promise<TodayChannel[]> {
   const admin = createAdminClient();
   const [readiness, postOnce] = await Promise.all([
-    readSocialChannelReadiness(admin, userId),
+    channelReadiness.catch(() => []),
     readPostOnceTikTokSummary(admin, userId, isPostOnceTikTokAvailable(), businessId),
   ]);
   const social = SOCIAL_CHANNEL_READINESS_ORDER.map((id): TodayChannel => {
     const entry = readiness.find((row) => row.channel === id);
-    if (id === "tiktok" && (!entry || !entry.connected)) {
+    if (id === "tiktok" && entry && !entry.connected) {
       // One TikTok row either way: the account state is shown, the plumbing
       // is not. Connected looks identical however the connection is served.
       if (postOnce.state === "connected") {

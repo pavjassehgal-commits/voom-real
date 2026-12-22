@@ -253,7 +253,8 @@ test("no other Settings-saved field can be silently reset by load-then-save", as
   assert.deepEqual(saved.target_customer, row.target_customer);
   assert.equal(saved.main_goal, row.main_goal);
   assert.deepEqual(saved.brand_personality, row.brand_personality);
-  assert.deepEqual(saved.preferred_channels, row.preferred_channels);
+  assert.equal("preferred_channels" in saved, false, "unrelated settings save does not write channels");
+  assert.deepEqual(fake.row.preferred_channels, row.preferred_channels, "stored channels survive unchanged");
   assert.equal(saved.monthly_ad_budget, row.monthly_ad_budget);
   assert.equal(saved.content_frequency, row.content_frequency);
   // The automation mode is not part of the Settings save at all (only the

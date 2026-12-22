@@ -24,8 +24,10 @@ import { postOnceTikTokDraftDetails, postOnceFailureMessage } from "@/lib/poston
 import { getYouTubeQueueItemsForDrafts } from "@/lib/youtube/publish-queue";
 import { youTubeQueueLabel } from "@/lib/social/server-drafts";
 import { parseWorkflowSlotIdentity, type PlannedContentType } from "./channel-planner";
+import type { InstagramConnectionView } from "@/lib/instagram/types";
 import { getInstagramConnection } from "@/lib/instagram/data";
 import { requirePlanChannelReadiness } from "./channel-readiness";
+import type { SocialChannelReadiness } from "@/lib/social/readiness";
 import { resolvePlanChannels } from "./channel-defaults";
 import { instagramPublishReadiness, type InstagramConnectionIssue } from "@/lib/instagram/publish-readiness";
 import {
@@ -108,6 +110,7 @@ export interface WorkflowView {
   mediaStatus: string | null;
   /** A video request may have reached the provider but has no recorded handle. */
   mediaSubmissionUncertain?: boolean;
+  planningSubmissionUncertain?: boolean;
   canGenerateNativeVideo?: boolean;
   mediaGenerationError?: string | null;
   /** Short-lived signed preview of the stored visual. Null until Voom owns bytes. */
@@ -143,6 +146,8 @@ export interface WorkflowSnapshot {
   legacySuggestedMode?: "manual" | "assisted" | null;
   /** Selected preferences plus operational defaults, minus explicit opt-outs. */
   selectedChannels: PlanChannel[];
+  /** Unknown connection state is never treated as a disconnection. */
+  channelReadinessUnavailable?: boolean;
   planId: string | null;
   planGoal: string | null;
   planValidFrom: string | null;
@@ -321,6 +326,8 @@ export async function loadWorkflowSnapshot(
   admin: AdminClient, ownerId: string, options: {
     now?: Date;
     horizonDays?: number;
+    channelReadiness?: Promise<SocialChannelReadiness[]>;
+    instagramConnection?: Promise<InstagramConnectionView>;
     /**
      * Optional already-read `businesses` row (owner-scoped). Callers that hold
      * the owner's business record pass it in so one navigation request reads it
@@ -339,7 +346,7 @@ export async function loadWorkflowSnapshot(
   const now = options.now ?? new Date();
   // The business row and the active plan row are independent reads — they run
   // concurrently instead of one-after-the-other.
-  const [businessRead, planRead] = await Promise.all([
+  const [businessRead, planRead, readiness] = await Promise.all([
     options.business !== undefined && options.business !== null && Object.hasOwn(options.business, "automation_plan_channel_opt_outs")
       ? Promise.resolve({ data: options.business })
       : admin.from("businesses")
@@ -348,6 +355,7 @@ export async function loadWorkflowSnapshot(
       .select("id,business_goal,valid_from,valid_until")
       .eq("owner_user_id", ownerId).eq("status", "active")
       .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    (options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId)).catch(() => null),
   ]);
   const business = businessRead.data;
   const timeZone = accountTimezone((business as { timezone?: string | null } | null)?.timezone);
@@ -365,7 +373,8 @@ export async function loadWorkflowSnapshot(
   const snapshot: WorkflowSnapshot = {
     timeZone, today, cadence, cadenceLabel: CADENCE_LABELS[cadence], mode,
     ...(modeState.kind === "legacy" ? { legacySuggestedMode: modeState.mode } : {}),
-    selectedChannels: resolvePlanChannels(business?.preferred_channels, business?.automation_plan_channel_opt_outs, await requirePlanChannelReadiness(admin, ownerId)),
+    selectedChannels: resolvePlanChannels(business?.preferred_channels, business?.automation_plan_channel_opt_outs, readiness ?? []),
+    channelReadinessUnavailable: readiness === null,
     planId: plan?.id ? String(plan.id) : null,
     planGoal: plan?.business_goal ? String(plan.business_goal) : null,
     planValidFrom: plan?.valid_from ? String(plan.valid_from) : null,
@@ -415,7 +424,7 @@ export async function loadWorkflowSnapshot(
     getTikTokQueueItemsForDrafts(admin, ownerId, tiktokIds),
     linkedinIds.length ? admin.from("linkedin_publish_queue").select("draft_id,status,scheduled_at")
       .eq("owner_user_id", ownerId).in("draft_id", linkedinIds) : Promise.resolve({ data: [], error: null }),
-    getInstagramConnection(admin, ownerId, true),
+    (options.instagramConnection ?? getInstagramConnection(admin, ownerId, true)).catch(() => null),
     // Display confirmed unsent rows too; provider-owned states still lock editing.
     postOnceTikTokDraftDetails(admin, ownerId, tiktokIds),
   ]);
@@ -510,14 +519,15 @@ export async function loadWorkflowSnapshot(
     const draftStatus = String(row.status ?? "draft") as "draft" | "approved" | "rejected";
     const approvalGranted = draftStatus === "approved" && Number(row.approved_content_version) > 0
       && row.approved_content_version === row.content_version;
-    const connectionReadiness = instagramPublishReadiness(instagramConnection, now);
-    const connectionReady = connectionReadiness === "ready";
+    const connectionReadiness = instagramConnection ? instagramPublishReadiness(instagramConnection, now) : null;
+    const connectionReady = connectionReadiness === null ? undefined : connectionReadiness === "ready";
     const connectionIssue = connectionReadiness === "ready" ? null : connectionReadiness;
-    const submissionUncertain = Boolean(media && ((media.mediaType === "video" && media.status === "queued" && !media.providerJobId)
+    const planningSubmissionUncertain = media?.errorCode === "planning_submission_uncertain";
+    const submissionUncertain = Boolean(planningSubmissionUncertain || (media && ((media.mediaType === "video" && media.status === "queued" && !media.providerJobId)
       || (media.mediaType === "image" && media.status === "processing"))
       && (media.errorCode === "submission_uncertain" || media.providerStatus === "submission_uncertain"
         || (["preparing", "submitting"].includes(media.providerStatus ?? "") && media.updatedAt !== null
-          && Number.isFinite(Date.parse(media.updatedAt)) && now.getTime() - Date.parse(media.updatedAt) > 15 * 60_000)));
+          && Number.isFinite(Date.parse(media.updatedAt)) && now.getTime() - Date.parse(media.updatedAt) > 15 * 60_000))));
     const facts = {
       draftStatus,
       hasMedia,
@@ -599,8 +609,9 @@ export async function loadWorkflowSnapshot(
       instagramMediaId: isInstagram ? instagramRow?.instagram_media_id ?? null : null,
       mediaStatus: isInstagram || nativeVideo ? media?.status ?? null : null,
       mediaSubmissionUncertain: Boolean(submissionUncertain),
+      planningSubmissionUncertain,
       ...(nativeVideo ? { canGenerateNativeVideo: canGenerateExplicitMedia(planId,adminCreditEligible),
-        mediaGenerationError: submissionUncertain ? videoJobSafeError("submission_uncertain") : media?.status === "failed" ? videoJobSafeError(media.errorCode) : null } : {}),
+        mediaGenerationError: planningSubmissionUncertain ? "The AI planning request could not be confirmed. Video credits were refunded; contact support before retrying." : submissionUncertain ? videoJobSafeError("submission_uncertain") : media?.status === "failed" ? videoJobSafeError(media.errorCode) : null } : {}),
       mediaPreviewUrl: null,
       mediaMimeType: hasMedia && typeof asset?.mime_type === "string" ? asset.mime_type : null,
       mediaDisplayName: hasMedia && typeof asset?.display_name === "string" ? asset.display_name : null,

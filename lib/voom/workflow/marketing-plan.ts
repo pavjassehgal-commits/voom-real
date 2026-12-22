@@ -46,6 +46,12 @@ export function replenishFailureMessage(run: (Pick<RollingPlanResult, "created">
   if (run?.failures?.some((failure) => failure.code === "slot_generation_uncertain" || failure.code === "slot_attempt_save_failed")) {
     return `${kept}Voom couldn't confirm whether a request finished. To avoid duplicates, this date is paused. Contact support before trying again.`;
   }
+  if (run?.failures?.some((failure) => failure.code === "slot_retry_exhausted")) {
+    return `${kept}Some dates could not be planned after several attempts. You can retry those dates.`;
+  }
+  if (run?.failures?.some((failure) => failure.code === "slot_retry_wait")) {
+    return `${kept}Some dates are waiting before a safe retry.`;
+  }
   if (run?.failures?.some((failure) => failure.code === "slot_defer_failed")) {
     return `${kept}Voom couldn't save recovery for some dates. Wait a little, then choose Replenish.`;
   }

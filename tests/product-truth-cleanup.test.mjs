@@ -108,8 +108,16 @@ function onboardingPayload(overrides = {}) {
 
 /** Fake user-scoped client (businesses/profiles upserts) + fake admin RPC. */
 function makeFakes({ rpcError = null, adminThrows = false } = {}) {
-  const calls = { businessesUpsert: [], completions: [], rpc: [] };
+  const calls = { businessesUpsert: [], completions: [], rpc: [], channelRpc: [] };
+  let savedChannels = [...HISTORICAL_CHANNELS], savedOptOuts = [];
   globalThis.__VOOM_FAKE_SUPABASE__ = {
+    async rpc(name, args) {
+      assert.equal(name, "save_plan_channel_preferences");
+      calls.channelRpc.push({name,args});
+      const matches = JSON.stringify(args.p_expected_preferred) === JSON.stringify(savedChannels) && JSON.stringify(args.p_expected_opt_outs) === JSON.stringify(savedOptOuts);
+      if (matches) { savedChannels = [...args.p_preferred]; savedOptOuts = [...args.p_opt_outs]; }
+      return {data: matches, error:null};
+    },
     from(table) {
       if (table === "brand_kits") {
         const q = { select: () => q, eq: () => q, order: () => q, limit: () => q, maybeSingle: async () => ({ data: null, error: null }), insert: async () => ({ error: null }) };
@@ -160,7 +168,7 @@ test("historical unsupported preferred_channels round-trip verbatim through load
   assert.deepEqual(brand.channels, HISTORICAL_CHANNELS);
 
   const calls = makeFakes();
-  const result = await saveBrandSettings({
+  const payload = {
     displayName: "Alex",
     brandName: brand.name,
     brandDescription: brand.desc,
@@ -173,9 +181,15 @@ test("historical unsupported preferred_channels round-trip verbatim through load
     contentFrequency: brand.freq,
     automationLevel: brand.auto,
     publishingPermission: brand.permission,
-  });
-  assert.equal(result.ok, true);
-  assert.deepEqual(calls.businessesUpsert[0].preferred_channels, HISTORICAL_CHANNELS);
+  };
+  assert.equal((await saveBrandSettings(payload)).ok, true);
+  assert.equal("preferred_channels" in calls.businessesUpsert[0], false, "unrelated save cannot overwrite channels");
+  assert.equal(calls.channelRpc.length, 0);
+  const channelPayload = {...payload, planChannelOptOuts: ["tiktok"], planChannelExpected: {preferred: HISTORICAL_CHANNELS, optOuts: []}};
+  assert.equal((await saveBrandSettings(channelPayload)).ok, true);
+  assert.deepEqual(calls.channelRpc[0].args.p_preferred, HISTORICAL_CHANNELS, "historical values reach the CAS verbatim");
+  assert.deepEqual(calls.channelRpc[0].args.p_opt_outs, ["tiktok"]);
+  assert.equal((await saveBrandSettings(channelPayload)).ok, false, "stale expected values are refused");
 });
 
 test("nothing in the app rewrites or filters stored preferred_channels against the new list", async () => {

@@ -42,6 +42,7 @@ export function seedStore(now = new Date()) {
     main_goal: "Grow awareness",
     brand_personality: ["direct"],
     preferred_channels: ["instagram", "tiktok", "youtube"],
+    automation_plan_channel_opt_outs: [],
     monthly_ad_budget: "500",
     content_frequency: "3x_week",
     automation_level: "assisted",
@@ -129,7 +130,7 @@ export function seedStore(now = new Date()) {
         owner_user_id: OWNER_A,
         mime_type: "image/jpeg",
         origin: "mara",
-        storage_path: `visuals/${id}.jpg`,
+        storage_path: `${OWNER_A}/visuals/${id}.jpg`,
         display_name: `${id}.jpg`,
         status: "uploaded",
       });
@@ -234,7 +235,7 @@ export function seedStore(now = new Date()) {
     owner_user_id: OWNER_A,
     mime_type: "image/jpeg",
     origin: "mara",
-    storage_path: `visuals/${pastId}.jpg`,
+    storage_path: `${OWNER_A}/visuals/${pastId}.jpg`,
     display_name: `${pastId}.jpg`,
     status: "uploaded",
   });

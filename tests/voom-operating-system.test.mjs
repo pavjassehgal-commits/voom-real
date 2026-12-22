@@ -160,13 +160,28 @@ test("Autopilot auto-approval runs the one safety evaluator and clears Approvals
     read("lib/voom/weekly-automation.ts"), read("lib/voom/workflow/service.ts"), read("lib/mara/tools.ts"),
     read("supabase/migrations/0015_autopilot_internal_approval.sql"), read("components/voom/operating/ApprovalsBoard.tsx"),
   ]);
-  assert.match(service, /evaluateAutopilotRecommendation/);
+  const arrival = await read("lib/voom/workflow/media-arrival.ts");
+  assert.match(arrival, /evaluateAutopilotRecommendation/);
   assert.match(service, /deterministicSafetyChecks: "passed"/);
   assert.match(service, /eq\("owner_user_id", input\.ownerId\)/);
-  // Safely auto-approved items do not stay sitting in Approvals.
-  assert.match(service, /status: "confirmed"/);
+  // The database closes only the reviewed snapshot, not a newer card.
+  const { createSupabaseLite } = await import("./helpers/pglite-supabase.mjs");
+  const { db } = await createSupabaseLite();
+  try {
+    const owner = "aaaaaaaa-0000-4000-8000-0000000000a1";
+    await db.query("insert into auth.users(id) values($1)", [owner]);
+    await db.query("insert into businesses(owner_user_id,plan,automation_level) values($1,'max','autopilot')", [owner]);
+    const conv = (await db.query("insert into mara_conversations(owner_user_id) values($1) returning id", [owner])).rows[0].id;
+    const draft = (await db.query("insert into mara_drafts(owner_user_id,conversation_id,kind,channel,title,content,status,proposed_publish_at) values($1,$2,'instagram_post','instagram','Title','Caption','draft','2030-01-01') returning id", [owner,conv])).rows[0].id;
+    await db.query("insert into post_draft_assets(owner_user_id,draft_id,storage_path,display_name,mime_type,byte_size) values($1,$2,$3,'image.png','image/png',1)", [owner,draft,`${owner}/post-assets/test.png`]);
+    const version = Number((await db.query("select content_version from mara_drafts where id=$1", [draft])).rows[0].content_version);
+    for (const v of [version,version+1]) await db.query("insert into mara_pending_actions(owner_user_id,conversation_id,tool_name,summary,idempotency_key,sanitized_arguments,status) values($1,$2,'propose_calendar_item','Approve',$3,$4::jsonb,'pending')", [owner,conv,`review-card-test-${v}`,JSON.stringify({sourceDraftId:draft,contentVersion:v})]);
+    await db.query("select approve_reviewed_post($1,$2,$3,'autopilot')", [owner,draft,version]);
+    const cards = (await db.query("select sanitized_arguments->>'contentVersion' as version,status from mara_pending_actions where owner_user_id=$1 order by (sanitized_arguments->>'contentVersion')::int", [owner])).rows;
+    assert.deepEqual(cards, [{version:String(version),status:'confirmed'}, {version:String(version+1),status:'cancelled'}]);
+  } finally { await db.close(); }
   // Risky content is never auto-approved; it is held for review.
-  assert.match(service, /if \(!safety\.safe\) return \{ approved: false/);
+  assert.match(arrival, /if \(!safety\.safe\)[\s\S]*return "held_for_review"/);
   assert.match(tools, /confirm_calendar_proposal/);
   assert.match(migration, /grant insert, update on table public\.content_calendar_items to service_role/);
   assert.match(board, /Autopilot approved/);

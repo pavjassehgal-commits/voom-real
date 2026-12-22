@@ -181,10 +181,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
       return request.parse(parsed);
     } catch (error) {
       if (error instanceof AiError) throw error;
-      // The local schema rejected what the provider returned. That is a
-      // deterministic schema/input failure — never retried — surfaced with the
-      // same truthful malformed_response code the callers already translate.
-      throw new AiError("malformed_response", "The AI provider returned malformed structured data.", undefined, false, "structured_schema_validation");
+      // A received but schema-invalid sample is retried only for callers that
+      // explicitly opt in; all other callers retain the fail-closed default.
+      throw new AiError("malformed_response", "The AI provider returned malformed structured data.", undefined, request.retryInvalidOutput === true, "structured_schema_validation");
     }
   }
 
@@ -356,7 +355,10 @@ function sleep(ms: number): Promise<void> {
 async function safeJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
-  } catch {
+  } catch (error) {
+    // A fully received but invalid JSON document is definite. A broken body
+    // stream or abort after headers is still a transport-unknown outcome.
+    if (!(error instanceof SyntaxError)) throw new AiError("unavailable", "The AI provider response could not be read.", undefined, true, "transport");
     throw new AiError("malformed_response", "The AI provider returned invalid JSON.", undefined, false, "response_json");
   }
 }

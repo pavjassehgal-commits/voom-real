@@ -65,8 +65,12 @@ test("scheduled planning, paid media and internal approval all re-check pause/mo
   const media = await read("lib/voom/workflow/media.ts");
   const fleet = await read("lib/coordinator/service.ts");
   assert.match(workflow, /trigger === "scheduled"[\s\S]*automation_paused_at[\s\S]*throw new Error\("automation_paused"\)/);
-  assert.equal((workflow.match(/assertAutonomousWorkAllowed\(admin, context\.ownerId\)/g) ?? []).length, 2);
-  assert.match(workflow, /approveWorkflowItem\(admin, context\.ownerId, item\.draftId, "autopilot", item\.contentVersion\)/);
+  const arrival = await read("lib/voom/workflow/media-arrival.ts");
+  assert.match(workflow, /assertAutonomousWorkAllowed\(admin, context\.ownerId\)/);
+  assert.match(workflow, /completeAutopilotAfterMediaArrival\(admin, context\.ownerId, item\.draftId/);
+  assert.match(arrival, /assertAutonomousWorkAllowed\(admin, ownerId\)/);
+  assert.match(arrival, /assertAutonomousWorkAllowed[\s\S]*autonomy_blocked/);
+  assert.match(arrival, /deps\.approve\(admin, ownerId, draftId, item\.contentVersion as number\)/);
   assert.match(media, /final boundary immediately before either paid provider/);
   assert.match(media, /assertAutonomousWorkAllowed\(admin, request\.ownerId\)[\s\S]*releaseReservationOnFailure/);
   assert.match(fleet, /\.is\("automation_paused_at", null\)/);

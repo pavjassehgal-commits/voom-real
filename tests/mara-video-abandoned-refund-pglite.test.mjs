@@ -35,7 +35,7 @@ async function fixture(t,{providerStatus=null,providerJobId=null,status='queued'
   const admin=nativeVideoDb(db);
   const ledger=async()=>(await query('select status,credits from voom_credit_ledger where generation_id=$1',[id]));
   const gen=async()=>(await query('select status,error_code,provider_diagnostic from mara_media_generations where id=$1',[id]))[0];
-  return {id,admin,ledger,gen};
+  return {id,admin,ledger,gen,conversationId:conv.id};
 }
 
 test('concurrent timeouts on an abandoned reservation refund exactly once', async t=>{
@@ -63,9 +63,17 @@ for (const providerStatus of ['submitting','submission_uncertain']) {
   test(`uncertain provider acceptance (${providerStatus}) is failed but never auto-refunded`, async t=>{
     const f=await fixture(t,{providerStatus});
     const r=await enforceVideoJobHardTimeout(f.admin,OWNER,f.id,{now:NOW});
-    assert.equal(r.enforced,true);
+    assert.equal(r.enforced,false);
+    assert.equal((await f.gen()).status,'queued');
     assert.deepEqual(await f.ledger(),[{status:'reserved',credits:40}]);
     assert.notEqual((await f.gen()).provider_diagnostic?.reason,'abandoned_before_submission');
+    await query("insert into businesses(owner_user_id,plan,automation_level) values($1,'max','assisted')",[OWNER]);
+    const [draft]=await query("insert into mara_drafts(owner_user_id,conversation_id,kind,channel,title,content,status) values($1,$2,'reel','instagram','T','C','draft') returning id",[OWNER,f.conversationId]);
+    await query('update mara_media_generations set draft_id=$1 where id=$2',[draft.id,f.id]);
+    const next=randomUUID();
+    await query("insert into voom_credit_ledger(owner_user_id,generation_id,media_type,credits,source,status) values($1,$2,'video',40,'user_request','reserved')",[OWNER,next]);
+    const [claim]=await query("select claim_video_preparation($1,$2,$3,$4,$5,'user_request',0.5,null,false,'openrouter') as state",[OWNER,draft.id,next,`second-attempt-${next}`,f.conversationId]);
+    assert.equal(claim.state,'active','uncertain submission prevents another provider job');
   });
 }
 

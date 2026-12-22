@@ -795,7 +795,7 @@ test("MARA's planning request carries the measured context, and only reads it on
   assert.ok(context.guidance.some((rule) => /advisory, never a rule/i.test(rule)));
   assert.ok(context.guidance.some((rule) => /duplicat/i.test(rule)));
 
-  const admin = createFakeAdmin({ mara_conversations: [] });
+  const admin = createFakeAdmin({ mara_conversations: [], businesses: [{ id: "biz-a", owner_user_id: OWNER_A, automation_plan_channel_opt_outs: [] }] });
   const captured = [];
   let loads = 0;
   const ports = await service.buildWorkflowPorts(admin, {

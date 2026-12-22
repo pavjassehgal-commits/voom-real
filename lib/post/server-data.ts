@@ -1,3 +1,4 @@
+import { retryDeadlock } from "@/lib/db/retry-deadlock";
 import "server-only";
 import { automaticPublishExpired } from "@/lib/voom/schedule-policy";
 import { approvalErrorCode } from "./approval-safety";
@@ -746,7 +747,7 @@ export async function putPostAsset(
           logPostAssetStage("db_upsert", diagnostics);
           return;
         }
-        const { error } = await admin.from(POST_ASSET_TABLE).upsert(assetRow, { onConflict: "owner_user_id,draft_id" });
+        const { error } = await retryDeadlock(() => admin.from(POST_ASSET_TABLE).upsert(assetRow, { onConflict: "owner_user_id,draft_id" }));
         if (error) throw new Error("upsert");
         logPostAssetStage("db_upsert", diagnostics);
       },

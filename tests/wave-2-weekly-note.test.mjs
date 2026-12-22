@@ -57,7 +57,10 @@ before(async()=>{
   await pg.exec(`create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select null::uuid$$;
     create role anon;create role authenticated;create role service_role;
     create function public.set_updated_at() returns trigger language plpgsql as $$begin new.updated_at=now();return new;end$$;
-    create table businesses(id uuid primary key,owner_user_id uuid,timezone text,main_goal text,content_frequency text,preferred_channels text[],brand_name text,brand_description text,industry text,target_customer text[],brand_personality text[],automation_level text,automation_paused_at timestamptz,plan text);
+    create table businesses(id uuid primary key,owner_user_id uuid,timezone text,main_goal text,content_frequency text,preferred_channels text[],brand_name text,brand_description text,industry text,target_customer text[],brand_personality text[],automation_level text,automation_paused_at timestamptz,plan text,automation_plan_channel_opt_outs text[] not null default array[]::text[]);
+    create table instagram_connections(owner_user_id uuid,username text,display_name text,account_type text,profile_picture_url text,scopes text[],status text,token_expires_at timestamptz,last_synced_at timestamptz,connected_at timestamptz);
+    create table tiktok_connections(owner_user_id uuid,open_id text,display_name text,avatar_url text,creator_username text,scopes text[],status text,access_token_expires_at timestamptz,refresh_token_expires_at timestamptz,default_privacy text,last_synced_at timestamptz,connected_at timestamptz);
+    create table youtube_connections(owner_user_id uuid,channel_id text,channel_title text,channel_handle text,thumbnail_url text,scopes text[],status text,access_token_expires_at timestamptz,default_privacy text,default_made_for_kids boolean,last_synced_at timestamptz,connected_at timestamptz);
     create table brand_kits(owner_user_id uuid,version int,answers jsonb,brief text,assets jsonb);
     create table mara_conversations(id uuid default gen_random_uuid(),owner_user_id uuid,title text);`);
   await pg.exec(await readFile(new URL('../supabase/migrations/0009_marketing_plans.sql',import.meta.url),'utf8'));
@@ -67,7 +70,7 @@ beforeEach(async()=>{
   await pg.exec('truncate marketing_plans,businesses,auth.users,brand_kits,mara_conversations cascade');
   for(const id of [A,B]){
     await pg.query('insert into auth.users values ($1)',[id]);
-    await pg.query(`insert into businesses values ($1,$1,'Asia/Dubai','Grow awareness','3x_week',array['Instagram'],'Bean & Co.','Fresh coffee and beans','Cafe',array['Neighbours'],array['Warm'],'assisted',null,'pro')`,[id]);
+    await pg.query(`insert into businesses values ($1,$1,'Asia/Dubai','Grow awareness','3x_week',array['Instagram'],'Bean & Co.','Fresh coffee and beans','Cafe',array['Neighbours'],array['Warm'],'assisted',null,'pro',array[]::text[])`,[id]);
     await pg.query("insert into mara_conversations(owner_user_id,title) values ($1,'Voom marketing workflow')",[id]);
   }
   db=client();writes=[];failRead=false;beforeUpdate=null;

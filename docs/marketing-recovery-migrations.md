@@ -177,3 +177,58 @@ ledger, in-flight generation and evidence records, then resolve or explicitly
 hold all uncertain cases. Restore compatible application code before removing
 RPC/table/column in a rehearsed coordinated downgrade. Dropping the audit or
 flag loses safety evidence and does not undo a provider job or credit change.
+
+## 0115 — slot-local definite recovery (unapplied local correction)
+
+SHA-256 `242fa330b77f032f3046231a284c53ca2a04ae105469c59f3626e95848820707`.
+Keeps 429 owner-wide cooldown separate from `slot_wait`, bounds definite slot
+attempts at three, and never automatically releases an uncertain receipt. The
+lease and business row locks fence transitions. The authenticated owner can
+explicitly request a reset only for their own active plan's exhausted rows via
+the application; the underlying `retry_exhausted_plan_slots` is service-only.
+
+`release_uncertain_plan_slot` is service-only, requires the exact owner, plan,
+slot and unrounded database `updated_at`, a non-secret operator reference,
+immutable evidence reference and the explicit evidence kind
+`provider_confirmed_no_acceptance_or_charge`. It refuses a currently live slot lease and records an audit row in the
+same transaction. Before use, establish from provider records that the exact
+request was not accepted and did not incur a charge, and that no earlier worker
+can still submit. Network timeouts, age, or lease expiry are not evidence. A
+false result, error, or lost acknowledgement requires read-back and fresh
+reconciliation, never blind retry. The audit table has RLS and service-role
+access only; function execution is revoked from PUBLIC, anon and authenticated.
+
+Rollback requires stopping workers and operators, retaining audit/evidence and
+inventorying `slot_wait`, `exhausted` and `uncertain` rows. Resolve or explicitly
+hold them before restoring pre-0115 functions and constraints; old workers do
+not understand new states. Never erase uncertain rows to make rollback succeed.
+Native multi-connection race verification and coordinated cutover are required.
+
+## 0116 — refunded video-planning recovery (unapplied local correction)
+
+SHA-256 `eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6`.
+Only definite planning failures marked after this migration and confirmed refunded can be retried;
+transport/5xx outcomes are not marked, and no historical generation is marked. A 60-second persisted delay and three
+failures bound retries. The business lock in the replacement 0113 preparation
+claim serializes the budget with the active-job guard. No eligible row may have
+a provider handle, an active job or an uploaded asset. New work rechecks mode,
+pause, opt-out, entitlement and spend. Marker/check functions are service-role
+only, with execution revoked from PUBLIC, anon and authenticated.
+
+Stop new media workers and reconcile/refund state before rollback. Retain ledger,
+marker and provider records; restore the exact 0113 `claim_video_preparation`
+function and compatible application code before removing 0116 functions and
+columns. No rollback authorizes replay or alters an accepted provider job. The
+new claims/marker paths require independent native multi-connection testing.
+
+For an uncertain AI planning request, `abort_video_plan_preparation` atomically
+holds the generation and refunds only its definitely unsubmitted *video*
+reservation; it does not assert that the AI provider made no charge. The
+preparation claim refuses all subsequent submissions for that draft, including
+explicit customer requests. `release_uncertain_video_plan` is service-only and
+requires the exact owner/generation/database timestamp, a named operator,
+non-secret evidence reference and `provider_confirmed_no_acceptance_or_charge`.
+It writes a unique audit row under owner/draft/generation locks and only enables
+a later explicit retry. Do not release based on timeout or absence of a video
+job. Preserve this audit table during rollback and rehearse operator/worker
+races on native PostgreSQL before acceptance.

@@ -1,7 +1,7 @@
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { ensureWorkflowPlanHeader } from "./plan-header";
-import { resolvePlanChannels } from "./channel-defaults";
+import { resolveAutomatedPlanChannels, resolvePlanChannels } from "./channel-defaults";
 import { requirePlanChannelReadiness } from "./channel-readiness";
 import { normalizeWeeklyNote, planNoteWeek } from "./weekly-note";
 import { noteFromSummary } from "./weekly-note-service";
@@ -210,7 +210,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   }
   const goal = String(business.main_goal ?? "Grow awareness");
   const readiness = await requirePlanChannelReadiness(admin, input.ownerId);
-  const selectedChannels = resolvePlanChannels(business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
+  const selectedChannels = (mode === "manual" ? resolvePlanChannels : resolveAutomatedPlanChannels)(
+    business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
   // Read once before any workflow generation. A read failure must not become an empty kit.
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
@@ -655,7 +656,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
             p_stage: context.requestedStage,
           });
           if (attemptError || !attempt || typeof attempt !== "object") throw new Error("slot_attempt_unavailable");
-          if (attempt.state === "generate" || attempt.state === "retry_wait" || attempt.state === "uncertain") return { state: attempt.state };
+          if (attempt.state === "generate" || attempt.state === "retry_wait" || attempt.state === "slot_wait" || attempt.state === "exhausted" || attempt.state === "uncertain") return { state: attempt.state };
           if (attempt.state === "ready" && attempt.content && typeof attempt.content === "object") {
             const { ideaBasis, ...payload } = attempt.content as Record<string, unknown>;
             const parsed = plannedContentSchema.safeParse(payload);
@@ -665,12 +666,18 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           }
           throw new Error("slot_attempt_unavailable");
         },
-        async finishAttempt(state: "ready" | "retry_wait" | "uncertain", content?: GeneratedContent, retrySeconds?: number) {
+        async finishAttempt(state: "ready" | "retry_wait" | "slot_wait" | "not_started" | "uncertain", content?: GeneratedContent, retrySeconds?: number) {
           const { data: saved, error: saveError } = await admin.rpc("finish_plan_slot_attempt", {
             p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_lease: leaseId, p_fence: fence,
             p_state: state, p_content: content ?? null, p_retry_seconds: retrySeconds ?? null,
           });
           if (saveError || saved !== true) throw new Error("slot_attempt_save_failed");
+          if (state === "slot_wait") {
+            const {data: receipt, error: readError} = await admin.from("plan_slot_generation_attempts").select("state")
+              .eq("owner_user_id", context.ownerId).eq("plan_id", planId).eq("slot_key", slot.slotKey).maybeSingle();
+            if (readError || !receipt) throw new Error("slot_attempt_save_failed");
+            if (receipt.state === "exhausted") return "exhausted" as const;
+          }
         },
         async markPersisted() {
           const { data: marked, error: markError } = await admin.rpc("mark_plan_slot_persisted", {
@@ -721,6 +728,12 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         await new Promise((resolve) => setTimeout(resolve, wait.pollMs));
       }
       return null;
+    },
+
+    async assertSlotAllowed(slot) {
+      await assertPlanChannelAllowed(admin, context.ownerId, slot.channel);
+      // Validate local provider configuration before writing a submission receipt.
+      if (!context.planningDeps?.provider) createAiProvider();
     },
 
     async assertStillAuthorized() {
@@ -1054,7 +1067,12 @@ export async function generateWorkflowPlannedContent(input: {
       throw Object.assign(new Error("content_rate_limited"), { retryAfterSeconds: reason.retryAfterSeconds });
     }
     if (reason instanceof TrendContentRejectedError) throw reason;
-    throw new Error("content_generation_failed");
+    const validationFailures = new Set(["linkedin_text_invalid", "visual_brief_required", "caption_too_long", "native_video_outline_too_thin", "youtube_description_required", "youtube_title_too_long", "tiktok_caption_too_long"]);
+    const outcome = reason instanceof AiError ? reason.outcome
+      : reason instanceof Error && validationFailures.has(reason.message) ? "definite" : "uncertain";
+    // Preserve the public failure code while retaining safe outcome information
+    // for the durable receipt. Unexpected exceptions fail closed as uncertain.
+    throw Object.assign(new Error("content_generation_failed"), { outcome });
   }
 }
 

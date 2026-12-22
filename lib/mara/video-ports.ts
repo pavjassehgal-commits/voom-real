@@ -315,8 +315,8 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       // Constraint/data/application SQL errors definitively roll back this
       // transaction; connection errors can hide a committed claim.
       if (error && /^(?:22|23|P0)[0-9A-Z]{3}$/i.test(String(error.code ?? ""))) return "refused";
-      if (error || !["claimed", "active", "existing", "spend_limit"].includes(String(data))) throw new Error("video_preparation_unconfirmed");
-      return data as "claimed" | "active" | "existing" | "spend_limit";
+      if (error || !["claimed", "active", "existing", "spend_limit", "planning_uncertain", "retry_exhausted"].includes(String(data))) throw new Error("video_preparation_unconfirmed");
+      return data as "claimed" | "active" | "existing" | "spend_limit" | "planning_uncertain" | "retry_exhausted";
     },
 
     async reserveCredits(input) {
@@ -346,6 +346,15 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         if (aborted.error || aborted.data !== true) return;
       }
       await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
+    },
+
+    async abortPlanPreparation(ownerId, generationId, definite) {
+      const {data, error} = await admin.rpc("abort_video_plan_preparation", { p_owner: ownerId, p_generation: generationId, p_definite: definite });
+      return !error && data === true;
+    },
+
+    async markRefundedPlanFailure(ownerId, generationId) {
+      await admin.rpc("mark_refunded_video_plan_failure", { p_owner: ownerId, p_generation: generationId });
     },
 
     async settleCredits(ownerId, generationId) {
@@ -380,7 +389,10 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         temperature: 0.6,
         // Room for a reasoning model's thinking tokens, which count against
         // max_tokens alongside the JSON payload (see lib/brand/voice.ts).
-        maxTokens: 1500,
+        maxTokens: contentType === "reel" ? 3000 : 1500,
+        // A received invalid Reel plan may be resampled within the existing cap, but never
+        // repeat a transport/5xx request with an unknown provider outcome.
+        ...(contentType === "reel" ? { retryInvalidOutput: true, retryUncertain: false } : {}),
         jsonSchema: shortVideo ? reelVideoPlanJsonSchema : storyVideoPlanJsonSchema,
         usage: {
           ownerId: input.ownerId,
