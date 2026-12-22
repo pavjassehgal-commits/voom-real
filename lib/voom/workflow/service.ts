@@ -7,7 +7,6 @@ import { noteFromSummary } from "./weekly-note-service";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AiError, createAiProvider, type AiProvider } from "@/lib/ai";
-import { evaluateAutopilotRecommendation } from "@/lib/mara/autopilot-safety";
 import { composePostCaption } from "@/lib/post/core";
 import { APPROVAL_CONTENT_CHANGED, approvePostDraft, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
 import { loadPerformancePlanContext } from "@/lib/performance/data";
@@ -75,9 +74,15 @@ import {
 
 export const WORKFLOW_CONVERSATION_TITLE = "Voom marketing workflow";
 
+// Only these local evidence checks permit a fresh evergreen idea. A provider
+// or transport failure must never be mistaken for an evidence rejection.
+class TrendContentRejectedError extends Error {}
+
 export interface WorkflowRunInput {
   ownerId: string;
   now?: Date;
+  /** Worker fence: do not resume an attempt belonging to an old plan. */
+  expectedPlanId?: string;
   cadence?: Cadence;
   /**
    * What started the run. Defaults to "scheduled" (cron). The Marketing Plan
@@ -105,6 +110,8 @@ export interface WorkflowRunInput {
   mediaDeps?: Partial<WorkflowMediaDeps>;
   /** Actual local-date gaps from the coordinator; when supplied, no other date is generated. */
   targetDates?: string[];
+  /** Resume only these durable slot identities, not a reassigned channel. */
+  targetSlotKeys?: string[];
   /** See RollingPlanInput.creatableDates. Replenish derives it when omitted. */
   creatableDates?: string[];
   /**
@@ -200,10 +207,11 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
   // any day, plans the same dates (the coordinator resolves the same anchor).
-  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("created_at,source_summary")
+  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("id,created_at,source_summary")
     .eq("owner_user_id", input.ownerId).eq("status", "active")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (activePlanError) throw new Error("plan_read_failed");
+  if (input.expectedPlanId && activePlan?.id !== input.expectedPlanId) throw new Error("plan_changed");
   const noteWeek = planNoteWeek(localDate(now, timeZone));
   if (input.weeklyNoteWeek !== undefined && input.weeklyNoteWeek !== noteWeek) throw new Error("The week changed. Reload Plan before building.");
   // Explicit onboarding context retains precedence, including an explicitly
@@ -224,6 +232,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   const ports = await buildWorkflowPorts(admin, {
     ownerId: input.ownerId,
     businessId: String(business.id),
+    expectedPlanId: input.expectedPlanId,
+    requestedStage: input.stage === "planning_only" ? "planning_only" : "full",
     business,
     timeZone,
     cadence,
@@ -249,6 +259,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     goal,
     selectedChannels,
     targetDates: input.targetDates,
+    targetSlotKeys: input.targetSlotKeys,
     channelCoverage: input.channelCoverage,
     cadenceAnchorDate: anchorDate,
     creatableDates,
@@ -258,6 +269,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
 }
 
 interface PortContext {
+  expectedPlanId?: string;
+  requestedStage: WorkflowStage;
   weeklyNote?: string;
   /** Saved Plan notes apply to their own calendar week, even in a rolling horizon. Explicit onboarding input keeps its existing scope. */
   savedNoteWeek?: string;
@@ -343,7 +356,9 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     },
 
     async ensurePlan({ validFrom, validUntil, cadence, goal, selectedChannels }) {
-      return ensureWorkflowPlanHeader(admin, context, {validFrom, validUntil, cadence, goal, selectedChannels});
+      const planId = await ensureWorkflowPlanHeader(admin, context, {validFrom, validUntil, cadence, goal, selectedChannels});
+      if (context.expectedPlanId && planId !== context.expectedPlanId) throw new Error("plan_changed");
+      return planId;
     },
 
     async listItems(planId) {
@@ -391,6 +406,15 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
 
     async detachDrafts(planId, draftIds) {
       if (!draftIds.length) return;
+      // Retire a receipt only in the same transaction that detaches an
+      // explicitly rejected draft. Otherwise a completed prior attempt may be
+      // mistaken for a newly generated replacement.
+      for (const draftId of draftIds) {
+        const { error: detachError } = await admin.rpc("detach_rejected_plan_draft", {
+          p_owner: context.ownerId, p_plan: planId, p_draft: draftId,
+        });
+        if (detachError) throw new Error("plan_reconcile_failed");
+      }
       const { error } = await admin.from("mara_drafts").update({ source_plan_id: null, source_plan_item_key: null })
         .eq("owner_user_id", context.ownerId).eq("source_plan_id", planId).in("status", ["draft", "rejected"]).in("id", draftIds);
       if (error) throw new Error("plan_reconcile_failed");
@@ -425,8 +449,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         } catch (reason) {
           // A trend idea that cannot be written within its evidence becomes an
           // evergreen idea for this slot. A rate limit is never retried.
-          const failure = reason instanceof Error ? reason : null;
-          if (failure?.message !== "content_generation_failed") throw reason;
+          if (!(reason instanceof TrendContentRejectedError)) throw reason;
         }
       }
       const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null });
@@ -490,11 +513,15 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           cta: content.cta,
           hashtags: content.hashtags,
           ...(content.ideaBasis ? { idea_basis: content.ideaBasis } : {}),
+          // Only a newly inserted generated draft receives this receipt. An
+          // existing or customer-edited draft is never silently re-authorized.
+          ...(slot.channel === "instagram" && context.mode === "autopilot"
+            ? { autopilotAwaitingMedia: { since: new Date().toISOString(), contentVersion: 1 } } : {}),
         },
       };
       const { data, error } = await admin.from("mara_drafts")
         .upsert(row, { onConflict: "owner_user_id,source_plan_id,source_plan_item_key", ignoreDuplicates: true })
-        .select("id,kind,social_channel,social_format,title,content,content_meta,proposed_publish_at,status,source_plan_item_key")
+        .select("id,kind,social_channel,social_format,title,content,content_meta,proposed_publish_at,status,source_plan_item_key,content_version")
         .maybeSingle();
       if (error && error.code !== "23505") throw new Error("draft_create_failed");
       if (data) {
@@ -504,7 +531,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         return item;
       }
       const { data: existing, error: existingError } = await admin.from("mara_drafts")
-        .select("id,kind,social_channel,social_format,title,content,content_meta,proposed_publish_at,status,source_plan_item_key")
+        .select("id,kind,social_channel,social_format,title,content,content_meta,proposed_publish_at,status,source_plan_item_key,content_version")
         .eq("owner_user_id", context.ownerId).eq("source_plan_id", planId).eq("source_plan_item_key", slot.slotKey).maybeSingle();
       if (existingError || !existing) throw new Error("draft_create_failed");
       const item = toWorkflowItem(existing, { protected: existing.status === "approved" });
@@ -546,34 +573,18 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       if (item.channel !== "instagram" || context.mode !== "autopilot") {
         return { approved: false, reason: AUTOMATIC_MEDIA_FORBIDDEN };
       }
-      // Complete-content approval: Autopilot approves the FINAL post, media
-      // included. A visual still generating (async Reel video) parks the item
-      // as awaiting media; when it arrives, media-arrival.ts re-runs these
-      // same checks on the final content before approving. No card is opened
-      // for it in the meantime, so there is no approval loop.
-      if (!(await draftHasVisual(admin, context.ownerId, item.draftId))) {
-        await markAutopilotAwaitingMedia(admin, context.ownerId, item.draftId);
-        return { approved: false, reason: AUTOPILOT_AWAITING_MEDIA };
-      }
-      const safety = evaluateAutopilotRecommendation({
-        title: item.concept, content: item.caption, publishAt: item.publishAt,
-      }, context.now);
-      if (!safety.safe) return { approved: false, reason: safety.blockers.join(",") };
-      // Reload the authoritative mode, pause state and plan at the final
-      // boundary. A run that started before a downgrade/pause cannot approve.
-      await assertAutonomousWorkAllowed(admin, context.ownerId);
-      // The safety checks above ran on the content read at item.contentVersion;
-      // Autopilot approves exactly that version, never a concurrent edit.
-      try {
-        await approveWorkflowItem(admin, context.ownerId, item.draftId, "autopilot", item.contentVersion);
-      } catch (err) {
-        if (err instanceof Error && err.message === APPROVAL_CONTENT_CHANGED) return { approved: false, reason: "content_changed" };
-        throw err;
-      }
-      await recordAutoApproval(admin, {
-        ownerId: context.ownerId, conversationId, item, checks: safety.checks, timeZone: context.timeZone,
-      });
-      return { approved: true };
+      // Both synchronous images and late video use the same receipt check.
+      // The receipt was created atomically with a new generated draft, never
+      // reconstructed from a potentially customer-edited existing draft.
+      const { data: current, error } = await admin.from("mara_drafts").select("status")
+        .eq("owner_user_id", context.ownerId).eq("id", item.draftId).maybeSingle();
+      if (error || !current) throw new Error("draft_read_failed");
+      if (current.status === "approved") return { approved: true };
+      const { completeAutopilotAfterMediaArrival } = await import("./media-arrival");
+      const outcome = await completeAutopilotAfterMediaArrival(admin, context.ownerId, item.draftId, context.now);
+      if (outcome === "approved") return { approved: true };
+      if (outcome === "no_media") return { approved: false, reason: AUTOPILOT_AWAITING_MEDIA };
+      return { approved: false, reason: outcome };
     },
 
     async savePlanItems(planId, items) {
@@ -627,6 +638,35 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       const leaseId = String(row.lease_id);
       const fence = Number(row.fence);
       const lease = {
+        async beginAttempt() {
+          const { data: attempt, error: attemptError } = await admin.rpc("begin_plan_slot_attempt", {
+            p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_lease: leaseId, p_fence: fence,
+            p_stage: context.requestedStage,
+          });
+          if (attemptError || !attempt || typeof attempt !== "object") throw new Error("slot_attempt_unavailable");
+          if (attempt.state === "generate" || attempt.state === "retry_wait" || attempt.state === "uncertain") return { state: attempt.state };
+          if (attempt.state === "ready" && attempt.content && typeof attempt.content === "object") {
+            const { ideaBasis, ...payload } = attempt.content as Record<string, unknown>;
+            const parsed = plannedContentSchema.safeParse(payload);
+            if (!parsed.success) throw new Error("slot_attempt_invalid");
+            const basis = ideaBasis as IdeaBasis | undefined;
+            return { state: "ready" as const, content: { ...parsed.data, ...(basis ? { ideaBasis: basis } : {}) } };
+          }
+          throw new Error("slot_attempt_unavailable");
+        },
+        async finishAttempt(state: "ready" | "retry_wait" | "uncertain", content?: GeneratedContent, retrySeconds?: number) {
+          const { data: saved, error: saveError } = await admin.rpc("finish_plan_slot_attempt", {
+            p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_lease: leaseId, p_fence: fence,
+            p_state: state, p_content: content ?? null, p_retry_seconds: retrySeconds ?? null,
+          });
+          if (saveError || saved !== true) throw new Error("slot_attempt_save_failed");
+        },
+        async markPersisted() {
+          const { data: marked, error: markError } = await admin.rpc("mark_plan_slot_persisted", {
+            p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_lease: leaseId, p_fence: fence,
+          });
+          if (markError || marked !== true) throw new Error("slot_attempt_save_failed");
+        },
         async verify() {
           const { data: held, error: heldError } = await admin.rpc("plan_slot_lease_held", {
             p_owner_user_id: context.ownerId, p_plan_id: planId, p_slot_key: slot.slotKey, p_lease_id: leaseId, p_fence: fence,
@@ -643,10 +683,23 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // it: reuse that draft instead of generating again.
       const existing = await readSlotItem(admin, context.ownerId, planId, slot.slotKey);
       if (existing) {
+        // A worker may have created the draft but crashed before closing its
+        // ready receipt. Close it now while holding the slot lease.
+        const { error: markError } = await admin.rpc("mark_plan_slot_persisted", {
+          p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_lease: leaseId, p_fence: fence,
+        });
         await lease.release().catch(() => undefined);
+        if (markError) throw new Error("slot_attempt_save_failed");
         return { status: "exists", item: existing };
       }
       return { status: "claimed", lease };
+    },
+
+    async deferRateLimitedSlot(planId, slot) {
+      const { data, error } = await admin.rpc("defer_plan_slot_after_rate_limit", {
+        p_owner: context.ownerId, p_plan: planId, p_slot: slot.slotKey, p_stage: context.requestedStage,
+      });
+      if (error || data !== true) throw new Error("slot_defer_failed");
     },
 
     async awaitSlotItem(planId, slot) {
@@ -845,24 +898,6 @@ export async function draftHasVisual(admin: AdminClient, ownerId: string, draftI
   return Boolean(data);
 }
 
-/**
- * Durable marker that Autopilot is waiting for THIS draft's media before it
- * evaluates and approves the final content. Kept in content_meta, which is
- * not publishable content (0059 draft_publishable_meta), so writing it never
- * moves the content version.
- */
-export async function markAutopilotAwaitingMedia(admin: AdminClient, ownerId: string, draftId: string): Promise<void> {
-  const { data, error } = await admin.from("mara_drafts").select("content_meta")
-    .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
-  if (error || !data) throw new Error("workflow_media_mark_failed");
-  const meta = data.content_meta && typeof data.content_meta === "object" ? data.content_meta as Record<string, unknown> : {};
-  if (meta.autopilotAwaitingMedia) return;
-  const { error: writeError } = await admin.from("mara_drafts")
-    .update({ content_meta: { ...meta, autopilotAwaitingMedia: { since: new Date().toISOString() } } })
-    .eq("owner_user_id", ownerId).eq("id", draftId);
-  if (writeError) throw new Error("workflow_media_mark_failed");
-}
-
 /** Records the Autopilot auto-approval in the existing audit trail. */
 export async function recordAutoApproval(
   admin: AdminClient,
@@ -882,12 +917,9 @@ export async function recordAutoApproval(
     result_summary: summary.slice(0, 1000),
     completed_at: new Date().toISOString(),
   });
-  // Any approval card that was previously opened for this item is resolved, so
-  // safely auto-approved content never sits in Approvals.
-  await admin.from("mara_pending_actions")
-    .update({ status: "confirmed", result_summary: summary.slice(0, 1000), executed_at: new Date().toISOString() })
-    .eq("owner_user_id", input.ownerId).eq("tool_name", "propose_calendar_item")
-    .in("status", ["pending", "failed"]).contains("sanitized_arguments", { sourceDraftId: input.item.draftId });
+  // The locked approval RPC resolves only the snapshots it actually reviewed.
+  // Do not bulk-confirm here: a customer may have edited the draft and opened
+  // a newer approval card after that transaction committed.
 }
 
 /**
@@ -955,6 +987,9 @@ export async function generateWorkflowPlannedContent(input: {
         category: "recommendation" as const,
       } } : {}),
       jsonSchema: plannedContentJsonSchema,
+      // A transport or 5xx failure can follow provider acceptance. Leave the
+      // durable slot attempt uncertain instead of silently submitting again.
+      retryUncertain: false,
       parse: (value) => plannedContentSchema.parse(value),
     });
     const script = plan.script.map((line) => line.trim()).filter(Boolean);
@@ -974,7 +1009,7 @@ export async function generateWorkflowPlannedContent(input: {
     }
     if (input.trendOpportunity) {
       const generated = { ...plan, script };
-      if (!checkTrendUsage(generated, input.trendOpportunity).grounded) throw new Error("trend_not_referenced");
+      if (!checkTrendUsage(generated, input.trendOpportunity).grounded) throw new TrendContentRejectedError("content_generation_failed");
       const claims = checkTrendGroundedContent(generated, input.trendOpportunity, {
         name: String(business.brand_name ?? "Your business"),
         description: String(business.brand_description ?? ""),
@@ -984,7 +1019,7 @@ export async function generateWorkflowPlannedContent(input: {
           ? business.target_customer.map(String)
           : business.target_customer ? [String(business.target_customer)] : [],
       });
-      if (!claims.clean) throw new Error("trend_unsupported_claim");
+      if (!claims.clean) throw new TrendContentRejectedError("content_generation_failed");
     }
     return {
       concept: plan.concept,
@@ -997,7 +1032,10 @@ export async function generateWorkflowPlannedContent(input: {
       visualBrief: plan.visualBrief,
     };
   } catch (reason) {
-    if (reason instanceof AiError && reason.code === "rate_limited") throw new Error("content_rate_limited");
+    if (reason instanceof AiError && reason.code === "rate_limited") {
+      throw Object.assign(new Error("content_rate_limited"), { retryAfterSeconds: reason.retryAfterSeconds });
+    }
+    if (reason instanceof TrendContentRejectedError) throw reason;
     throw new Error("content_generation_failed");
   }
 }

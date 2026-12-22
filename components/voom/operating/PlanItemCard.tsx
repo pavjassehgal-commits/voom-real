@@ -111,6 +111,7 @@ function InstagramPlanItemCard({
     queueStatus: item.queueStatus,
     mediaFromMara: item.mediaFromMara,
     mediaStatus: item.mediaStatus,
+    mediaSubmissionUncertain: item.mediaSubmissionUncertain,
     production,
   };
   const resolved2 = planItemActions(resolved);
@@ -389,7 +390,7 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
       <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <ChannelPill channel={item.channel} format={item.format} dense />
-          <StatePill status={item.status} label={item.statusLabel} dense />
+          <StatePill status={item.status} label={item.mediaSubmissionUncertain ? "Generation needs attention" : item.statusLabel} dense />
           <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-text-3">
             <Icon name="clock" size={11} />
             {item.dayLabel} · {item.localTime}
@@ -409,7 +410,7 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
           <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             {eligible && <Btn variant="primary" size="sm" disabled={busy || generating || providerOwned || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
               onClick={() => void generate()}><Icon name="spark" size={13} />
-              {busy ? "Starting…" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
+              {busy ? "Starting…" : item.mediaSubmissionUncertain ? "Generation needs attention" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
             </Btn>}
             <Btn variant="outline" size="sm" onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
               {item.channel === "linkedin" ? "Review LinkedIn draft" : `Open ${identity.label} draft`}

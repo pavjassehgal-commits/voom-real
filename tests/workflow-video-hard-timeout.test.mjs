@@ -117,6 +117,11 @@ function createFakeAdmin(tables) {
       this.filters.push((row) => set.has(String(row[column])));
       return this;
     }
+    or(expression) {
+      assert.equal(expression, "status.neq.queued,provider_job_id.not.is.null,provider_status.is.null");
+      this.filters.push((row) => row.status !== "queued" || row.provider_job_id != null || row.provider_status == null);
+      return this;
+    }
     order(column, options = {}) {
       this.orderColumn = column;
       this.orderDirection = options.ascending === false ? -1 : 1;
@@ -679,6 +684,32 @@ test("3d. the enforcement is idempotent and never touches a job inside its limit
   assert.deepEqual(missing, { enforced: false, row: null });
 });
 
+test("the shared Plan read marks a stale unknown submission without exposing provider identifiers", async () => {
+  const db = createFakeAdmin(seedIncident({ generation: "queued" }));
+  Object.assign(db.generations()[0], { provider_job_id: null, provider_status: "submitting" });
+  const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
+  assert.equal(snapshot.items[0].mediaSubmissionUncertain, true);
+  assert.equal(snapshot.items[0].statusLabel, "Generation needs attention");
+  assert.ok(!JSON.stringify(snapshot).includes('provider_job_id'));
+  assert.deepEqual(db.writes, []);
+});
+
+test("unknown submission is shown as needing attention and never offers a new paid retry", () => {
+  const result = nextActions.planItemActions(cardFacts({ status: "media_timed_out" }, { mediaSubmissionUncertain: true }));
+  assert.equal(result.stageLabel, "Generation needs attention");
+  assert.match(result.headline, /credits remain reserved.*blocked.*support/i);
+  assert.deepEqual(result.actions, []);
+});
+
+test("3d-uncertain. timeout never releases an unknown provider submission", async () => {
+  const db = createFakeAdmin(seedIncident({ generation: "queued" }));
+  Object.assign(db.generations()[0], { provider_job_id: null, provider_status: "submission_uncertain" });
+  const result = await videoService.enforceVideoJobHardTimeout(db, OWNER, GENERATION_ID, { now: NOW.getTime() });
+  assert.equal(result.enforced, false);
+  assert.equal(result.row.status, "queued");
+  assert.equal(db.writesTo("mara_media_generations").length, 0);
+});
+
 test("3e. an unavailable provider stack neither charges nor stops a live job", async () => {
   // Stale but INSIDE the hard timeout, with no video provider configured at all
   // (the default deps): the retry reports the truthful degraded state instead
@@ -812,7 +843,7 @@ test("4e. nothing automatic ever submits a fresh paid generation for a timed-out
   const db = createFakeAdmin(seedIncident({ generation: "failed", errorCode: "provider_timeout" }));
   assert.equal(await mediaMod.mediaAlreadyHandled(db, OWNER, DRAFT), true);
   const fake = fakeVideoDeps(db);
-  assert.deepEqual(await mediaMod.ensureWorkflowMedia(db, reelRequest()), { ok: true, state: "exists" });
+  assert.deepEqual(await mediaMod.ensureWorkflowMedia(db, reelRequest()), { ok: false, code: "media_generation_requires_attention" });
   assert.equal(fake.calls.start, 0);
 
   // Still active but beyond the hard timeout: the automatic path STOPS it (so
@@ -845,15 +876,15 @@ test("4f. the automatic plan run stops a dead job and leaves a live one alone", 
   assert.equal(fake.calls.providerJobs, 0);
   assert.equal(fake.calls.advance, 0);
 
-  // Stale but inside the hard timeout: the automatic path neither restarts nor
-  // re-polls it — the job is left exactly as it is for its owner to decide.
+  // Stale but inside the hard timeout: re-check the SAME provider job,
+  // never start a second generation or take a new reservation.
   const live = createFakeAdmin(seedIncident({ createdAt: minutesBefore(20), updatedAt: minutesBefore(20) }));
   const liveFake = fakeVideoDeps(live);
   assert.deepEqual(await mediaMod.ensureWorkflowMedia(live, reelRequest(), { now: NOW, deps: liveFake.deps }),
-    { ok: true, state: "exists" });
+    { ok: true, state: "advanced" });
   assert.equal(live.generations()[0].status, "generating");
   assert.deepEqual(live.writes, []);
-  assert.equal(liveFake.calls.advance, 0);
+  assert.equal(liveFake.calls.advance, 1);
   assert.equal(liveFake.calls.start, 0);
 });
 

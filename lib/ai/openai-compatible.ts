@@ -143,6 +143,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
         }
         lastError = error;
         if (!error.transient || attempts >= maxAttempts) throw error;
+        if (request.retryUncertain === false && error.code === "unavailable") throw error;
+        // Never shorten a provider's cooldown to fit our in-request budget.
+        // Return the hint to the caller instead; durable resumption belongs to
+        // the calling workflow, not an unbounded serverless sleep.
+        if (error.code === "rate_limited" && error.retryAfterSeconds !== undefined
+          && error.retryAfterSeconds * 1_000 > STRUCTURED_RETRY_MAX_DELAY_MS) throw error;
         await sleep(retryDelayMs(attempts, error));
       }
     }
@@ -192,7 +198,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
         signal: AbortSignal.timeout(this.config.requestTimeoutMs ?? 30_000), cache: "no-store",
       });
     } catch { throw new AiError("unavailable", "The AI provider is temporarily unavailable."); }
-    if (response.status === 429) throw new AiError("rate_limited", "The AI provider is rate limited.", Number(response.headers.get("retry-after")) || undefined);
+    if (response.status === 429) throw new AiError("rate_limited", "The AI provider is rate limited.", parseRetryAfter(response.headers.get("retry-after")));
     if (!response.ok) throw new AiError("unavailable", `The AI provider returned HTTP ${response.status}.`);
     const body = await safeJson(response) as { choices?: Array<{ message?: { content?: string | null; tool_calls?: Array<{ id?: string; type?: string; function?: { name?: string; arguments?: string } }> } }> };
     const message = body.choices?.[0]?.message;
@@ -233,20 +239,28 @@ export class OpenAiCompatibleProvider implements AiProvider {
 
     if (response.status === 429) {
       await this.recordTextAttempt(request, {}, attemptNumber, "failed", response.status, "rate_limited");
-      const retryAfter = Number(response.headers.get("retry-after")) || undefined;
+      const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
       throw new AiError("rate_limited", "The AI provider is rate limited.", retryAfter, true);
     }
     if (!response.ok) {
       if (json && response.status === 400) {
         const body = await safeJson(response) as { error?: { message?: string; code?: string; failed_generation?: unknown } };
         const detail = `${body.error?.code ?? ""} ${body.error?.message ?? ""}`;
-        if (json.kind !== "json_object" && /response_format|json_schema|structured output|not supported|unsupported|unknown (field|parameter|value)/i.test(detail)) {
+        // Groq may mention json_schema in a sampled-output validation error.
+        // Recognize that specific failure first; mentioning the schema alone
+        // does not mean the model lacks support for structured output.
+        if (/json_validate_failed/i.test(body.error?.code ?? "") || typeof body.error?.failed_generation === "string") {
+          await this.recordTextAttempt(request, body as ChatResponse, attemptNumber, "failed", response.status, "provider_validation");
+          throw new AiError("malformed_response", "The AI provider returned malformed structured data.", undefined, true);
+        }
+        if (json.kind !== "json_object"
+          && /response_format|json_schema|structured output/i.test(detail)
+          && /not supported|unsupported|unknown (field|parameter|value)/i.test(detail)) {
           await this.recordTextAttempt(request, body as ChatResponse, attemptNumber, "failed", response.status, "unsupported_structured_mode");
-          // The provider rejected the structured-output MODE itself, not the
-          // sampled output — degrade the mode instead of burning retries.
+          // Only an explicit capability rejection permits mode degradation.
           throw new UnsupportedStructuredModeError();
         }
-        if (/json|failed_generation|validate/i.test(detail) || typeof body.error?.failed_generation === "string") {
+        if (/json_validate_failed|failed_generation|does not match the expected schema/i.test(detail)) {
           await this.recordTextAttempt(request, body as ChatResponse, attemptNumber, "failed", response.status, "provider_validation");
           // The provider sampled output it could not validate against the
           // request (Groq json_validate_failed / failed_generation, or the
@@ -316,6 +330,17 @@ function responseFormatFor(schema: AiJsonSchemaSpec | undefined, mode: Structure
     return { kind: "json_schema", name: schema.name, strict: mode === "json_schema_strict", schema: schema.schema };
   }
   return { kind: "json_object" };
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) ? seconds : undefined;
+  }
+  const date = Date.parse(trimmed);
+  return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1_000)) : undefined;
 }
 
 function retryDelayMs(attempt: number, error: AiError): number {

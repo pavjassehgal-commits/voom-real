@@ -87,9 +87,8 @@ test("mode matrix: Manual never generates media or approves; Assisted only asks;
   assert.ok(unsafe.calls.approval > 0, "an unsafe Autopilot item is held for the owner");
 
   const service = await read("lib/voom/workflow/service.ts");
-  assert.match(service, /if \(!\(await draftHasVisual\(admin, context\.ownerId, item\.draftId\)\)\) \{\s*await markAutopilotAwaitingMedia/);
-  assert.ok(service.indexOf("draftHasVisual(admin, context.ownerId, item.draftId)") < service.indexOf("const safety = evaluateAutopilotRecommendation({"),
-    "completeness is checked before the safety evaluation and the approval");
+  assert.match(service, /completeAutopilotAfterMediaArrival\(admin, context\.ownerId, item\.draftId/,
+    "synchronous and asynchronous media use the same receipt-protected approval path");
 });
 
 // ---------------------------------------------------------------------------
@@ -100,6 +99,11 @@ test("mode matrix: Manual never generates media or approves; Assisted only asks;
 function liteAdmin(db) {
   const encode = (value) => (value && typeof value === "object" ? JSON.stringify(value) : value);
   return {
+    async rpc(name, args) {
+      if (name !== "clear_autopilot_media_receipt") throw new Error(`unexpected RPC ${name}`);
+      await db.query("select public.clear_autopilot_media_receipt($1,$2,$3::jsonb)", [args.p_owner, args.p_draft, JSON.stringify(args.p_receipt)]);
+      return { error: null };
+    },
     from(table) {
       const where = [];
       const params = [];
@@ -142,7 +146,7 @@ async function setup({ plan = "max", mode = "autopilot", paused = false, caption
   const id = (await db.query(
     `insert into public.mara_drafts (owner_user_id, conversation_id, kind, channel, title, content, status, proposed_publish_at, content_meta)
      values ($1,$2,$3,'instagram','Morning bake',$4,'draft',$5,$6::jsonb) returning id`,
-    [OWNER, conv, kind, caption, PUBLISH_AT, JSON.stringify(marker ? { autopilotAwaitingMedia: { since: NOW.toISOString() } } : {})],
+    [OWNER, conv, kind, caption, PUBLISH_AT, JSON.stringify(marker ? { autopilotAwaitingMedia: { since: NOW.toISOString(), contentVersion: 1 } } : {})],
   )).rows[0].id;
   return { db, admin: liteAdmin(db), id };
 }
@@ -235,7 +239,33 @@ test("an edit landing while Autopilot evaluates the arrived media approves nothi
   assert.equal(await arrival.completeAutopilotAfterMediaArrival(admin, OWNER, id, NOW, r.deps), "content_changed");
   const after = await draftRow(db, id);
   assert.equal(after.status, "draft");
-  assert.ok(after.content_meta.autopilotAwaitingMedia, "kept, so the next arrival/run re-evaluates the edited content");
+  assert.equal(after.content_meta.autopilotAwaitingMedia, undefined, "an intervening edit cannot be automatically re-approved on a later run");
+});
+
+test("an edit before media arrives is never silently approved, even if reverted", async () => {
+  const { db, admin, id } = await setup();
+  await db.query("update public.mara_drafts set content = 'Customer edit' where id = $1", [id]);
+  await db.query("update public.mara_drafts set content = 'Fresh bread every morning.' where id = $1", [id]);
+  await attachVideo(db, id);
+  const r = recordingDeps(db);
+  assert.equal(await arrival.completeAutopilotAfterMediaArrival(admin, OWNER, id, NOW, r.deps), "content_changed");
+  assert.equal(r.calls.approve.length, 0);
+  assert.equal((await draftRow(db, id)).content_meta.autopilotAwaitingMedia, undefined);
+});
+
+test("database receipt guard requires the matching automatic generation and survives withdrawal races", async () => {
+  const { db, id } = await setup();
+  await attachVideo(db, id);
+  const v = (await draftRow(db, id)).v;
+  await assert.rejects(() => db.query("select public.approve_autopilot_media_post($1,$2,$3)", [OWNER, id, v]), /approval_content_changed/);
+  await db.query(`insert into public.mara_media_generations
+    (owner_user_id, conversation_id, draft_id, media_type, prompt, aspect_ratio, status, idempotency_key, spend_source, storage_path)
+    select d.owner_user_id,d.conversation_id,d.id,'video','test','9:16','completed','test-automatic-generation','autopilot',a.storage_path
+    from public.mara_drafts d join public.post_draft_assets a on a.draft_id=d.id where d.id=$1`, [id]);
+  await db.query("select public.approve_autopilot_media_post($1,$2,$3)", [OWNER, id, v]);
+  assert.equal((await draftRow(db, id)).av, v);
+  await db.query("update public.mara_drafts set status = 'draft' where id = $1", [id]);
+  await assert.rejects(() => db.query("select public.approve_autopilot_media_post($1,$2,$3)", [OWNER, id, v]), /approval_content_changed/);
 });
 
 test("a user's own draft (no Autopilot marker) and a rejected draft are never auto-approved when media arrives", async () => {

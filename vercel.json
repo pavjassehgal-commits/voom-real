@@ -33,13 +33,18 @@
       "integration/postonce-publishing-off": false,
       "feature/postonce-pilot-safeguards": false,
       "release/postonce-customer-activation": false,
-      "development/phase-4-customer-experience": false
+      "development/phase-4-customer-experience": false,
+      "arena/62570ccf-voom-real": false
     }
   },
   "crons": [
     {
       "path": "/api/cron/weekly-plans",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/plan-resumption",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/trend-collection",

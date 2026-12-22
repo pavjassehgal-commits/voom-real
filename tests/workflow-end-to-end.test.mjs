@@ -491,6 +491,24 @@ test("Autopilot never bypasses the safety evaluator: risky content stays in Appr
 // Failures
 // ===========================================================================
 
+test("a planning rate limit stops further provider submissions in the same run", async () => {
+  const store = createStore();
+  const ports = createPorts(store);
+  const generate = ports.generateContent;
+  let calls = 0;
+  ports.generateContent = async (slot) => {
+    calls++;
+    if (calls === 2) throw new Error("content_rate_limited");
+    return generate(slot);
+  };
+  const result = await ensureInstagramPlan(ports, { now: NOW, timeZone: TZ, cadence: "daily", mode: "autopilot", goal: "awareness" });
+  assert.equal(calls, 2);
+  assert.equal(result.created, 1);
+  assert.equal(result.failures.length, 6);
+  assert.ok(result.failures.every((failure) => failure.stage === "content" && failure.code === "content_rate_limited"));
+  assert.equal(store.drafts.size, 1, "already saved work remains available");
+});
+
 test("a media failure does not kill the workflow and is visible with a failed stage", async () => {
   const store = createStore();
   const result = await ensureInstagramPlan(

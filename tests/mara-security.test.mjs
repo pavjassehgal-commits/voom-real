@@ -65,7 +65,8 @@ test("MARA prompt uses only the authenticated user's persisted brand records", a
 test("AI failures are friendly and provider secrets are never echoed", async () => {
   const service = await read("lib/voom/workflow/service.ts");
   // Content generation failures surface as fixed codes, never provider text.
-  assert.match(service, /if \(reason instanceof AiError && reason\.code === "rate_limited"\) throw new Error\("content_rate_limited"\)/);
+  assert.match(service, /if \(reason instanceof AiError && reason\.code === "rate_limited"\)[\s\S]*?new Error\("content_rate_limited"\)/);
+  assert.match(service, /retryAfterSeconds: reason\.retryAfterSeconds/);
   assert.match(service, /throw new Error\("content_generation_failed"\)/);
   assert.doesNotMatch(service, /reason\.message|error\.message|AI_API_KEY|Authorization.*Bearer/);
 

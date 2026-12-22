@@ -23,11 +23,10 @@ import type { WorkflowItem } from "./rolling-plan";
  * the final caption and schedule, and the presence of the stored media —
  * and approves exactly the content version it evaluated (compare-and-swap).
  *
- * Only drafts carrying the durable `autopilotAwaitingMedia` marker are ever
- * considered, so a user's own upload, edit or withdrawal is never
- * auto-approved here, and approving (a status-only write) cannot re-trigger
- * it: no approval loop. Every outcome clears the marker except "no media
- * yet" and a concurrent change, which the next arrival/run re-evaluates.
+ * Only a newly generated draft has a versioned receipt. One version advance
+ * is allowed for its first media attachment; any intervening edit advances
+ * the version too and requires owner review. The database approval boundary
+ * also checks the receipt and matching automatic generation under a lock.
  */
 export type MediaArrivalOutcome =
   | "not_awaiting"
@@ -63,12 +62,29 @@ export async function completeAutopilotAfterMediaArrival(
   if (error) throw new Error("media_arrival_read_failed");
   if (!draft) return "not_awaiting";
   const meta = draft.content_meta && typeof draft.content_meta === "object" ? draft.content_meta as Record<string, unknown> : {};
-  if (!meta.autopilotAwaitingMedia) return "not_awaiting";
+  const receipt = meta.autopilotAwaitingMedia;
+  if (!receipt) return "not_awaiting";
   if (draft.status !== "draft") {
-    await clearAwaitingMarker(admin, ownerId, draftId, meta);
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
     return "not_awaiting";
   }
-  if (!(await draftHasVisual(admin, ownerId, draftId))) return "no_media";
+  const baseline = typeof receipt === "object" && receipt !== null
+    ? (receipt as Record<string, unknown>).contentVersion : null;
+  const version = Number(draft.content_version);
+  if (typeof baseline !== "number" || !Number.isSafeInteger(baseline) || baseline < 1
+    || !Number.isSafeInteger(version) || version < baseline || version > baseline + 1) {
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
+    return "content_changed";
+  }
+  if (!(await draftHasVisual(admin, ownerId, draftId))) {
+    if (version === baseline) return "no_media";
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
+    return "content_changed";
+  }
+  if (version !== baseline + 1) {
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
+    return "content_changed";
+  }
 
   // Mode, pause and entitlement are re-read now — never trusted from the run
   // that queued the media. If Autopilot no longer applies, nothing is
@@ -76,7 +92,7 @@ export async function completeAutopilotAfterMediaArrival(
   try {
     await assertAutonomousWorkAllowed(admin, ownerId);
   } catch {
-    await clearAwaitingMarker(admin, ownerId, draftId, meta);
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
     return "autonomy_blocked";
   }
 
@@ -105,23 +121,27 @@ export async function completeAutopilotAfterMediaArrival(
       draftId, conversationId, concept: item.concept, caption: item.caption, publishAt,
       contentType: item.contentType as "post" | "reel" | "story", timeZone,
     });
-    await clearAwaitingMarker(admin, ownerId, draftId, meta);
+    await clearAwaitingMarker(admin, ownerId, draftId, receipt);
     return "held_for_review";
   }
 
   try {
     await deps.approve(admin, ownerId, draftId, item.contentVersion as number);
   } catch (reason) {
-    if (reason instanceof Error && reason.message === APPROVAL_CONTENT_CHANGED) return "content_changed";
+    if (reason instanceof Error && reason.message === APPROVAL_CONTENT_CHANGED) {
+      await clearAwaitingMarker(admin, ownerId, draftId, receipt);
+      return "content_changed";
+    }
     throw reason;
   }
   await deps.recordAudit(admin, { ownerId, conversationId, item, checks: safety.checks, timeZone });
-  await clearAwaitingMarker(admin, ownerId, draftId, meta);
+  await clearAwaitingMarker(admin, ownerId, draftId, receipt);
   return "approved";
 }
 
-async function clearAwaitingMarker(admin: AdminClient, ownerId: string, draftId: string, meta: Record<string, unknown>) {
-  const { autopilotAwaitingMedia: _cleared, ...rest } = meta;
-  void _cleared;
-  await admin.from("mara_drafts").update({ content_meta: rest }).eq("owner_user_id", ownerId).eq("id", draftId);
+async function clearAwaitingMarker(admin: AdminClient, ownerId: string, draftId: string, receipt: unknown) {
+  const { error } = await admin.rpc("clear_autopilot_media_receipt", {
+    p_owner: ownerId, p_draft: draftId, p_receipt: receipt,
+  });
+  if (error) throw new Error("media_receipt_clear_failed");
 }

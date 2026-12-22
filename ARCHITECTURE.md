@@ -531,3 +531,20 @@ This preserves React identity when the attention-loading paragraph is inserted/r
 prevents orphaned copies without altering one-off read state, slots or approval logic. The
 new full-Plan reconciliation fixture tests these components together. See
 `docs/qa-plan-001-correction.md` for owner evidence, regression checks and release limits.
+
+### Local Plan slot recovery checkpoint (not release-ready)
+
+Migration 0110 adds service-only slot-attempt receipts alongside the existing
+0070 fenced leases. The dedicated authenticated Plan resumption worker reads
+only due receipts produced by the new path; saved output is reused and unknown
+provider submissions are held rather than replayed. The original plan, slot and
+stage are carried to fresh workflow authorization. The migration and cron have
+not been deployed; important remaining safety and acceptance work is recorded in
+handover/next-session.md.
+
+Video start now holds unknown provider submissions as active queued jobs with
+reserved credits. Hard timeout cannot release that barrier. Accepted handles
+are conditionally re-recorded after a lost DB acknowledgement, and polling
+reasserts credit settlement; unknown provider expenditure is recorded separately
+from Voom credit state. Operator reconciliation, image handling and a complete
+integrated recovery journey are still pending (see handover).

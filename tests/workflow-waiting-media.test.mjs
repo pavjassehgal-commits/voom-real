@@ -411,6 +411,23 @@ test("4a. the automatic path never restarts a generation (live or stale)", async
   assert.equal(await mediaMod.mediaAlreadyHandled(fresh, OWNER, DRAFT), true);
 });
 
+test("automatic recovery rechecks the existing stale Reel and never replays a terminal job", async () => {
+  const request = { ownerId: OWNER, draftId: DRAFT, conversationId: "conv-1", contentType: "reel", concept: "A reel", visualBrief: "brief", mode: "autopilot" };
+  const stale = createFakeAdmin(seedIncident({ updatedAt: STALE_GEN_AT }));
+  let advanced = 0;
+  const outcome = await mediaMod.ensureWorkflowMedia(stale, request, { now: NOW, deps: {
+    advance: async (_db, _owner, _draft, generationId) => { assert.equal(generationId, "gen-1"); advanced++; return "advanced"; },
+    startVideo: async () => { throw new Error("must not submit another job"); },
+  } });
+  assert.deepEqual(outcome, { ok: true, state: "advanced" });
+  assert.equal(advanced, 1);
+
+  const failed = createFakeAdmin(seedIncident({ generation: "failed", updatedAt: STALE_GEN_AT }));
+  assert.deepEqual(await mediaMod.ensureWorkflowMedia(failed, request, { now: NOW }),
+    { ok: false, code: "media_generation_requires_attention" });
+  assert.equal(failed.writes.length, 0, "no replay, charge, or mutation for historical failure");
+});
+
 test("4b. reading the workflow never mutates anything, even for a delayed item", async () => {
   const db = createFakeAdmin(seedIncident({ updatedAt: STALE_GEN_AT }));
   await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });

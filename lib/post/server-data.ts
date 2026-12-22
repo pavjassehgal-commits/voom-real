@@ -507,7 +507,9 @@ export async function approvePostDraft(admin: AdminClient, ownerId: string, draf
 }): Promise<PostView | null> {
   const expected = options?.expectedContentVersion;
   if (!Number.isSafeInteger(expected) || Number(expected) < 1) throw new Error(APPROVAL_CONTENT_CHANGED);
-  const { error } = options.weeklyReview ? await admin.rpc("approve_weekly_reviewed_post", {
+  const { error } = options.approvalOrigin === "autopilot" ? await admin.rpc("approve_autopilot_media_post", {
+    p_owner: ownerId, p_draft: draftId, p_version: expected,
+  }) : options.weeklyReview ? await admin.rpc("approve_weekly_reviewed_post", {
     p_owner_user_id: ownerId, p_draft_id: draftId, p_content_version: expected,
     p_fingerprint: options.weeklyReview.fingerprint, p_words: options.weeklyReview.words,
   }) : await admin.rpc("approve_reviewed_post", {

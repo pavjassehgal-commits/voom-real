@@ -40,10 +40,22 @@ export const PLAN_UNCHANGED_MESSAGE = "Your existing plan hasn't been changed. T
  * items before another item failed must not claim the plan is unchanged: it
  * says what was kept and that Replenish fills only the remaining dates.
  */
-export function replenishFailureMessage(run: Pick<RollingPlanResult, "created"> | null): string {
+export function replenishFailureMessage(run: (Pick<RollingPlanResult, "created"> & Partial<Pick<RollingPlanResult, "failures" | "mode">>) | null): string {
   const saved = run?.created ?? 0;
+  const kept = saved ? `${saved} new recommendation${saved === 1 ? " was" : "s were"} added. ` : "";
+  if (run?.failures?.some((failure) => failure.code === "slot_generation_uncertain" || failure.code === "slot_attempt_save_failed")) {
+    return `${kept}Voom couldn't confirm whether a request finished. To avoid duplicates, this date is paused. Contact support before trying again.`;
+  }
+  if (run?.failures?.some((failure) => failure.code === "slot_defer_failed")) {
+    return `${kept}Voom couldn't save recovery for some dates. Wait a little, then choose Replenish.`;
+  }
+  if (run?.failures?.some((failure) => failure.code === "content_rate_limited")) {
+    return run.mode === "manual"
+      ? `${kept}Voom is busy. Wait a little, then choose Replenish to finish the remaining dates.`
+      : `${kept}Voom is busy. It will retry the remaining dates when the wait ends, while automation is on.`;
+  }
   if (saved <= 0) return PLAN_UNCHANGED_MESSAGE;
-  return `${saved} new recommendation${saved === 1 ? " was" : "s were"} added, but some dates couldn't be planned. Replenish again to fill only the remaining dates.`;
+  return `${kept}Some dates couldn't be planned. Replenish again to fill only the remaining dates.`;
 }
 
 export function failedPlanReplenishOutcome(

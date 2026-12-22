@@ -10,8 +10,39 @@
 import { randomUUID } from "node:crypto";
 
 export function planSlotLeaseRpc(leases = new Map(), now = () => Date.now()) {
+  const attempts = new Map();
   return function handle(name, args = {}) {
-    const key = `${args.p_owner_user_id}|${args.p_plan_id}|${args.p_slot_key}`;
+    const key = `${args.p_owner_user_id ?? args.p_owner}|${args.p_plan_id ?? args.p_plan}|${args.p_slot_key ?? args.p_slot}`;
+    if (name === "test_retire_ready_slot") {
+      if (["ready", "done"].includes(attempts.get(key)?.state)) attempts.delete(key);
+      return { data: true, error: null };
+    }
+    if (name === "mark_plan_slot_persisted") {
+      const attempt = attempts.get(key);
+      if (attempt?.state !== "ready") return { data: false, error: null };
+      attempt.state = "done"; attempt.content = null;
+      return { data: true, error: null };
+    }
+    if (name === "begin_plan_slot_attempt" || name === "finish_plan_slot_attempt") {
+      const lease = leases.get(key);
+      if (!lease || lease.leaseId !== args.p_lease || lease.fence !== Number(args.p_fence) || lease.leasedUntil <= now()) {
+        return { data: null, error: { message: "slot_lease_lost" } };
+      }
+      let attempt = attempts.get(key);
+      if (name === "begin_plan_slot_attempt") {
+        const cooldown = [...attempts.entries()].some(([k, a]) => k.startsWith(`${args.p_owner}|`) && a.state === "retry_wait" && a.retryAt > now());
+        if (cooldown) return { data: { state: "retry_wait" }, error: null };
+        if (!attempt) { attempt = { state: "submitting", lease: args.p_lease, fence: args.p_fence }; attempts.set(key, attempt); }
+        if (attempt.state === "ready") return { data: { state: "ready", content: attempt.content }, error: null };
+        if (attempt.state === "submitting" && attempt.lease !== args.p_lease) attempt.state = "uncertain";
+        if (attempt.state === "uncertain" || attempt.state === "done") return { data: { state: "uncertain" }, error: null };
+        attempt.state = "submitting"; attempt.lease = args.p_lease; attempt.fence = args.p_fence;
+        return { data: { state: "generate" }, error: null };
+      }
+      if (!attempt || attempt.state !== "submitting" || attempt.lease !== args.p_lease) return { data: false, error: null };
+      attempt.state = args.p_state; attempt.content = args.p_content; attempt.retryAt = now() + (args.p_retry_seconds ?? 0) * 1000;
+      return { data: true, error: null };
+    }
     if (name === "claim_plan_slot_generation") {
       if (!Number.isInteger(args.p_lease_seconds) || args.p_lease_seconds < 10 || args.p_lease_seconds > 600) {
         return { data: null, error: { message: "invalid_plan_slot_lease" } };

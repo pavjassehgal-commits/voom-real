@@ -792,3 +792,23 @@ existing loading/error/read logic and separate weekly approval data intact. A fu
 must exercise parent attention loading transitions; testing the section alone missed the
 sibling collision. Runtime correction is one line on the deployed staging baseline. No hosted
 change or Track B/Production integration is authorized by preparation of this local candidate.
+
+## 2026-12-21 — Local-only Plan recovery checkpoint (unfinished)
+
+Slot generation recovery requires a durable receipt in addition to the expiring
+lease: provider outcomes can be unknown after a worker dies. Preserve saved
+output, honor explicit Retry-After, and never automatically resubmit an uncertain
+request. Recover only the original active plan, slot and stage, subject to fresh
+entitlement and automation checks. New migrations and cron remain local and are
+not authorized for deployment. Channel defaults, legacy compatibility, credit
+reconciliation and end-to-end acceptance remain open; see handover/next-session.md.
+
+## 2026-12-21 — Hold uncertain video submissions for reconciliation
+
+A provider transport failure, server failure, malformed response or lost
+acknowledgement is not proof that a paid video job was rejected. Keep the
+active-job barrier and reserved credits, classify usage as unknown, and never
+submit a replacement automatically. A confirmed provider handle is retried as
+a conditional database write and is safe to poll and settle idempotently; a
+missing handle still requires manual reconciliation. Explicit refusals retain
+existing refund behavior. This is local incomplete work, not release approval.

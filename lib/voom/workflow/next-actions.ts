@@ -106,6 +106,7 @@ export interface PlanItemFacts {
   mediaFromMara?: boolean;
   /** Latest mara_media_generations status, when any — drives retry safety. */
   mediaStatus?: string | null;
+  mediaSubmissionUncertain?: boolean;
   production?: ReelProductionFacts | null;
 }
 
@@ -131,6 +132,15 @@ export function planItemActions(item: PlanItemFacts): PlanItemActions {
     when,
     autoPublish: explanationAutoPublish(item),
   };
+
+  if (item.mediaSubmissionUncertain && !item.hasMedia && item.stage !== "published" && item.stage !== "publishing") {
+    return {
+      stage: item.stage, stageLabel: "Generation needs attention",
+      headline: "The video provider may have accepted this request. Credits remain reserved and another generation is blocked. Contact support to reconcile it; nothing new was published.",
+      actions: [],
+      explanation: { ...explanation, autoPublish: "The video outcome must be reconciled before another generation can start." },
+    };
+  }
 
   switch (item.stage) {
     case "approved":

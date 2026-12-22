@@ -103,6 +103,8 @@ export interface WorkflowView {
   instagramMediaId: string | null;
   /** Latest mara_media_generations status for this draft. */
   mediaStatus: string | null;
+  /** A video request may have reached the provider but has no recorded handle. */
+  mediaSubmissionUncertain?: boolean;
   canGenerateNativeVideo?: boolean;
   mediaGenerationError?: string | null;
   /** Short-lived signed preview of the stored visual. Null until Voom owns bytes. */
@@ -393,7 +395,7 @@ export async function loadWorkflowSnapshot(
   const linkedinIds = rows.filter((row) => pairForDraftRow(row)?.channel === "linkedin").map((row) => String(row.id));
   const [assets, generations, instagramQueue, calendar, approvals, productionActions, youtubeQueue, tiktokQueue, linkedinQueue, instagramConnection, postOnceStates] = await Promise.all([
     admin.from("post_draft_assets").select("draft_id,mime_type,origin,storage_path,display_name,status").eq("owner_user_id", ownerId).in("draft_id", ids),
-    admin.from("mara_media_generations").select("draft_id,status,media_type,error_code,created_at,updated_at").eq("owner_user_id", ownerId).in("draft_id", ids).order("updated_at", { ascending: true }),
+    admin.from("mara_media_generations").select("draft_id,status,media_type,error_code,provider_status,provider_job_id,created_at,updated_at").eq("owner_user_id", ownerId).in("draft_id", ids).order("updated_at", { ascending: true }),
     admin.from("instagram_publish_queue").select("draft_id,status,instagram_media_id,failure_message,scheduled_at").eq("owner_user_id", ownerId).in("draft_id", ids),
     admin.from("content_calendar_items").select("id,source_draft_id").eq("owner_user_id", ownerId).in("source_draft_id", ids),
     admin.from("mara_pending_actions").select("id,sanitized_arguments,status")
@@ -428,7 +430,7 @@ export async function loadWorkflowSnapshot(
 
   const assetRows = (assets.data ?? []) as Array<{ draft_id: string; mime_type: string | null; origin: string | null; storage_path: string | null; display_name: string | null; status: string | null }>;
   const assetByDraft = new Map<string, (typeof assetRows)[number]>(assetRows.map((row) => [String(row.draft_id), row]));
-  const mediaByDraft = new Map<string, { status: string; mediaType: string | null; errorCode: string | null; createdAt: string | null; updatedAt: string | null }>();
+  const mediaByDraft = new Map<string, { status: string; mediaType: string | null; errorCode: string | null; providerStatus: string | null; providerJobId: string | null; createdAt: string | null; updatedAt: string | null }>();
   // Display only. Every actual submission re-verifies provenance and reserves atomically.
   const adminCreditEligible = planId === "free" && (drafts ?? []).some(row => row.kind === "tiktok_video" || row.kind === "youtube_short")
     ? await loadAdminCreditState(admin,ownerId).then(state=>state.eligible,()=>false) : false;
@@ -441,6 +443,8 @@ export async function loadWorkflowSnapshot(
       status: String(row.status),
       mediaType: typeof row.media_type === "string" ? row.media_type : null,
       errorCode: typeof row.error_code === "string" ? row.error_code : null,
+      providerStatus: typeof row.provider_status === "string" ? row.provider_status : null,
+      providerJobId: typeof row.provider_job_id === "string" ? row.provider_job_id : null,
       createdAt: typeof row.created_at === "string" ? row.created_at : null,
       updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
     });
@@ -501,6 +505,10 @@ export async function loadWorkflowSnapshot(
     const connectionReadiness = instagramPublishReadiness(instagramConnection, now);
     const connectionReady = connectionReadiness === "ready";
     const connectionIssue = connectionReadiness === "ready" ? null : connectionReadiness;
+    const submissionUncertain = media?.mediaType === "video" && media.status === "queued" && !media.providerJobId
+      && (media.errorCode === "submission_uncertain" || media.providerStatus === "submission_uncertain"
+        || (media.providerStatus === "submitting" && media.updatedAt !== null
+          && Number.isFinite(Date.parse(media.updatedAt)) && now.getTime() - Date.parse(media.updatedAt) > 15 * 60_000));
     const facts = {
       draftStatus,
       hasMedia,
@@ -569,8 +577,9 @@ export async function loadWorkflowSnapshot(
       localTime: publishAt ? formatLocalTime(publishAt, timeZone) : "",
       dayLabel: publishAt ? relativeDayLabel(isoToLocalDate(publishAt, timeZone), now, timeZone) : "",
       status,
-      statusLabel: isInstagram && status === "needs_connection" && connectionIssue === "expired"
-        ? "Connection expired" : nativeStatusLabel,
+      statusLabel: submissionUncertain && !hasMedia && status !== "published" && status !== "publishing"
+        ? "Generation needs attention" : isInstagram && status === "needs_connection" && connectionIssue === "expired"
+          ? "Connection expired" : nativeStatusLabel,
       failedStage: status === "failed"
         ? (draftStatus === "rejected" ? "rejected" : nativeMedia ? "media" : !isInstagram ? "publishing" : failureStage(facts))
         : failureStage(facts),
@@ -580,8 +589,9 @@ export async function loadWorkflowSnapshot(
       hasMedia,
       instagramMediaId: isInstagram ? instagramRow?.instagram_media_id ?? null : null,
       mediaStatus: isInstagram || nativeVideo ? media?.status ?? null : null,
+      mediaSubmissionUncertain: Boolean(submissionUncertain),
       ...(nativeVideo ? { canGenerateNativeVideo: canGenerateExplicitMedia(planId,adminCreditEligible),
-        mediaGenerationError: media?.status === "failed" ? videoJobSafeError(media.errorCode) : null } : {}),
+        mediaGenerationError: submissionUncertain ? videoJobSafeError("submission_uncertain") : media?.status === "failed" ? videoJobSafeError(media.errorCode) : null } : {}),
       mediaPreviewUrl: null,
       mediaMimeType: hasMedia && typeof asset?.mime_type === "string" ? asset.mime_type : null,
       mediaDisplayName: hasMedia && typeof asset?.display_name === "string" ? asset.display_name : null,

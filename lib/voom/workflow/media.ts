@@ -165,10 +165,11 @@ export function resolveGenerationToken(token: string | "stable" | "fresh", draft
 }
 
 export async function getLatestGeneration(admin: AdminClient, ownerId: string, draftId: string): Promise<LatestGeneration | null> {
-  const { data } = await admin.from("mara_media_generations")
+  const { data, error } = await admin.from("mara_media_generations")
     .select("id,status,media_type,error_code,created_at,updated_at")
     .eq("owner_user_id", ownerId).eq("draft_id", draftId)
     .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error("media_generation_read_failed");
   if (!data) return null;
   return {
     id: String(data.id),
@@ -181,7 +182,8 @@ export async function getLatestGeneration(admin: AdminClient, ownerId: string, d
 }
 
 async function hasStoredAsset(admin: AdminClient, ownerId: string, draftId: string): Promise<boolean> {
-  const { data } = await admin.from("post_draft_assets").select("id").eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+  const { data, error } = await admin.from("post_draft_assets").select("id").eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+  if (error) throw new Error("workflow_media_read_failed");
   return Boolean(data?.id);
 }
 
@@ -195,13 +197,14 @@ export function blocksAutomaticMedia(input: {
 }
 
 export async function mediaAlreadyHandled(admin: AdminClient, ownerId: string, draftId: string): Promise<boolean> {
-  const [{ data: asset }, { data: live }, latest] = await Promise.all([
+  const [assetResult, liveResult, latest] = await Promise.all([
     admin.from("post_draft_assets").select("id").eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle(),
     admin.from("mara_media_generations").select("id")
       .eq("owner_user_id", ownerId).eq("draft_id", draftId).in("status", ["queued", "generating", "processing"]).limit(1).maybeSingle(),
     getLatestGeneration(admin, ownerId, draftId),
   ]);
-  return blocksAutomaticMedia({ hasAsset: Boolean(asset?.id), hasActiveGeneration: Boolean(live?.id), latest });
+  if (assetResult.error || liveResult.error) throw new Error("workflow_media_read_failed");
+  return blocksAutomaticMedia({ hasAsset: Boolean(assetResult.data?.id), hasActiveGeneration: Boolean(liveResult.data?.id), latest });
 }
 
 export interface WorkflowMediaDeps {
@@ -241,6 +244,18 @@ export async function ensureWorkflowMedia(
   if (latest && mustStopVideoJob(latest, request.contentType, now)) {
     return stopTimedOutGeneration(admin, request.ownerId, latest.id, now, deps);
   }
+  // A stale active Reel is reconciled against its existing provider job,
+  // never replaced by a fresh paid submission. The hard timeout above bounds it.
+  if (latest && request.contentType === "reel" && isActiveMediaStatus(latest.status)
+    && isStaleMediaGeneration(latest.status, latest.updatedAt, now)) {
+    return produceWorkflowMedia(admin, request, { now, deps });
+  }
+  // Historical terminal jobs are never replayed by a coordinator run. The
+  // owner can explicitly retry or upload media after reviewing the failure.
+  if (latest && ["failed", "cancelled", "completed"].includes(latest.status)) {
+    return await hasStoredAsset(admin, request.ownerId, request.draftId)
+      ? { ok: true, state: "exists" } : { ok: false, code: "media_generation_requires_attention" };
+  }
   if (await mediaAlreadyHandled(admin, request.ownerId, request.draftId)) return { ok: true, state: "exists" };
   return produceWorkflowMedia(admin, request, { now, deps });
 }
@@ -252,8 +267,8 @@ async function stopTimedOutGeneration(
   now: Date,
   deps: WorkflowMediaDeps,
 ): Promise<MediaOutcome> {
-  await deps.enforceTimeout(admin, ownerId, generationId, now).catch(() => ({ enforced: false }));
-  return { ok: true, state: "timed_out" };
+  const result = await deps.enforceTimeout(admin, ownerId, generationId, now).catch(() => ({ enforced: false }));
+  return result.enforced ? { ok: true, state: "timed_out" } : { ok: false, code: "video_timeout_unresolved" };
 }
 
 async function loadBusinessBilling(admin: AdminClient, ownerId: string): Promise<{ planId: PlanId; allowAutomatic: boolean }> {

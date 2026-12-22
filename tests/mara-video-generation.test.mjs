@@ -200,6 +200,34 @@ test("a repeated click (same idempotency key) resolves to the same terminal job"
   assert.equal(result.generation.id, "gen-1");
 });
 
+test("a repeated generation UUID never refunds the already completed job", async () => {
+  const { ports, state } = fakePorts({ insertResult: "idempotency_conflict" });
+  state.byIdempotency = row({ status: "completed", storage_path: "owner-1/x.mp4" });
+  let refunds = 0;
+  ports.refundCredits = async () => { refunds++; };
+  const result = await gen.startVideoGeneration(ports, startInput({generationId:"gen-1"}));
+  assert.equal(result.ok, true);
+  assert.equal(refunds, 0);
+});
+
+test("a repeated terminal failure never settles an earlier refunded reservation", async () => {
+  const { ports, state } = fakePorts({ insertResult: "idempotency_conflict" });
+  state.byIdempotency = row({ status: "failed", error_code: "rejected" });
+  let settlements = 0;
+  ports.settleCredits = async () => { settlements++; };
+  await gen.startVideoGeneration(ports, startInput());
+  assert.equal(settlements, 0);
+});
+
+test("a durable accepted job reasserts credit settlement after a starter crash", async () => {
+  const { ports, state } = fakePorts();
+  state.row = row({ status: "generating", provider_job_id: "mh-123" });
+  let settlements = 0;
+  ports.settleCredits = async () => { settlements++; };
+  await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
+  assert.equal(settlements, 1);
+});
+
 test("a repeated click while the first job is still active is a 409, not a new job", async () => {
   const { ports, state, calls } = fakePorts({ insertResult: "idempotency_conflict" });
   state.byIdempotency = row({ status: "generating" });
@@ -229,6 +257,55 @@ test("provider job creation failure fails the row and cleans up the base image",
   assert.equal(failed.patch.error_code, "rate_limited");
   assert.ok(calls.remove.includes("owner-1/generated-base/draft-1-x.png"), "abandoned base image removed");
   assert.match(result.message, /unchanged|expect|retry/i);
+});
+
+test("unknown video submission keeps the active row, reservation and reference; retry never submits again", async () => {
+  const { ports, state, calls } = fakePorts({ jobThrows: "unavailable" });
+  let refunds = 0;
+  const usage = [];
+  ports.reserveCredits = async () => ({ok:true});
+  ports.refundCredits = async () => { refunds++; };
+  ports.recordUsageAttempt = async (attempt) => { usage.push(attempt); };
+  const first = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(first.errorCode, "submission_uncertain");
+  assert.equal(state.row.status, "queued");
+  assert.equal(state.row.provider_status, "submission_uncertain");
+  assert.equal(usage.at(-1).status, "unknown", "provider expenditure is not falsely labelled a definite failure");
+  assert.equal(refunds, 0);
+  assert.equal(calls.remove.length, 0);
+  state.active = state.row;
+  const second = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(second.code, "active");
+  assert.equal(calls.createJob, 1);
+});
+
+test("a lost acknowledgement of a committed provider handle is read back and settled without resubmission", async () => {
+  const { ports, calls } = fakePorts();
+  const update = ports.updateGeneration;
+  ports.updateGeneration = async (...args) => {
+    const result = await update(...args);
+    if (args[2].provider_job_id) throw new Error("ack lost");
+    return result;
+  };
+  let settlements = 0;
+  ports.settleCredits = async () => { settlements++; };
+  const result = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(result.ok, true);
+  assert.equal(result.generation.provider_job_id, "mh-123");
+  assert.equal(calls.createJob, 1);
+  assert.equal(settlements, 1);
+});
+
+test("a lost database acknowledgement after provider acceptance never refunds", async () => {
+  const { ports, calls } = fakePorts();
+  const update = ports.updateGeneration;
+  ports.updateGeneration = async (...args) => args[2].provider_job_id ? null : update(...args);
+  let refunds = 0;
+  ports.refundCredits = async () => { refunds++; };
+  const result = await gen.startVideoGeneration(ports, startInput());
+  assert.equal(result.errorCode, "submission_uncertain");
+  assert.equal(refunds, 0);
+  assert.equal(calls.createJob, 1);
 });
 
 test("generated-image-to-video: base frame is validated, stored, and persisted on the row", async () => {
@@ -477,14 +554,14 @@ test("a stale queued row that never reached the provider is failed and refunded 
   assert.equal(probe.refunds(), 1, "a later poll never refunds again");
 });
 
-test("a stale queued row with an uncertain submission is failed but its credits stay held", async () => {
+test("a stale queued row with an uncertain submission stays blocked and its credits stay held", async () => {
   for (const providerStatus of ["submitting", "submission_uncertain"]) {
     const { ports, state } = fakePorts();
     state.row = row({ status: "queued", provider_job_id: null, provider_status: providerStatus, created_at: minutesAgo(12), updated_at: minutesAgo(12) });
     const probe = abandonable(ports, state);
-    await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
-    assert.equal(state.row.status, "failed");
-    assert.equal(state.row.error_code, "provider_timeout");
+    const result = await gen.advanceVideoGeneration(ports, "owner-1", "gen-1", "reel");
+    assert.equal(state.row.status, "queued");
+    assert.match(result.safeError, /reserved.*blocked/i);
     assert.equal(probe.wins(), 0);
     assert.equal(probe.refunds(), 0);
   }

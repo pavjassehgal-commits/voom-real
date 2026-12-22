@@ -30,3 +30,99 @@ The expired YouTube diagnostic uses synthetic identifiers. Historical examples a
 - **Build & static gates:** `npm run typecheck` (0 errors), `npm run lint` (0 errors, 18 pre-existing warnings), `npm run build` with offline `next/font/google` mock and synthetic Supabase env vars (79/79 routes).
 - **Transfer:** kept strictly local on `arena/cbb8dcee-voom-real` (do NOT push `arena/cbb8dcee-voom-real` directly, as it is not listed in `vercel.json` `git.deploymentEnabled: false`). Transfer via `git bundle` or `git format-patch` onto `development/phase-4-customer-experience` (which has `"development/phase-4-customer-experience": false`).
 
+
+## Automated marketing recovery — incomplete local work (arena/62570ccf-voom-real)
+
+- Baseline `dec84ce45da36dd95ac3c11aaa98dc3be510e71f`. This is **not a recovery release** and must not be deployed as one.
+- The OpenAI-compatible adapter now parses both seconds and HTTP-date Retry-After headers and returns a rate-limit error rather than retrying early when the cooldown exceeds its two-second in-request budget. This does not persist or schedule a retry; `lib/voom/workflow/service.ts` currently discards the hint when converting the error to `content_rate_limited`.
+- Existing migration 0070 supplies slot leases, not durable attempt/outcome records. Latest migration is 0108; no migration was added. Any proposed 0109+ migrations still need a complete design for crash/uncertain outcomes, opt-outs, idempotency, and isolated tests.
+- Newly created Instagram plan drafts omit `content_version` from the returning select. Media attachments also advance content versions, so fixing approval requires a concurrency-safe reviewed snapshot: do not just re-read and approve customer edits. The media-arrival marker currently has no baseline content identity; this requires particular care.
+- Still unimplemented/unverified: Reel bounded recovery, actual Groq 400 diagnosis, durable plan recovery, channels and opt-outs, legacy modes, credit/provider reconciliation, customer messages, and the full simulated journey. Never replay historical jobs automatically.
+- Verification: simulated `tests/mara-post-structured-output.test.mjs` 21/21 passed; typecheck passed; lint on changed code passed. Full lint fails in unchanged `lib/voom/dialog-boundary.tsx:121` (ref accessed during render), plus 19 warnings; the file, lint config, and lockfile are unchanged from baseline. Full test suite and browser tests not run. No deployment, production access, migrations, paid generations, publications, or customer-credit changes.
+
+### Approval and Reel checkpoint (continuation, still incomplete)
+
+- Local migration `0109_autopilot_media_approval_guard.sql` adds a service-role-only receipt clear and an approval RPC wrapping 0080's existing locked approval boundary. A lifecycle trigger clears the receipt on status changes. New Instagram Autopilot plan drafts carry their original content version; approval requires exactly the first automatic media attachment, matching the completed automatic generation's storage path. Old unversioned receipts fail closed. Edits, even reverted edits, require review. Do not deploy this partial checkpoint without full integration review and isolated migration testing.
+- The workflow now returns new draft content versions, uses the same receipt-checked path for synchronous and asynchronous media, and no longer bulk-confirms newer approval cards after the approval transaction. Reel recovery rechecks the same stale job before its hard timeout, and terminal media attempts do not auto-replay. Media-start failures no longer masquerade as waiting for media. Timeout enforcement failures are reported as unresolved.
+- Groq JSON-validation failures are recognized before unsupported-mode detection; invalid schemas no longer automatically degrade. One run stops submitting further slots after a content rate limit. This is **not durable resumption**: `Retry-After` is still lost in `generateWorkflowPlannedContent`, there is no persisted attempt or scheduler recovery, and unknown provider outcomes remain unresolved.
+- Tests: complete-content-approval 11/11 (PGlite using all migrations), workflow-end-to-end 14/14 (in-memory ports, NOT the requested full service-wired acceptance), structured-output suites 30/30, approval-safety 22/22; typecheck passed. workflow-waiting-media 23/27: the same four failures occur on baseline `dec84ce`; workflow-video-hard-timeout 19/25: the same six failures occur on that baseline. Two expectations in the latter were updated to assert the new bounded same-job recheck and terminal failure reporting, rather than the prior behavior. Changed-code lint passed with three existing media.ts warnings.
+- Still required: durable resumable plan attempts and provider uncertainty; completed full service-wired plan/media/publish/credit acceptance; connected channels and explicit opt-outs; legacy mode policy; accurate credit settlement/refunds and real provider expenditure; customer recovery messaging; real Groq 400 diagnosis. Existing image/video refund handling on unknown provider outcomes is not verified and may be unsafe. No production calls, shared migrations, credit changes or replay were performed.
+
+## 2026-12-21 — durable Plan recovery in progress (NOT release-ready)
+
+Local-only migration 0110, authenticated five-minute Plan resumption route, fenced
+slot receipts and saved-output recovery are in this checkpoint. The cron operates
+only on newly recorded attempts, preserves plan ID, exact slot and original stage,
+and never replays unknown submissions. A service-only receipt reconciliation
+closes ready receipts after a crash between draft insert and receipt completion.
+Plan failure messages distinguish known rate limits and uncertain submissions.
+No hosted migration, deploy, paid provider call, publication or credit adjustment.
+
+Latest checks: focused slot/approval/structured-output/security suites 53/53;
+`npm run typecheck` and changed-file ESLint passed. Channel assignment 67/75,
+with the exact same eight failed test names as Production baseline; lifecycle 7/8,
+the same failing test as baseline. Full lint still has inherited
+`lib/voom/dialog-boundary.tsx` react-hooks/refs error. Earlier Reel suites have
+four and six inherited failures respectively. The intentional new cron and
+branch opt-out require a targeted schedule assertion; the historical full-config
+assertion already fails on baseline and must not be weakened.
+
+Outstanding before acceptance: complete default-connected-channel and durable
+opt-out behavior; establish safe legacy mode compatibility (0071 explicitly
+says onboarding strings grant nothing; do not simply promote them); review
+unbounded/stuck due-attempt fairness, timing and permission/channel races;
+validate secure cron, ready-receipt race/retirement and stage/slot fences with
+additional tests; reconcile customer-credit reservations and provider-cost
+accounting, including unknown video provider submission. In particular,
+`lib/mara/video-generation.ts` catches a submission transport/5xx failure and
+currently marks the job failed/refunds; the native-only `submitting` guard in
+0063 does not protect standard Reels and hard timeout may release the active-job
+barrier. Do not claim this is safe without fixing and testing it. Existing image
+asset attachment also needs race review for intervening owner changes. Complete
+simulated eligible-user journey and recovery, full regression comparison, and
+report migrations, limitations and deployment prerequisites. Nothing here is an
+acceptance or deployment approval.
+
+## 2026-12-21 continuation — video uncertainty work, still incomplete
+
+The workspace arrived with all checkpoint file changes intact, but `HEAD` is
+`dec84ce` and Git cannot resolve checkpoint `79751228554da57c989a886dd4e6632b08a95fae`;
+the accumulated file changes were restored from the workspace snapshot. The
+continuation checkpoint is the current branch HEAD; do not reset or replace it.
+The prior commit hashes were real in the preceding sandbox but are not present
+in this checkout's object database.
+
+Video start now retains the active queued row and reservation on transport,
+5xx, malformed or otherwise uncertain submission; it records provider usage as
+`unknown` rather than a definite failure. Hard-timeout enforcement cannot turn
+such a row terminal and release the one-active-job barrier, including a race
+with an in-progress submission. A returned provider handle is written with one
+conditional retry/read-back after a lost database acknowledgement, never a new
+provider request. Once a handle is durable, polling reasserts idempotent credit
+settlement. Repeated generation UUIDs no longer refund the already completed
+job or settle a prior failed attempt. Plan's Instagram card and native-video
+card now show a support/reconciliation message for unknown submissions and do
+not offer a new paid retry. The authenticated Plan cron has a focused fail-
+closed/schedule regression. These changes do not offer an operator interface or
+provider-side lookup to recover a handle that was never persisted; credits and
+the active barrier remain held until manual reconciliation. This is a deliberate
+safety hold, not complete reconciliation or release readiness.
+
+Checks: combined approval, slots, security, structured output and video suites
+passed 116/116 before the final UUID-refund test; video generation and poller
+then passed 63/63. Video hard-timeout suite 22/28, with the same six named
+failures recorded against the baseline; new timeout/unknown-display tests pass.
+Typecheck, changed-file ESLint and diff whitespace passed. No full suite,
+browser journey, deployment, shared DB migration or real provider work.
+
+Still open: default connected channels with durable explicit opt-outs; safe
+legacy-mode compatibility; image reservation/attachment and video pre-claim
+provider-spend races; settlement/reconciliation tooling and provider usage
+write failures; review Plan resumption starvation and concurrent permission/
+channel changes; complete end-to-end simulated weekly plan through publication,
+including rate limits, failures, interruption and insufficient credits. The
+current standard video path still performs plan/base-image work before its
+active-job insert, so parallel starts may incur extra provider expenditure.
+The Plan read still uses existing status derivation beneath its more truthful
+uncertainty label, so other surfaces and actions require review. Do not claim
+completion or staging acceptance.

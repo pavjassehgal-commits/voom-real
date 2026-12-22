@@ -352,18 +352,20 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
   };
   const inserted = await ports.insertGeneration(row);
   if (inserted === "idempotency_conflict") {
-    if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
     const existing = await ports.findGenerationByIdempotency(input.ownerId, input.idempotencyKey);
     if (!existing) return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't verify that generation safely. Nothing changed." };
+    // The caller may have reused the original generation UUID. Refunding that
+    // UUID would refund the already accepted job, not a new reservation.
+    if (existing.id !== generationId && ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
     if (isActiveVideoState(existing.status)) {
       return { ok: false, status: 409, code: "active", generation: existing, message: "A video generation is already running for this content. Check its status before starting another." };
     }
-    if (ports.settleCredits) await ports.settleCredits(input.ownerId, existing.id).catch(() => null);
+    if (existing.status === "completed" && ports.settleCredits) await ports.settleCredits(input.ownerId, existing.id).catch(() => null);
     return { ok: true, generation: existing, created: false };
   }
   if (inserted === "active_conflict") {
-    if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
     const activeNow = await ports.findActiveGeneration(input.ownerId, input.draftId);
+    if (activeNow && activeNow.id !== generationId && ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
     if (activeNow) return { ok: false, status: 409, code: "active", generation: activeNow, message: "A video generation is already running for this content. Check its status before starting another." };
     return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't start that generation safely. Nothing changed." };
   }
@@ -393,29 +395,28 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
       referenceImage,
       name: `Voom ${input.kind} · ${plan.concept.slice(0, 60)}`.slice(0, 120),
     });
-    await ports.recordUsageAttempt?.({
-      context: { ownerId: input.ownerId, operationKey: `video:${generationId}`, operationType: "video_generation", category: "video" },
-      attemptNumber: 1,
-      provider: input.providerName,
-      model: input.providerModel ?? "unknown",
-      status: "succeeded",
-      mediaUnits: 1,
-      durationSeconds: plan.durationSeconds,
-      estimatedCostUsd: input.estimatedCostUsd,
-    });
   } catch (reason) {
+    const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "unavailable" : "unavailable";
+    // Explicit refusals did not create a job; all other outcomes may have.
+    const refused = ["rate_limited", "rejected", "insufficient_credits", "unsupported_input", "not_configured"].includes(String(code));
     await ports.recordUsageAttempt?.({
       context: { ownerId: input.ownerId, operationKey: `video:${generationId}`, operationType: "video_generation", category: "video" },
       attemptNumber: 1,
       provider: input.providerName,
       model: input.providerModel ?? "unknown",
-      status: "failed",
+      status: refused ? "failed" : "unknown",
       mediaUnits: 1,
       durationSeconds: plan.durationSeconds,
       estimatedCostUsd: input.estimatedCostUsd,
-      errorCode: reason instanceof Error ? (reason as Error & { code?: string }).code ?? "unavailable" : "unavailable",
-    });
-    const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "unavailable" : "unavailable";
+      errorCode: String(code),
+    }).catch(() => undefined);
+    // Unknown outcomes hold the active row and reservation until reconciled.
+    if (!refused) {
+      await ports.updateGeneration(input.ownerId, generationId, {
+        provider_status: "submission_uncertain", error_code: "submission_uncertain",
+      }, ["queued"]).catch(() => null);
+      return { ok: false, status: 503, code: "provider_failed", errorCode: "submission_uncertain", message: videoJobSafeError("submission_uncertain")! };
+    }
     await ports.updateGeneration(input.ownerId, generationId, {
       status: "failed",
       error_code: code,
@@ -432,25 +433,32 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     };
   }
 
-  const started = await ports.updateGeneration(
-    input.ownerId,
-    generationId,
-    {
-      status: "generating",
-      provider: input.providerName,
-      provider_job_id: createdJob.providerJobId,
-      provider_polling_url: createdJob.pollingUrl ?? null,
-      provider_status: createdJob.providerStatus ?? "pending",
-      provider_retry_after_at: null,
-      provider_diagnostic: null,
-      started_at: new Date(now).toISOString(),
-      attempt_count: 1,
-    },
-    ["queued"],
-  );
+  const acceptedPatch = {
+    status: "generating", provider: input.providerName,
+    provider_job_id: createdJob.providerJobId, provider_polling_url: createdJob.pollingUrl ?? null,
+    provider_status: createdJob.providerStatus ?? "pending", provider_retry_after_at: null,
+    provider_diagnostic: null, error_code: null, started_at: new Date(now).toISOString(), attempt_count: 1,
+  };
+  let started = await ports.updateGeneration(input.ownerId, generationId, acceptedPatch, ["queued"]).catch(() => null);
   if (!started) {
-    if (ports.refundCredits) await ports.refundCredits(input.ownerId, generationId).catch(() => null);
-    return { ok: false, status: 503, code: "db_failure", errorCode: "db_failure", message: "Voom couldn't record that generation safely. Nothing changed." };
+    // A lost DB acknowledgement may hide a committed handle. Read it, or
+    // retry this same conditional write once; neither calls the provider.
+    const current = await ports.findGeneration(input.ownerId, generationId).catch(() => null);
+    if (current?.provider_job_id === createdJob.providerJobId && (isActiveVideoState(current.status) || current.status === "completed")) {
+      started = current;
+    } else if (current?.status === "queued" && !current.provider_job_id) {
+      started = await ports.updateGeneration(input.ownerId, generationId, acceptedPatch, ["queued"]).catch(() => null);
+    }
+  }
+  await ports.recordUsageAttempt?.({
+    context: { ownerId: input.ownerId, operationKey: `video:${generationId}`, operationType: "video_generation", category: "video" },
+    attemptNumber: 1, provider: input.providerName, model: input.providerModel ?? "unknown",
+    status: "succeeded", mediaUnits: 1, durationSeconds: plan.durationSeconds, estimatedCostUsd: input.estimatedCostUsd,
+  }).catch(() => undefined);
+  if (!started) {
+    // The provider accepted the job. Never refund or submit another merely
+    // because recording its handle failed or the acknowledgement was lost.
+    return { ok: false, status: 503, code: "db_failure", errorCode: "submission_uncertain", message: videoJobSafeError("submission_uncertain")! };
   }
   if (ports.settleCredits) await ports.settleCredits(input.ownerId, generationId).catch(() => null);
   return { ok: true, generation: started, created: true };
@@ -504,7 +512,18 @@ export async function advanceVideoGeneration(
     && isTimedOutVideoGeneration(row.status, typeof row.error_code === "string" ? row.error_code : null)
     && storedProviderJobId !== null;
 
+  // A durable provider handle proves acceptance. Reassert the idempotent
+  // settlement if the starter crashed after recording it but before settling.
+  if (storedProviderJobId && (isActiveVideoState(row.status) || row.status === "completed") && ports.settleCredits) {
+    await ports.settleCredits(ownerId, generationId).catch(() => undefined);
+  }
+
   const decision = staleDecision(row.status, clock);
+  if (row.status === "queued" && !storedProviderJobId && (row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
+    // A timeout does not prove non-acceptance. Keep the active-job uniqueness
+    // barrier and reserved credits, even if a provider handle was lost.
+    return { ok: true, generation: row, previewUrl: null, attached: false, safeError: videoJobSafeError("submission_uncertain") };
+  }
   if (decision === "timeout" && !reconciling && isAbandonedBeforeSubmission(row) && ports.abandonQueuedGeneration) {
     const abandoned = await ports.abandonQueuedGeneration(ownerId, generationId, abandonedDiagnostic(now, clock.createdAtMs));
     if (abandoned) {
@@ -512,9 +531,11 @@ export async function advanceVideoGeneration(
       return { ok: true, generation: abandoned, previewUrl: null, attached: false, safeError: videoJobSafeError("provider_timeout") };
     }
     const current = await ports.findGeneration(ownerId, generationId);
-    if (current && !isActiveVideoState(current.status)) {
-      return { ok: true, generation: current, previewUrl: null, attached: false, safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null };
+    if (current) {
+      return { ok: true, generation: current, previewUrl: null, attached: false, safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : (current.provider_status === "submitting" || current.provider_status === "submission_uncertain") ? videoJobSafeError("submission_uncertain") : null };
     }
+    // Failed to establish whether submission started; do not race a starter.
+    return { ok: true, generation: row, previewUrl: null, attached: false, safeError: videoJobSafeError("submission_uncertain") };
   }
   if (decision === "timeout" && !reconciling) {
     const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "provider_timeout" }, isActiveVideoState(row.status) ? [row.status] : undefined);

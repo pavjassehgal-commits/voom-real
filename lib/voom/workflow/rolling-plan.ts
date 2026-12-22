@@ -126,6 +126,8 @@ export interface RollingPlanPorts {
   claimSlot?(planId: string, slot: PlanSlot): Promise<SlotClaim>;
   /** Waits briefly for the worker holding a slot to persist it; null if it did not. */
   awaitSlotItem?(planId: string, slot: PlanSlot): Promise<WorkflowItem | null>;
+  /** Save an unstarted slot for resumption after this run's provider cooldown. */
+  deferRateLimitedSlot?(planId: string, slot: PlanSlot): Promise<void>;
   /**
    * Re-checks that this run is still authorized (pause, mode, entitlement)
    * immediately before a generation and before a draft write. Throws to stop.
@@ -137,6 +139,10 @@ export interface SlotLease {
   /** Throws "slot_lease_lost" when the lease expired or was taken over (fencing). */
   verify(): Promise<void>;
   release(): Promise<void>;
+  /** Durable generation receipt; optional only for isolated in-memory ports. */
+  beginAttempt?(): Promise<{ state: "generate" | "retry_wait" | "uncertain" } | { state: "ready"; content: GeneratedContent }>;
+  finishAttempt?(state: "ready" | "retry_wait" | "uncertain", content?: GeneratedContent, retrySeconds?: number): Promise<void>;
+  markPersisted?(): Promise<void>;
 }
 
 export type SlotClaim =
@@ -168,6 +174,8 @@ export interface RollingPlanInput {
   channelCoverage?: ChannelCoverage[];
   /** When supplied by the coordinator, only these actual gap dates are generated. */
   targetDates?: string[];
+  /** Additional fence used by durable recovery after preferences change. */
+  targetSlotKeys?: string[];
   /**
    * When supplied, NEW drafts are created only on these dates (the dates that
    * fit the cadence in every rolling 7-day window); existing items on other
@@ -379,7 +387,9 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     ? new Set(baseDates)
     : new Set(input.targetDates.filter((date) => baseDates.includes(date)));
   const creatable = input.creatableDates === undefined ? null : new Set(input.creatableDates);
+  const targetKeys = input.targetSlotKeys === undefined ? null : new Set(input.targetSlotKeys);
   const workSlots = slots.filter((slot) => workDateSet.has(slot.date)
+    && (!targetKeys || targetKeys.has(slot.slotKey))
     && (!creatable || creatable.has(slot.date) || existingItems.some((item) => item.slotKey === slot.slotKey)));
   result.slots = workSlots.length;
 
@@ -400,7 +410,11 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     // slot: nothing further is generated or written, and each unfinished slot
     // is reported, so the run can never read as complete.
     if (stopped) {
-      result.failures.push({ slot: slot.date, stage: "authorization", code: stopped });
+      let code = stopped;
+      if (stopped === "content_rate_limited" && !existingByKey.has(slot.slotKey) && ports.deferRateLimitedSlot) {
+        try { await ports.deferRateLimitedSlot(planId, slot); } catch { code = "slot_defer_failed"; }
+      }
+      result.failures.push({ slot: slot.date, stage: stopped === "content_rate_limited" ? "content" : "authorization", code });
       continue;
     }
     let item = existingByKey.get(slot.slotKey) ?? null;
@@ -421,12 +435,35 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
           result.reused += 1;
         } else {
           await ports.assertStillAuthorized?.();
-          const content = await ports.generateContent(slot);
+          const attempt = await lease?.beginAttempt?.();
+          if (attempt?.state === "retry_wait") throw new Error("content_rate_limited");
+          if (attempt?.state === "uncertain") throw new Error("slot_generation_uncertain");
+          let content: GeneratedContent;
+          if (attempt?.state === "ready") {
+            content = attempt.content;
+          } else {
+            try {
+              content = await ports.generateContent(slot);
+            } catch (reason) {
+              // Only a definite 429 is safely retryable. Transport failures,
+              // crashes and unknown responses may already have incurred cost.
+              const hint = reason instanceof Error ? (reason as Error & { retryAfterSeconds?: number }).retryAfterSeconds : undefined;
+              const seconds = hint === undefined ? 60 : Math.max(1, Math.ceil(hint));
+              const retryable = codeOf(reason) === "content_rate_limited" && Number.isSafeInteger(seconds) && seconds <= 604800;
+              await lease?.finishAttempt?.(retryable ? "retry_wait" : "uncertain", undefined, retryable ? seconds : undefined);
+              if (codeOf(reason) === "content_rate_limited" && !retryable) throw new Error("slot_generation_uncertain");
+              throw reason;
+            }
+            // Persist provider output before creating the draft. If this
+            // write cannot be confirmed, leave the attempt uncertain.
+            await lease?.finishAttempt?.("ready", content);
+          }
           // Fencing + authorization at the write boundary: a worker whose
           // lease was taken over, or a run paused mid-generation, writes nothing.
           await lease?.verify();
           await ports.assertStillAuthorized?.();
           item = await ports.createDraft({ planId, slot, content });
+          await lease?.markPersisted?.();
           result.created += 1;
           created = true;
         }
@@ -436,6 +473,9 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
           stopped = code;
           result.failures.push({ slot: slot.date, stage: "authorization", code });
         } else {
+          // A provider cooldown applies to the remaining slots too. Continuing
+          // would immediately submit more requests during the same cooldown.
+          if (code === "content_rate_limited") stopped = code;
           result.failures.push({ slot: slot.date, stage: "content", code: codeOf(reason) });
         }
         continue;
@@ -471,13 +511,22 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     if (stage === "planning_only") continue;
     if (!mayAutomaticallyGeneratePaidMedia(input.mode, trigger)) continue;
 
+    let mediaFailed = false;
     try {
       const media = await ports.ensureMedia(item);
       if (media.ok) result.mediaQueued += 1;
-      else result.failures.push({ slot: slot.date, stage: "media", code: media.code ?? "media_failed" });
+      else {
+        mediaFailed = true;
+        result.failures.push({ slot: slot.date, stage: "media", code: media.code ?? "media_failed" });
+      }
     } catch (reason) {
+      mediaFailed = true;
       result.failures.push({ slot: slot.date, stage: "media", code: codeOf(reason) });
     }
+
+    // Do not claim an unsuccessful start is waiting on media. In particular,
+    // don't hide a credit or terminal-generation failure behind Autopilot.
+    if (mediaFailed) continue;
 
     // Approved work already belongs to its schedule (media above is
     // idempotent and only fills a missing visual). Automation never

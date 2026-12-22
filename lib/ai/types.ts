@@ -43,6 +43,8 @@ export interface AiStructuredRequest<T> extends AiRequest {
   parse: (value: unknown) => T;
   /** Optional hard request cap. Omitted = the existing bounded retry policy. */
   maxAttempts?: number;
+  /** Do not resubmit after transport/5xx failures whose provider outcome is unknown. */
+  retryUncertain?: boolean;
   /**
    * The provider-side schema for this structured call. When set, the request
    * uses `json_schema` structured output (strict unless marked otherwise)

@@ -249,6 +249,18 @@ test("rate limits and 5xx faults are transient and bounded", async () => {
   assert.equal(busy.length, STRUCTURED_MAX_ATTEMPTS);
 });
 
+test("long Retry-After values are returned without an early retry", async () => {
+  for (const [header, minimum] of [["60", 60], [new Date(Date.now() + 60_000).toUTCString(), 58]]) {
+    const calls = mockFetch([
+      { status: 429, body: "{}", headers: { "retry-after": header } },
+      okJson(VALID_COPY),
+    ]);
+    await assert.rejects(() => provider().structured(copyRequest()),
+      (error) => error instanceof AiError && error.code === "rate_limited" && error.retryAfterSeconds >= minimum);
+    assert.equal(calls.length, 1, "do not submit another provider request before the cooldown");
+  }
+});
+
 test("Groq json_validate_failed is a transient generation failure that never leaks failed_generation", async () => {
   const failure = {
     status: 400,
@@ -273,6 +285,19 @@ test("Groq json_validate_failed is a transient generation failure that never lea
 // ---------------------------------------------------------------------------
 // 4. Deterministic failures fail fast — and unsupported modes degrade
 // ---------------------------------------------------------------------------
+
+test("schema-validation samples retry without degrading, while invalid schemas fail fast", async () => {
+  const sampled = mockFetch([
+    { status: 400, body: JSON.stringify({ error: { code: "json_validate_failed", message: "json_schema validation failed" } }) },
+    okJson(VALID_COPY),
+  ]);
+  await provider().structured(copyRequest());
+  assert.equal(sampled.length, 2);
+  assert.equal(sampled[1].body.response_format.json_schema.strict, true);
+  const invalid = mockFetch([{ status: 400, body: JSON.stringify({ error: { code: "invalid_request_error", message: "json_schema has an invalid property" } }) }]);
+  await assert.rejects(() => provider().structured(copyRequest()), (e) => e instanceof AiError && !e.transient);
+  assert.equal(invalid.length, 1);
+});
 
 test("deterministic 4xx and schema/input failures are never retried", async () => {
   const invalidModel = mockFetch([{ status: 400, body: JSON.stringify({ error: { code: "invalid_request_error", message: "The model `bad-model` does not exist" } }) }]);

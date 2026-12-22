@@ -153,6 +153,12 @@ export async function enforceVideoJobHardTimeout(
   };
   if (staleDecision(row.status, clock) !== "timeout") return { enforced: false, row };
 
+  if (row.status === "queued" && !row.provider_job_id && (row.provider_status === "submitting" || row.provider_status === "submission_uncertain")) {
+    // Preserve the active-job barrier and the held reservation until the
+    // provider outcome is reconciled; a timeout cannot prove rejection.
+    return { enforced: false, row };
+  }
+
   if (isAbandonedBeforeSubmission(row)) {
     // Never reached the provider: release the reservation exactly once (only
     // the transition winner refunds; the ledger RPC is idempotent as well).
@@ -179,6 +185,8 @@ export async function enforceVideoJobHardTimeout(
     .eq("id", generationId)
     .eq("owner_user_id", ownerId)
     .in("status", ACTIVE_VIDEO_STATES)
+    // Do not time out a concurrent transition across the provider boundary.
+    .or("status.neq.queued,provider_job_id.not.is.null,provider_status.is.null")
     .select(VIDEO_JOB_SELECT)
     .maybeSingle();
   if (error) throw new Error("video_job_update_failed");

@@ -240,6 +240,13 @@ function createMemoryAdmin(seed = {}) {
     writes,
     from: (table) => new Query(table),
     async rpc(name, args) {
+      if (name === "detach_rejected_plan_draft") {
+        const draft = (tables.get("mara_drafts") ?? []).find((row) => row.id === args.p_draft && row.owner_user_id === args.p_owner && row.source_plan_id === args.p_plan && row.status === "rejected");
+        if (!draft) return { data: false, error: null };
+        leaseRpc("test_retire_ready_slot", { p_owner: args.p_owner, p_plan: args.p_plan, p_slot: draft.source_plan_item_key });
+        draft.source_plan_id = null; draft.source_plan_item_key = null;
+        return { data: true, error: null };
+      }
       return leaseRpc(name, args) ?? { data: null, error: { message: "RPC not configured in this test" } };
     },
     storage: { from: () => ({
@@ -1606,7 +1613,7 @@ test("provider retries of ONE generation share one usage key; a new generation g
   globalThis.fetch = async (url) => {
     if (!String(url).endsWith("/chat/completions")) throw new Error(`Unexpected outbound test request: ${url}`);
     calls += 1;
-    if (calls === 1) return new Response("{}", { status: 503 }); // transient: the same generation retries
+    if (calls === 1) return Response.json({ error: { code: "json_validate_failed", message: "The sample did not validate." } }, { status: 400 }); // rejected sample: same generation retries
     const content = {
       concept: "TikTok idea", hook: "A clear hook.", caption: "A useful caption.", cta: "Learn more.",
       hashtags: ["local"], description: "", script: ["Open", "Explain", "Show", "Close"], visualBrief: "Vertical, natural light.",
