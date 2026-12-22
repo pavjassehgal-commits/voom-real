@@ -202,6 +202,11 @@ async function saveOnboardingWebsite(ownerId: string, raw: string | undefined): 
 }
 
 export async function saveBrandSettings(input: BusinessProfileInput): Promise<SaveResult> {
+  if (input.planChannelOptOuts !== undefined && (!Array.isArray(input.planChannelOptOuts)
+    || !input.planChannelExpected || !Array.isArray(input.planChannelExpected.preferred) || !Array.isArray(input.planChannelExpected.optOuts)
+    || input.planChannelOptOuts.some((channel) => !["instagram", "tiktok", "youtube", "linkedin"].includes(channel)))) {
+    return { ok: false, error: "Those channel preferences are not valid." };
+  }
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Your session has expired. Please log in again." };
 
@@ -221,7 +226,8 @@ export async function saveBrandSettings(input: BusinessProfileInput): Promise<Sa
       target_customer: input.targetCustomer,
       main_goal: input.mainGoal || null,
       brand_personality: input.brandPersonality,
-      preferred_channels: input.preferredChannels,
+      // Channel choices are written only by the compare-and-swap below;
+      // unrelated Settings saves must not restore stale preferences.
       monthly_ad_budget: input.monthlyAdBudget || null,
       content_frequency: input.contentFrequency || null,
       // The automation mode is deliberately NOT written here. It changes only
@@ -233,6 +239,16 @@ export async function saveBrandSettings(input: BusinessProfileInput): Promise<Sa
     { onConflict: "owner_user_id" },
   );
   if (businessError) return { ok: false, error: saveError(businessError) };
+
+  if (input.planChannelOptOuts !== undefined && input.planChannelExpected) {
+    const { data, error } = await supabase.rpc("save_plan_channel_preferences", {
+      p_expected_preferred: input.planChannelExpected.preferred,
+      p_expected_opt_outs: input.planChannelExpected.optOuts,
+      p_preferred: input.preferredChannels,
+      p_opt_outs: [...new Set(input.planChannelOptOuts)],
+    });
+    if (error || data !== true) return { ok: false, error: "Other settings were saved, but channel choices changed or could not be verified. Reload Settings before saving them." };
+  }
 
   // Brand Kit v2 dual write: every Settings save appends a version (history).
   await appendBrandKitVersion(supabase, user.id, {

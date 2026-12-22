@@ -64,6 +64,25 @@ export default function SettingsPage() {
   const [section, setSection] = useState<SectionId>("general");
   const [nameInput, setNameInput] = useState(displayName);
   const [channels, setChannels] = useState(brand.channels);
+  const [channelSettings, setChannelSettings] = useState<{ ownerId: string; optOuts: string[] | null; expected: { preferred: string[]; optOuts: string[] } | null; error: boolean } | null>(null);
+  const channelOptOuts = channelSettings?.ownerId === ownerId ? channelSettings.optOuts : null;
+  const channelLoadError = channelSettings?.ownerId === ownerId && channelSettings.error;
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/plan/channels", { cache: "no-store", headers: { "X-VOOM-Owner": ownerId ?? "" } })
+      .then(async response => {
+        if (!response.ok) throw new Error("channel_settings_unavailable");
+        return response.json() as Promise<{ channels: string[]; preferred: string[]; optOuts: string[] }>;
+      })
+      .then(result => {
+        if (!active) return;
+        const labels: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn" };
+        setChannels(previous => [...new Set([...previous.filter(c => !Object.values(labels).includes(c)), ...result.channels.map(c => labels[c]).filter(Boolean)])]);
+        setChannelSettings({ ownerId: ownerId ?? "", optOuts: result.optOuts, expected: { preferred: result.preferred, optOuts: result.optOuts }, error: false });
+      })
+      .catch(() => { if (active) setChannelSettings({ ownerId: ownerId ?? "", optOuts: null, expected: null, error: true }); });
+    return () => { active = false; };
+  }, [ownerId]); // Owner-bound fetch: never use a prior account's preferences.
   const [youTubeHistory, setYouTubeHistory] = useState<{ ownerId: string; exists: boolean } | null>(null);
   useEffect(() => {
     let active = true;
@@ -130,7 +149,9 @@ export default function SettingsPage() {
       targetCustomer: brand.audience,
       mainGoal: brand.goals[0] ?? "",
       brandPersonality: brand.tone,
-      preferredChannels: channels,
+      preferredChannels: section === "channels" ? channels : brand.channels,
+      ...(section === "channels" && channelOptOuts !== null && channelSettings?.expected
+        ? { planChannelOptOuts: channelOptOuts, planChannelExpected: channelSettings.expected } : {}),
       monthlyAdBudget: brand.budget,
       contentFrequency: brand.freq,
       automationLevel: brand.auto,
@@ -138,6 +159,17 @@ export default function SettingsPage() {
     };
     const ok = await saveBrandSettings(payload);
     haptic(ok ? "success" : "error", gesture);
+    if (ok && section === "channels") {
+      // Re-read the database's canonical order after its preference trigger.
+      try {
+        const response = await fetch("/api/plan/channels", { cache: "no-store", headers: { "X-VOOM-Owner": ownerId ?? "" } });
+        if (!response.ok) throw new Error("channel_settings_unavailable");
+        const result = await response.json() as { preferred: string[]; optOuts: string[] };
+        setChannelSettings({ ownerId: ownerId ?? "", optOuts: result.optOuts, expected: { preferred: result.preferred, optOuts: result.optOuts }, error: false });
+      } catch {
+        setChannelSettings({ ownerId: ownerId ?? "", optOuts: null, expected: null, error: true });
+      }
+    }
     if (ok) toast("Settings saved");
   }
 
@@ -176,7 +208,7 @@ export default function SettingsPage() {
   const saveBar = (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6">
       <span className="text-[13px] text-text-3">Changes apply to MARA&apos;s next plan and drafts.</span>
-      <button type="button" onClick={handleSave} disabled={settingsSaving} className={BTN.primary}>{settingsSaving ? "Saving…" : "Save changes"}</button>
+      <button type="button" onClick={handleSave} disabled={settingsSaving || (section === "channels" && channelOptOuts === null)} className={BTN.primary}>{settingsSaving ? "Saving…" : "Save changes"}</button>
     </div>
   );
 
@@ -261,13 +293,22 @@ export default function SettingsPage() {
           )}
 
           {section === "channels" && (
-            <Panel title="Channels" hint="Which channels MARA plans for. Connections live on the Channels page.">
+            <Panel title="Channels" hint="Connected channels are included by default. Turn a channel off to exclude it from future plans.">
               <div className="p-5 sm:p-6">
+                {channelLoadError && <p role="alert" className="mb-3 text-red">Channel settings could not be loaded. Reload Settings before making changes.</p>}
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {discoverableChannels(Q_CHANNELS, channels, undefined, youTubeHistory?.ownerId === ownerId && youTubeHistory?.exists).map((c) => {
                     const on = channels.includes(c);
                     return (
-                      <button key={c} type="button" aria-pressed={on} onClick={() => setChannels((prev) => on ? prev.filter((x) => x !== c) : [...prev, c])}
+                      <button key={c} type="button" aria-pressed={on} disabled={channelOptOuts === null} onClick={() => {
+                        setChannels((prev) => on ? prev.filter((x) => x !== c) : [...prev, c]);
+                        const channel = c.toLowerCase();
+                        if (["instagram", "tiktok", "youtube", "linkedin"].includes(channel)) {
+                          setChannelSettings((previous) => !previous || previous.ownerId !== ownerId || previous.optOuts === null ? previous : {
+                            ...previous, optOuts: on ? [...new Set([...previous.optOuts, channel])] : previous.optOuts.filter((entry) => entry !== channel),
+                          });
+                        }
+                      }}
                         className={cx("flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition", on ? "border-[var(--brand-line)] bg-[var(--brand-soft-2)]" : "border-line bg-surface hover:border-[var(--line-2)]")}>
                         <ChannelGlyph channelLabel={c} size={26} />
                         <span className="flex-1 text-[14px] font-semibold text-text">{c}</span>

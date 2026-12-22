@@ -289,6 +289,7 @@ export async function startPostStudioVideo(args: PostStudioVideoStartArgs): Prom
     return {
       status: result.status,
       error: result.message,
+      code: "errorCode" in result ? result.errorCode : result.code,
       generation: "generation" in result ? result.view ?? toClientGenerationView(result.generation, null) : null,
     };
   }

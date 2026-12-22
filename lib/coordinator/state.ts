@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountTimezone, addDays, isoToLocalDate, localDate, localToUtcIso } from "@/lib/voom/timezone";
 import { cadenceAnchorDate, normalizeCadence, slotDates, type ContentType } from "@/lib/voom/cadence";
 import { effectiveAutomationMode } from "@/lib/voom/automation-safety";
+import { requirePlanChannelReadiness } from "@/lib/voom/workflow/channel-readiness";
+import { resolvePlanChannels } from "@/lib/voom/workflow/channel-defaults";
 import { normalizePlan, canUseAutopilot, canGenerateExplicitMedia } from "@/lib/billing/plans";
 import { getCreditSummary } from "@/lib/billing/ledger";
 import { loadPerformancePlanContext } from "@/lib/performance/data";
@@ -47,7 +49,7 @@ export async function buildMarketingState(
   options: { performanceReport?: PerformanceReport | Promise<PerformanceReport> } = {},
 ): Promise<AuthoritativeMarketingState> {
   let businessQuery = admin.from("businesses")
-    .select("id,owner_user_id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,content_frequency,automation_level,timezone,plan,allow_automatic_paid_media")
+    .select("id,owner_user_id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,timezone,plan,allow_automatic_paid_media")
     .eq("owner_user_id", ownerId);
 
   if (businessId) {
@@ -397,7 +399,10 @@ export async function buildMarketingState(
     targetCustomer: Array.isArray(businessRow.target_customer) ? businessRow.target_customer : [],
     mainGoal: String(businessRow.main_goal ?? "Grow awareness"),
     brandPersonality: Array.isArray(businessRow.brand_personality) ? businessRow.brand_personality : [],
-    preferredChannels: Array.isArray(businessRow.preferred_channels) ? businessRow.preferred_channels : ["Instagram"],
+    preferredChannels: [
+      ...resolvePlanChannels(businessRow.preferred_channels, businessRow.automation_plan_channel_opt_outs, await requirePlanChannelReadiness(admin, ownerId)),
+      ...(Array.isArray(businessRow.preferred_channels) ? businessRow.preferred_channels.filter((value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "email") : []),
+    ],
     contentFrequency: String(businessRow.content_frequency ?? "3x_week"),
     automationLevel: mode,
     timezone: tz,

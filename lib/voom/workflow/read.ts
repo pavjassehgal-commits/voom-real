@@ -8,6 +8,7 @@ import { LINKEDIN_STATUS_LABELS } from "@/lib/linkedin/status";
 import { accountTimezone, formatLocalTime, isoToLocalDate, localDate, relativeDayLabel } from "@/lib/voom/timezone";
 import { CADENCE_LABELS, DEFAULT_HORIZON_DAYS, isWithinHorizon, normalizeCadence, type Cadence } from "@/lib/voom/cadence";
 import { effectiveAutomationMode } from "@/lib/voom/automation-safety";
+import { automationModeState } from "@/lib/voom/automation";
 import type { AdminClient } from "@/lib/post/server-data";
 import { classifyReelProduction, type MaraProductionOption, type ReelProductionMethod } from "@/lib/mara/reel-production";
 import {
@@ -22,8 +23,10 @@ import { getTikTokQueueItemsForDrafts } from "@/lib/tiktok/publish-queue";
 import { postOnceTikTokDraftDetails, postOnceFailureMessage } from "@/lib/postonce/in-flight";
 import { getYouTubeQueueItemsForDrafts } from "@/lib/youtube/publish-queue";
 import { youTubeQueueLabel } from "@/lib/social/server-drafts";
-import { normalizeSelectedSocialChannels, parseWorkflowSlotIdentity, type PlannedContentType } from "./channel-planner";
+import { parseWorkflowSlotIdentity, type PlannedContentType } from "./channel-planner";
 import { getInstagramConnection } from "@/lib/instagram/data";
+import { requirePlanChannelReadiness } from "./channel-readiness";
+import { resolvePlanChannels } from "./channel-defaults";
 import { instagramPublishReadiness, type InstagramConnectionIssue } from "@/lib/instagram/publish-readiness";
 import {
   contentTypeLabel,
@@ -136,7 +139,9 @@ export interface WorkflowSnapshot {
   cadence: Cadence;
   cadenceLabel: string;
   mode: "manual" | "assisted" | "autopilot";
-  /** Normalized selected social channels; connection state is not planning eligibility. */
+  /** An unconfirmed legacy answer is a suggestion, never authorization. */
+  legacySuggestedMode?: "manual" | "assisted" | null;
+  /** Selected preferences plus operational defaults, minus explicit opt-outs. */
   selectedChannels: PlanChannel[];
   planId: string | null;
   planGoal: string | null;
@@ -327,6 +332,7 @@ export async function loadWorkflowSnapshot(
       timezone?: unknown;
       plan?: unknown;
       preferred_channels?: unknown;
+      automation_plan_channel_opt_outs?: unknown;
     } | null;
   } = {},
 ): Promise<WorkflowSnapshot> {
@@ -334,10 +340,10 @@ export async function loadWorkflowSnapshot(
   // The business row and the active plan row are independent reads — they run
   // concurrently instead of one-after-the-other.
   const [businessRead, planRead] = await Promise.all([
-    options.business !== undefined
+    options.business !== undefined && options.business !== null && Object.hasOwn(options.business, "automation_plan_channel_opt_outs")
       ? Promise.resolve({ data: options.business })
       : admin.from("businesses")
-          .select("content_frequency,automation_level,timezone,plan,preferred_channels").eq("owner_user_id", ownerId).maybeSingle(),
+          .select("content_frequency,automation_level,timezone,plan,preferred_channels,automation_plan_channel_opt_outs").eq("owner_user_id", ownerId).maybeSingle(),
     admin.from("marketing_plans")
       .select("id,business_goal,valid_from,valid_until")
       .eq("owner_user_id", ownerId).eq("status", "active")
@@ -354,10 +360,12 @@ export async function loadWorkflowSnapshot(
   const mode = effectiveAutomationMode(business?.automation_level, planId, planId === "free" && business?.automation_level === "assisted" ? (await loadStarterCreditState(admin,ownerId)).eligible : false);
 
   const { data: plan } = planRead;
+  const modeState = automationModeState(typeof business?.automation_level === "string" ? business.automation_level : null);
 
   const snapshot: WorkflowSnapshot = {
     timeZone, today, cadence, cadenceLabel: CADENCE_LABELS[cadence], mode,
-    selectedChannels: normalizeSelectedSocialChannels(business?.preferred_channels),
+    ...(modeState.kind === "legacy" ? { legacySuggestedMode: modeState.mode } : {}),
+    selectedChannels: resolvePlanChannels(business?.preferred_channels, business?.automation_plan_channel_opt_outs, await requirePlanChannelReadiness(admin, ownerId)),
     planId: plan?.id ? String(plan.id) : null,
     planGoal: plan?.business_goal ? String(plan.business_goal) : null,
     planValidFrom: plan?.valid_from ? String(plan.valid_from) : null,

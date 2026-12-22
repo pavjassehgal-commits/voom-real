@@ -427,11 +427,15 @@ export async function produceWorkflowMedia(
         generationId: generationIdForLedger,
       });
     } catch {
-      await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
-      return { ok: false, code: "video_start_failed" };
+      // A thrown call can have crossed the provider boundary. Never refund or
+      // retry on the assumption that no job exists; reconciliation must inspect it.
+      return { ok: false, code: "video_submission_uncertain" };
     }
 
     if ("error" in result) {
+      if (result.code === "submission_uncertain" || result.code === "db_failure" || !result.code) {
+        return { ok: false, code: "video_submission_uncertain" };
+      }
       // No job was started under THIS call's ledger identity — including on a
       // 409, where the active job (and its own reservation) belongs to a
       // different generation id — so the reservation taken above must be

@@ -126,3 +126,15 @@ active-job insert, so parallel starts may incur extra provider expenditure.
 The Plan read still uses existing status derivation beneath its more truthful
 uncertainty label, so other surfaces and actions require review. Do not claim
 completion or staging acceptance.
+
+## 2026-12-21 continuation — channel defaults and legacy mode (incomplete)
+
+Starting checkpoint `7f3559c5ea1392a116ba7661e763a5a1bb1abe3d` is preserved; see current branch HEAD for next checkpoint. Local-only 0111 introduces conservative old-account opt-outs and owner-scoped compare-and-swap Settings persistence. Effective connected defaults and opt-outs now feed service, snapshot and coordinator, with incomplete readiness failing closed. Instagram media-arrival approval checks the opt-out under a DB lock. Other provider/draft boundaries are not fully atomic with preference changes. The CAS prevents stale updates from cooperating clients; legacy direct writes can still overwrite choices, and Settings saves other fields before CAS, reporting partial save on conflict. Re-evaluate product semantics and validate real concurrency/RLS before release.
+
+Legacy onboarding answers remain unconfirmed, never grant automation. Plan now links to confirmation with truthful copy, and scheduled Manual/unconfirmed workflows exit before creating workflow conversations. The real-workflow test covers unconfirmed then confirmed Assisted without paid media. This is not authorization to elevate onboarding labels.
+
+Video workflow wrapper now preserves reservations on thrown/uncertain/db-failure start responses, and the video service forwards the orchestrator error code. **This particular wrapper change has not yet been behaviorally tested.** Verify definite refusal/conflict handling and reservations, including 409 without a code, early exceptions before a durable job, and reconcile orphan reservations. Crucially this does NOT solve standard Reel pre-claim paid planning/base-image races, image asset overwrite and provider-spend accounting, or a durable operator reconciliation mechanism. These remain P0; don't present as ready. No simulated complete journey yet.
+
+Tests: channel/approval PGlite 13/13; channel real-workflow 70/78 with eight named failures matching Production baseline. Coordinator 26/27, one `no mode` failure reproduced baseline (10/11 in DB subset); automation normalization 11/14, same three named failures reproduced baseline. Current combined automation/channel/video 60/63. Typecheck and changed-file ESLint pass (three pre-existing media unused warnings), `git diff --check` clean. No Production work, paid calls, shared migrations or historical replay.
+
+Local migration SHA256 at this checkpoint: 0109 `95d34df243bf164aed452ee793784db6a255a2ec43d9b687769a91b841dcb174`, 0110 `0c416a1aaabd76b8768c40fbdd6ea8a6e74cc817e7fdde7461554a1ca3350e89`, 0111 `bbbce7a5622ffe8647a009fc95ac2d3473bb71f281b4d9e246ec81772d7de4d9`. Recalculate after any edit.

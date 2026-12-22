@@ -566,8 +566,9 @@ test("real workflow persists actual selected channels and native keys, plans whi
   assert.equal(captured.length, 7);
   assert.ok(captured.every((payload) => channels.isValidChannelFormat(payload.assignedSocialSlot.channel, payload.assignedSocialSlot.format)));
   assert.ok(captured.every((payload) => payload.assignedSocialSlot.channel !== "instagram"));
-  assert.equal(admin.tables.has("tiktok_connections"), false, "planning does not require a TikTok connection");
-  assert.equal(admin.tables.has("youtube_connections"), false, "planning does not require a YouTube connection");
+  assert.equal(admin.tables.get("tiktok_connections")?.length ?? 0, 0, "planning does not require a TikTok connection");
+  assert.equal(admin.tables.get("youtube_connections")?.length ?? 0, 0, "planning does not require a YouTube connection");
+  assert.ok(!admin.writes.some((write) => ["tiktok_connections", "youtube_connections"].includes(write.table)), "readiness discovery never modifies connection state");
   assert.equal(admin.tables.get("tiktok_publish_queue").length, 0);
   assert.equal(admin.tables.get("youtube_publish_queue").length, 0);
 
@@ -597,6 +598,64 @@ test("real workflow persists actual selected channels and native keys, plans whi
   assert.equal(rerun.reused, 7);
   assert.equal(admin.tables.get("mara_drafts").length, 7);
   assert.equal(captured.length, 7, "same channel/format slot identities are reused across retries");
+});
+
+test("legacy onboarding modes stay non-automatic until explicitly confirmed, then resume at the plan-capped mode", async () => {
+  const admin = createMemoryAdmin(adminSeed({preferredChannels:["Instagram"],businessOverrides:{automation_level:"MARA drafts, I approve",plan:"pro"}}));
+  const captured=[];
+  const planningDeps={provider:structuredProvider(captured),performanceContext:async()=>null};
+  const snapshot=await workflowRead.loadWorkflowSnapshot(admin,OWNER,{now:NOW});
+  assert.equal(snapshot.mode,"manual");
+  assert.equal(snapshot.legacySuggestedMode,"assisted");
+  const before=await service.runOwnerWorkflow(admin,{ownerId:OWNER,now:NOW,trigger:"scheduled",planningDeps});
+  assert.equal(before.created,0);
+  assert.equal(captured.length,0);
+  assert.equal(admin.tables.get("mara_conversations").length,0);
+  // This simulates the owner's existing, plan-checked confirmation endpoint.
+  admin.tables.get("businesses")[0].automation_level="assisted";
+  const after=await service.runOwnerWorkflow(admin,{ownerId:OWNER,now:NOW,trigger:"scheduled",planningDeps});
+  assert.equal(after.mode,"assisted");
+  assert.equal(after.created,7);
+  assert.equal(captured.length,7);
+  assert.equal(admin.tables.get("mara_media_generations").length,0, "Assisted never escalates to paid Autopilot media");
+});
+
+test("a connected operational channel joins future plans by default and opt-out is durable", async (t) => {
+  const env = { TIKTOK_CLIENT_KEY:"test", TIKTOK_CLIENT_SECRET:"test", TIKTOK_REDIRECT_URI:"https://example.invalid/callback", TIKTOK_TOKEN_ENCRYPTION_KEY:"x".repeat(32) };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  const seed = adminSeed({ preferredChannels: ["Instagram"], businessOverrides: { automation_plan_channel_opt_outs: [] } });
+  seed.tiktok_connections = [{owner_user_id:OWNER,status:"connected",scopes:["video.publish"]}];
+  const admin = createMemoryAdmin(seed);
+  const planningDeps = {provider:structuredProvider(),performanceContext:async()=>null};
+  const first = await service.runOwnerWorkflow(admin, {ownerId:OWNER,now:NOW,trigger:"replenish",planningDeps});
+  assert.equal(first.created, 7);
+  assert.ok(admin.tables.get("mara_drafts").some((draft) => draft.social_channel === "tiktok"));
+  assert.deepEqual((await workflowRead.loadWorkflowSnapshot(admin, OWNER, {now:NOW})).selectedChannels, ["instagram","tiktok"]);
+  admin.tables.get("businesses")[0].automation_plan_channel_opt_outs = ["tiktok"];
+  await service.runOwnerWorkflow(admin, {ownerId:OWNER,now:NOW,trigger:"replenish",planningDeps});
+  assert.deepEqual((await workflowRead.loadWorkflowSnapshot(admin, OWNER, {now:NOW})).selectedChannels, ["instagram"]);
+  assert.ok(admin.tables.get("mara_drafts").filter((draft) => draft.social_channel === "tiktok").every((draft) => draft.source_plan_id === null));
+  assert.equal(admin.tables.get("tiktok_publish_queue").length,0, "channel discovery never publishes");
+});
+
+test("a channel opt-out during content generation prevents draft and media writes", async () => {
+  const admin = createMemoryAdmin(adminSeed({ preferredChannels: ["Instagram"] }));
+  const underlying = structuredProvider();
+  let calls = 0;
+  const provider = { async structured(request) {
+    calls++;
+    const result = await underlying.structured(request);
+    admin.tables.get("businesses")[0].automation_plan_channel_opt_outs = ["instagram"];
+    return result;
+  }};
+  const run = await service.runOwnerWorkflow(admin, { ownerId: OWNER, now: NOW, trigger: "replenish", planningDeps: {provider,performanceContext:async()=>null} });
+  assert.equal(calls, 1);
+  assert.equal(run.created, 0);
+  assert.equal(admin.tables.get("mara_drafts").length, 0);
+  assert.equal(admin.tables.get("mara_media_generations").length, 0);
+  assert.ok(run.failures.some((failure) => failure.code === "plan_channel_opted_out"));
 });
 
 test("preference changes detach only unexecuted drafts and never relabel protected work", async () => {

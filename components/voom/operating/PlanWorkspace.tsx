@@ -247,6 +247,10 @@ export function PlanWorkspace({
     <div className="min-w-0" data-plan-progress={progress.state}>
       {attentionError && <p role="alert">{attentionError} <button type="button" onClick={() => void reader.refresh()} className="underline">Retry attention</button></p>}
       {attentionPending && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
+      {snapshot.legacySuggestedMode && <div role="status" className="mb-3 rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-text">
+        Your older setup suggests {snapshot.legacySuggestedMode === "assisted" ? "Assisted" : "Manual"}. Scheduled planning stays off until you confirm a mode. {" "}
+        <Link href="/app/automations" className="font-semibold underline">Review automation mode</Link>
+      </div>}
       {busy ? <WaitingMessage set="plan" className="mt-1 mb-1" /> : null}
       <PageHeader
         title="Your marketing plan"

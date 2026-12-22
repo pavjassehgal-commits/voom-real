@@ -179,6 +179,9 @@ export interface BusinessProfileInput {
   mainGoal: string;
   brandPersonality: string[];
   preferredChannels: string[];
+  /** Only Settings' channel controls write this explicit planning preference. */
+  planChannelOptOuts?: string[];
+  planChannelExpected?: { preferred: string[]; optOuts: string[] };
   monthlyAdBudget: string;
   contentFrequency: string;
   automationLevel: string;

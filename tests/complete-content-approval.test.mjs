@@ -262,6 +262,10 @@ test("database receipt guard requires the matching automatic generation and surv
     (owner_user_id, conversation_id, draft_id, media_type, prompt, aspect_ratio, status, idempotency_key, spend_source, storage_path)
     select d.owner_user_id,d.conversation_id,d.id,'video','test','9:16','completed','test-automatic-generation','autopilot',a.storage_path
     from public.mara_drafts d join public.post_draft_assets a on a.draft_id=d.id where d.id=$1`, [id]);
+  await db.query("update public.businesses set automation_plan_channel_opt_outs=array['instagram'] where owner_user_id=$1", [OWNER]);
+  await assert.rejects(() => db.query("select public.approve_autopilot_media_post($1,$2,$3)", [OWNER, id, v]), /plan_channel_opted_out/);
+  assert.equal((await draftRow(db, id)).status, "draft");
+  await db.query("update public.businesses set automation_plan_channel_opt_outs='{}' where owner_user_id=$1", [OWNER]);
   await db.query("select public.approve_autopilot_media_post($1,$2,$3)", [OWNER, id, v]);
   assert.equal((await draftRow(db, id)).av, v);
   await db.query("update public.mara_drafts set status = 'draft' where id = $1", [id]);

@@ -1,6 +1,8 @@
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { ensureWorkflowPlanHeader } from "./plan-header";
+import { resolvePlanChannels } from "./channel-defaults";
+import { requirePlanChannelReadiness } from "./channel-readiness";
 import { normalizeWeeklyNote, planNoteWeek } from "./weekly-note";
 import { noteFromSummary } from "./weekly-note-service";
 
@@ -186,7 +188,7 @@ function ideaBasisFor(kind: "reviewed_trend" | "verified_trend", context: TrendP
 export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInput): Promise<RollingPlanResult> {
   const now = input.now ?? new Date();
   const { data: business } = await admin.from("businesses")
-    .select("id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,content_frequency,automation_level,automation_paused_at,timezone,plan")
+    .select("id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,automation_paused_at,timezone,plan")
     .eq("owner_user_id", input.ownerId).maybeSingle();
   if (!business) throw new Error("business_not_found");
 
@@ -201,8 +203,14 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   if (trigger === "scheduled" && (business as { automation_paused_at?: string | null }).automation_paused_at) {
     throw new Error("automation_paused");
   }
+  // Manual and unconfirmed legacy answers have no standing authorization.
+  // Return before even creating a workflow conversation or querying providers.
+  if (trigger === "scheduled" && mode === "manual") {
+    return ensureRollingPlan({} as RollingPlanPorts, { now, timeZone, cadence, mode, goal: "", trigger });
+  }
   const goal = String(business.main_goal ?? "Grow awareness");
-  const selectedChannels = normalizeSelectedSocialChannels(business.preferred_channels);
+  const readiness = await requirePlanChannelReadiness(admin, input.ownerId);
+  const selectedChannels = resolvePlanChannels(business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
   // Read once before any workflow generation. A read failure must not become an empty kit.
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
@@ -421,6 +429,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     },
 
     async generateContent(slot) {
+      await assertPlanChannelAllowed(admin, context.ownerId, slot.channel);
       const plan = await trendPlanForRun();
       const base = {
         ownerId: context.ownerId,
@@ -457,6 +466,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     },
 
     async createDraft({ planId, slot, content }) {
+      await assertPlanChannelAllowed(admin, context.ownerId, slot.channel);
       if (slot.channel !== "instagram" && slot.channel !== "linkedin") {
         const kind = socialDraftKind(slot.channel, slot.format);
         const draftId = await createSocialDraft(admin, context.ownerId, {
@@ -540,6 +550,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     },
 
     async ensureMedia(item) {
+      await assertPlanChannelAllowed(admin, context.ownerId, item.channel);
       if (item.channel !== "instagram") return { ok: false, code: "instagram_media_only" };
       if (!mayAutomaticallyGeneratePaidMedia(context.mode, context.trigger)) {
         return { ok: false, code: AUTOMATIC_MEDIA_FORBIDDEN };
@@ -721,6 +732,13 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode, true);
     },
   };
+}
+
+async function assertPlanChannelAllowed(admin: AdminClient, ownerId: string, channel: PlanChannel): Promise<void> {
+  const { data, error } = await admin.from("businesses").select("automation_plan_channel_opt_outs")
+    .eq("owner_user_id", ownerId).maybeSingle();
+  if (error || !data) throw new Error("plan_channel_state_unavailable");
+  if (normalizeSelectedSocialChannels(data.automation_plan_channel_opt_outs).includes(channel)) throw new Error("plan_channel_opted_out");
 }
 
 async function readSlotItem(admin: AdminClient, ownerId: string, planId: string, slotKey: string): Promise<WorkflowItem | null> {
