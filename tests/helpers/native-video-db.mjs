@@ -47,6 +47,10 @@ export function nativeVideoDb(db, { standalone = false } = {}) {
         gte(key, value) { filters.push(`${ident(key)}>=${bind(value)}`); return chain; },
         lt(key, value) { filters.push(`${ident(key)}<${bind(value)}`); return chain; },
         or(expression) {
+          if (expression === 'status.neq.queued,provider_job_id.not.is.null,provider_status.is.null') {
+            filters.push("(status <> 'queued' or provider_job_id is not null or provider_status is null)");
+            return chain;
+          }
           const match = expression.match(/^(updated_at|authorization_checked_at)\.is\.null,\1\.(lt|lte)\.(.+)$/);
           assert.ok(match); filters.push(`(${match[1]} is null or ${match[1]}${match[2]==='lt'?'<':'<='}${bind(match[3])})`); return chain;
         },

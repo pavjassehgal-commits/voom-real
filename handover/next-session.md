@@ -247,3 +247,22 @@ spend-accounting semantics. Do not label ready or deploy. Produce exact final
 cumulative commit SHA, changed files, migration checksums and evidence only
 when complete. Previous migration hashes remain documented in the session;
 recalculate since 0113/0114 are not final.
+
+## Integrated candidate handoff
+
+The local integrated journey is now implemented in
+`tests/marketing-recovery-integrated-journey.test.mjs`; it passed. See
+`docs/marketing-recovery-acceptance.md` for exact scope, seams, evidence and
+native PostgreSQL acceptance still assigned to Claude. The combined focused run
+is 191/191, typecheck passes, and changed-file ESLint has three existing
+workflow/media warnings. This remains a review candidate, **not** deployment
+approval. Preserve every production/shared/paid/publication/credit/Track B
+exclusion. Use the final response's exact exported SHA and tree for retrieval;
+this file cannot contain its own enclosing commit SHA.
+
+A broad full-suite run was stopped before completion: at that point 807 subtests
+had run and 53 had failed; not all were compared to baseline. Six credit
+reconciliation failures were independently reproduced on baseline. A genuine
+Brand Kit suite test-adapter incompatibility with the new timeout guard was
+fixed with a faithful SQL predicate; the original assertion now passes 17/17.
+Do not describe the full suite as passing.
