@@ -136,9 +136,9 @@ export function planItemActions(item: PlanItemFacts): PlanItemActions {
   if (item.mediaSubmissionUncertain && !item.hasMedia && item.stage !== "published" && item.stage !== "publishing") {
     return {
       stage: item.stage, stageLabel: "Generation needs attention",
-      headline: "The video provider may have accepted this request. Credits remain reserved and another generation is blocked. Contact support to reconcile it; nothing new was published.",
+      headline: `The ${item.contentType === "reel" ? "video" : "image"} provider may have accepted this request. Credits remain reserved and another generation is blocked. Contact support to reconcile it; nothing new was published.`,
       actions: [],
-      explanation: { ...explanation, autoPublish: "The video outcome must be reconciled before another generation can start." },
+      explanation: { ...explanation, autoPublish: "The generation outcome must be reconciled before another generation can start." },
     };
   }
 

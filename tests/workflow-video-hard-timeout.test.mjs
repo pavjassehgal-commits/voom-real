@@ -178,6 +178,8 @@ function createFakeAdmin(tables) {
     writesTo: (table) => writes.filter((write) => write.table === table),
     from: (table) => new Query(table),
     async rpc(name, args) {
+      if (name === "starter_credit_state") return { data: { eligible: false, remaining: 0, used: 0 }, error: null };
+      if (name === "admin_credit_state") return { data: { eligible: false, granted: 0, remaining: 0, used: 0 }, error: null };
       return (await ledger.rpc(name, args)) ?? { data: null, error: null };
     },
     storage: {
@@ -327,7 +329,7 @@ function fakeVideoDeps(db) {
         const active = rows.find((row) => row.owner_user_id === args.ownerId
           && row.draft_id === args.post.id && ACTIVE_GEN_STATUSES.includes(row.status));
         if (active) {
-          return { status: 409, error: "A video generation is already running for this content.", generation: null };
+          return { status: 409, code: "active", error: "A video generation is already running for this content.", generation: null };
         }
         calls.providerJobs += 1;
         // Like the real orchestrator, the caller's pre-reserved ledger id IS the
@@ -571,7 +573,7 @@ test("2c. beyond the hard timeout the job is stopped — and only a click may re
   // Images keep their dead-synchronous-attempt handling.
   const staleImage = latest({ mediaType: "image", status: "processing", createdAt: minutesBefore(20), updatedAt: minutesBefore(20) });
   assert.deepEqual(mediaMod.decideMediaStart({ contentType: "post", latest: staleImage, hasAsset: false, now: NOW }),
-    { kind: "start", token: "fresh", retireGenerationId: GENERATION_ID });
+    { kind: "exists" }, "an expired image worker is not proof the provider did nothing");
 });
 
 test("2d. the automatic path is blocked by a timed-out generation", () => {
@@ -975,4 +977,65 @@ test("6b. an upload replacement is the other way out and needs no provider", asy
   assert.equal(snapshot.items[0].hasMedia, true);
   assert.equal(snapshot.items[0].mediaFromMara, false);
   assert.equal(fake.calls.providerJobs, 0, "no provider job was ever submitted for this recovery");
+});
+
+test("workflow video wrapper retains credits for uncertain results and exceptions; definite refusal refunds", async () => {
+  for (const scenario of [
+    { name: "uncertain", invoke: async () => ({ status: 503, error: "unknown", code: "submission_uncertain", generation: null }), held: true },
+    { name: "database acknowledgement lost", invoke: async () => ({ status: 503, error: "unknown", code: "db_failure", generation: null }), held: true },
+    { name: "unclassified 409", invoke: async () => ({ status: 409, error: "unknown", generation: null }), held: true },
+    { name: "new unrecognized error", invoke: async () => ({ status: 503, error: "unknown", code: "new_provider_error", generation: null }), held: true },
+    { name: "thrown after call", invoke: async () => { throw new Error("connection lost"); }, held: true },
+    { name: "definite refusal", invoke: async () => ({ status: 503, error: "refused", code: "rejected", generation: null }), held: false },
+    { name: "other active job", invoke: async () => ({ status: 409, error: "active", code: "active", generation: null }), held: false },
+  ]) {
+    const db = createFakeAdmin(seedIncident({ generation: null }));
+    let calls = 0;
+    const outcome = await mediaMod.produceWorkflowMedia(db, reelRequest(), {
+      now: NOW, explicit: true, deps: { startVideo: async () => { calls++; return scenario.invoke(); } },
+    });
+    assert.equal(calls, 1, scenario.name);
+    assert.equal(outcome.ok, false, scenario.name);
+    assert.equal(db.ledger.live(OWNER).length, scenario.held ? 1 : 0, scenario.name);
+    assert.equal(db.ledger.rows()[0].status, scenario.held ? "reserved" : "refunded", scenario.name);
+    if (scenario.held) assert.equal(outcome.code, "video_submission_uncertain", scenario.name);
+  }
+});
+
+test("image submission ambiguity holds the active job and reservation, and a retry makes no second provider call", async () => {
+  const { MediaError } = await import("../lib/media/types.ts");
+  for (const scenario of [
+    { code: "unavailable", held: true },
+    { code: "rate_limited", held: false },
+    { code: "rejected", held: false },
+  ]) {
+    const db = createFakeAdmin(seedIncident({ generation: null }));
+    let calls = 0;
+    const req = reelRequest({ contentType: "post" });
+    const options = { now: NOW, explicit: true, deps: { generateImage: async () => { calls++; throw new MediaError(scenario.code); } } };
+    const result = await mediaMod.produceWorkflowMedia(db, req, options);
+    assert.equal(result.ok, false, scenario.code);
+    const generation = db.generations()[0];
+    assert.equal(generation.status, scenario.held ? "processing" : "failed", scenario.code);
+    assert.equal(db.ledger.rows()[0].status, scenario.held ? "reserved" : "refunded", scenario.code);
+    if (scenario.held) {
+      assert.equal(generation.provider_status, "submission_uncertain");
+      const again = await mediaMod.produceWorkflowMedia(db, req, { ...options, now: new Date(NOW.getTime() + 60 * 60_000) });
+      assert.deepEqual(again, { ok: true, state: "exists" });
+      assert.equal(calls, 1);
+      assert.equal(db.ledger.rows().length, 1);
+    }
+  }
+});
+
+test("an uncertain image is surfaced as an image and does not offer another paid request", async () => {
+  const db = createFakeAdmin(seedIncident({ generation: "processing", mediaType: "image" }));
+  db.tables.get("mara_drafts")[0].kind = "instagram_post";
+  Object.assign(db.generations()[0], { provider_job_id: null, provider_status: "submission_uncertain", error_code: "submission_uncertain" });
+  const snapshot = await readModel.loadWorkflowSnapshot(db, OWNER, { now: NOW });
+  const item = snapshot.items[0];
+  assert.equal(item.mediaSubmissionUncertain, true);
+  const result = nextActions.planItemActions(cardFacts(item, { contentType: "post", mediaSubmissionUncertain: true }));
+  assert.match(result.headline, /image provider/i);
+  assert.deepEqual(result.actions, []);
 });

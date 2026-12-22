@@ -4,7 +4,7 @@ import { BrandKitReadError, BusinessContextReadError } from "@/lib/brand/context
 import { randomUUID } from "node:crypto";
 import { createMediaProvider, getMediaConfig, MediaError } from "@/lib/media";
 import { aspectMatches, inspectImageBytes } from "@/lib/media/media-inspect";
-import { putPostAsset, removePostAssetObject, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
+import { putWorkflowImageObject, removePostAssetObject, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
 import { advanceVideoJob, buildVideoService, enforceVideoJobHardTimeout, startPostStudioVideo } from "@/lib/mara/video-service";
 import type { PostStudioVideoStartArgs, PostStudioVideoStartResult } from "@/lib/mara/video-service";
 import { isTimedOutVideoGeneration, staleDecision } from "@/lib/mara/video-job";
@@ -117,7 +117,9 @@ export function decideMediaStart(input: {
     if (videoJob) {
       return { kind: "advance", generationId: latest.id };
     }
-    return { kind: "start", token: "fresh", retireGenerationId: latest.id };
+    // An expired image worker may still have submitted a paid request. Age is
+    // not proof of non-submission, so never retire it to start a second one.
+    return { kind: "exists" };
   }
 
   if (input.explicitToken) return { kind: "start", token: input.explicitToken, retireGenerationId: null };
@@ -433,9 +435,13 @@ export async function produceWorkflowMedia(
     }
 
     if ("error" in result) {
-      if (result.code === "submission_uncertain" || result.code === "db_failure" || !result.code) {
-        return { ok: false, code: "video_submission_uncertain" };
-      }
+      // Only the orchestrator's known pre-submission failures and explicit
+      // provider refusals prove that this reservation is safe to release.
+      // Future/unrecognized error codes must not silently become refunds.
+      const definite = result.code && ["active", "too_many", "spend_limit", "insufficient_credits", "plan_not_allowed",
+        "automatic_media_disabled", "not_configured", "plan_failed", "unsupported_input", "unavailable",
+        "invalid_output", "storage_failure", "rate_limited", "rejected"].includes(result.code);
+      if (!definite || !result.code) return { ok: false, code: "video_submission_uncertain" };
       // No job was started under THIS call's ledger identity — including on a
       // 409, where the active job (and its own reservation) belongs to a
       // different generation id — so the reservation taken above must be
@@ -443,7 +449,7 @@ export async function produceWorkflowMedia(
       // a video that never existed. The refund RPC is idempotent, so this is a
       // no-op when the video orchestrator already refunded at insert time.
       await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
-      return { ok: false, code: result.code ?? (result.status === 409 ? "video_start_conflict" : "video_start_failed") };
+      return { ok: false, code: result.code === "active" && result.status === 409 ? "video_start_conflict" : result.code };
     }
 
     await confirmReservation(admin, request.ownerId, generationIdForLedger).catch(() => null);
@@ -454,6 +460,20 @@ export async function produceWorkflowMedia(
   const imageGenId = generationIdForLedger;
   const format = request.contentType === "story" ? "9:16" : "1:1";
   const prompt = buildVisualPrompt(request);
+  // Capture both fences before the paid call. Neither an intervening text edit
+  // nor a newly uploaded asset may be overwritten when the image arrives.
+  const [draftFence, assetFence] = await Promise.all([
+    admin.from("mara_drafts").select("content_version,status").eq("owner_user_id", request.ownerId).eq("id", request.draftId).maybeSingle(),
+    admin.from("post_draft_assets").select("storage_path").eq("owner_user_id", request.ownerId).eq("draft_id", request.draftId).maybeSingle(),
+  ]);
+  const expectedVersion = draftFence.data?.content_version;
+  if (draftFence.error || assetFence.error || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1
+    || draftFence.data?.status === "rejected"
+    || (request.expectedContentVersion !== undefined && request.expectedContentVersion !== expectedVersion)) {
+    await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
+    return { ok: false, code: "approval_content_changed" };
+  }
+  const previousStoragePath = typeof assetFence.data?.storage_path === "string" ? assetFence.data.storage_path : null;
   const { error: queueError } = await admin.from("mara_media_generations").insert({
     id: imageGenId,
     owner_user_id: request.ownerId,
@@ -463,6 +483,9 @@ export async function produceWorkflowMedia(
     prompt: prompt.slice(0, 4000),
     aspect_ratio: format,
     status: "processing",
+    // Durable before the synchronous provider call: a crash here is ambiguous,
+    // and must never trigger an automatic refund or duplicate submission.
+    provider_status: "submitting",
     spend_source: isExplicit ? "user_request" : "autopilot",
     estimated_cost_usd: estimateMediaCostUsd({ mediaType: "image" }),
     idempotency_key: request.expectedContentVersion !== undefined
@@ -490,17 +513,16 @@ export async function produceWorkflowMedia(
 
     const mimeType = inspected.mimeType;
     const extension = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
-    const { storagePath, previousStoragePath } = await putPostAsset(admin, request.ownerId, request.draftId, {
-      bytes: result.bytes,
-      mimeType,
-      extension,
-      displayName: `MARA visual · ${request.concept.slice(0, 60)}`,
-      origin: "mara",
+    const storagePath = await putWorkflowImageObject(admin, request.ownerId, request.draftId, imageGenId, {
+      bytes: result.bytes, mimeType, extension,
     });
-    await admin.from("mara_media_generations").update({
-      provider: result.provider, storage_path: storagePath, mime_type: mimeType,
-      byte_size: result.bytes.length, status: "completed", completed_at: new Date().toISOString(), error_code: null,
-    }).eq("id", imageGenId).eq("owner_user_id", request.ownerId);
+    const completion = await admin.rpc("complete_workflow_image_generation", {
+      p_owner: request.ownerId, p_draft: request.draftId, p_generation: imageGenId,
+      p_version: expectedVersion, p_previous_path: previousStoragePath, p_path: storagePath,
+      p_mime: mimeType, p_bytes: result.bytes.length,
+      p_name: `MARA visual · ${request.concept.slice(0, 60)}`, p_provider: result.provider,
+    });
+    if (completion.error || completion.data !== true) throw new Error("image_completion_unconfirmed");
     if (previousStoragePath && previousStoragePath !== storagePath) {
       await removePostAssetObject(admin, request.ownerId, previousStoragePath).catch(() => undefined);
     }
@@ -511,21 +533,31 @@ export async function produceWorkflowMedia(
     await completeAutopilotAfterMediaArrival(admin, request.ownerId, request.draftId).catch(() => null);
     return { ok: true, state: "completed" };
   } catch (reason) {
+    const code = reason instanceof MediaError ? reason.code : "unavailable";
+    const refused = !providerAttemptRecorded && reason instanceof MediaError
+      && ["rate_limited", "rejected", "insufficient_credits", "unsupported_input", "not_configured"].includes(code);
     if (!providerAttemptRecorded) {
       await recordUsageSafely(usageRecorder, {
         context: { ownerId: request.ownerId, operationKey: `image:${imageGenId}`, operationType: "workflow_image_generation", category: "image" },
-        attemptNumber: 1, provider: "unknown", model: "unknown", status: "failed",
-        mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }),
-        errorCode: reason instanceof MediaError ? reason.code : "unavailable",
+        attemptNumber: 1, provider: "unknown", model: "unknown", status: refused ? "failed" : "unknown",
+        mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), errorCode: code,
       });
     }
-    const code = reason instanceof MediaError ? reason.code : "unavailable";
-    await admin.from("mara_media_generations").update({
+    if (!refused) {
+      // A lost provider or database acknowledgement does not prove that the
+      // request failed or that an asset was not attached. Keep the barrier and
+      // reservation; a later reconciliation must establish what happened.
+      await admin.from("mara_media_generations").update({
+        provider_status: "submission_uncertain", error_code: "submission_uncertain",
+      }).eq("id", imageGenId).eq("owner_user_id", request.ownerId).eq("status", "processing");
+      return { ok: false, code: "image_submission_uncertain" };
+    }
+    const failed = await admin.from("mara_media_generations").update({
       status: "failed", error_code: code,
-      provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null,
-    }).eq("id", imageGenId).eq("owner_user_id", request.ownerId);
-    await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
-    return { ok: false, code };
+      provider_diagnostic: reason.diagnostic,
+    }).eq("id", imageGenId).eq("owner_user_id", request.ownerId).eq("status", "processing").select("id").maybeSingle();
+    if (!failed.error && failed.data) await releaseReservationOnFailure(admin, request.ownerId, generationIdForLedger).catch(() => null);
+    return { ok: false, code: failed.error || !failed.data ? "image_submission_uncertain" : code };
   }
 }
 

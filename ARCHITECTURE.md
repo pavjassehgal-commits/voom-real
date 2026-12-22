@@ -546,5 +546,13 @@ Video start now holds unknown provider submissions as active queued jobs with
 reserved credits. Hard timeout cannot release that barrier. Accepted handles
 are conditionally re-recorded after a lost DB acknowledgement, and polling
 reasserts credit settlement; unknown provider expenditure is recorded separately
-from Voom credit state. Operator reconciliation, image handling and a complete
+from Voom credit state. Operator reconciliation, provider-spend races and a complete
 integrated recovery journey are still pending (see handover).
+
+Workflow image submissions now keep their active job and reserved credits if
+submission or delivery acknowledgement is uncertain; a stale processing image
+is not automatically retired and re-submitted. This is only an interim safety
+hold, not a complete recovery path. Local migration 0112 atomically attaches
+images against a pre-provider content-version and asset-path fence; uncertain
+reservations still need actionable reconciliation.
+See `handover/next-session.md`; do not deploy this incomplete candidate.

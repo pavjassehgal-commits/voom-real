@@ -462,10 +462,10 @@ test("5a. the retry policy (decideMediaStart) is explicit and idempotent", () =>
   assert.deepEqual(mediaMod.decideMediaStart({
     contentType: "reel", latest: { id: "gen-1", status: "generating", updatedAt: STALE_GEN_AT }, hasAsset: false, now: NOW,
   }), { kind: "advance", generationId: "gen-1" });
-  // Stale in-flight IMAGE: the dead synchronous attempt is retired and ONE fresh attempt starts.
+  // Age does not prove a synchronous image request failed; retain the barrier.
   assert.deepEqual(mediaMod.decideMediaStart({
     contentType: "post", latest: { id: "gen-1", status: "processing", updatedAt: STALE_GEN_AT }, hasAsset: false, now: NOW,
-  }), { kind: "start", token: "fresh", retireGenerationId: "gen-1" });
+  }), { kind: "exists" });
   // First run: the stable per-draft token (repeated clicks resolve to the same job).
   assert.deepEqual(mediaMod.decideMediaStart({ contentType: "reel", latest: null, hasAsset: false, now: NOW }),
     { kind: "start", token: "stable", retireGenerationId: null });

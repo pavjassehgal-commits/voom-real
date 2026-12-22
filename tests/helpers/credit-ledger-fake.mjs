@@ -66,7 +66,7 @@ export function createFakeCreditLedger(tables, options = {}) {
       const ownerId = args.p_owner_user_id;
       const generationId = args.p_generation_id;
       if (rows().some((row) => row.owner_user_id === ownerId && row.generation_id === generationId)) {
-        return { data: { ok: true, already: true, ...usage(ownerId) }, error: null };
+        return { data: { ok: true, already: true, starterFunded: false, ...usage(ownerId) }, error: null };
       }
       const before = usage(ownerId);
       if (before.remaining < Number(args.p_credits)) {
@@ -77,7 +77,7 @@ export function createFakeCreditLedger(tables, options = {}) {
         id: `ledger-${++seq}`, owner_user_id: ownerId, generation_id: generationId, media_type: args.p_media_type,
         credits: Number(args.p_credits), source: args.p_source, status: "reserved", created_at: stamp, updated_at: stamp,
       });
-      return { data: { ok: true, ...usage(ownerId) }, error: null };
+      return { data: { ok: true, starterFunded: false, ...usage(ownerId) }, error: null };
     }
     if (name === "refund_media_credits") {
       const row = findLive(args.p_owner_user_id, args.p_generation_id, ["reserved", "settled"]);

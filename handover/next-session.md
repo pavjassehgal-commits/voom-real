@@ -138,3 +138,71 @@ Video workflow wrapper now preserves reservations on thrown/uncertain/db-failure
 Tests: channel/approval PGlite 13/13; channel real-workflow 70/78 with eight named failures matching Production baseline. Coordinator 26/27, one `no mode` failure reproduced baseline (10/11 in DB subset); automation normalization 11/14, same three named failures reproduced baseline. Current combined automation/channel/video 60/63. Typecheck and changed-file ESLint pass (three pre-existing media unused warnings), `git diff --check` clean. No Production work, paid calls, shared migrations or historical replay.
 
 Local migration SHA256 at this checkpoint: 0109 `95d34df243bf164aed452ee793784db6a255a2ec43d9b687769a91b841dcb174`, 0110 `0c416a1aaabd76b8768c40fbdd6ea8a6e74cc817e7fdde7461554a1ca3350e89`, 0111 `bbbce7a5622ffe8647a009fc95ac2d3473bb71f281b4d9e246ec81772d7de4d9`. Recalculate after any edit.
+
+## 2026-12-21 continuation — partial image safety / wrapper tests
+
+Starting at `485284c`, uncommitted workspace changes add image provider-intent
+recording (`provider_status=submitting`), retain active image jobs and reserved
+credits on unknown submission/delivery, and refuse to retire a stale active
+image merely due to age. Definite provider refusals refund only after confirmed
+failure update. Usage for an unknown image response is `unknown`. Plan surfaces
+uncertain image jobs without offering another paid retry. These are interim
+safety holds, NOT complete: `putPostAsset` still lacks a customer-edit/asset
+compare-and-swap and atomic generation completion, so it can overwrite a newer
+customer asset or lose attachment acknowledgement. Unknown image and video
+reservations may remain held indefinitely because no operator reconciliation
+path exists. Standard Reel planning/base-image provider calls still happen
+before its active-job claim, and per-owner monthly provider-spend checks are not
+atomic. Lost usage-record writes, missing video handles, and orphan reservations
+also need recovery. No integrated first-plan-to-publication journey exists.
+
+Video wrapper behavior is tested with successful concurrent starts, known
+refusals, active conflict, unclassified errors, lost DB acknowledgement and
+thrown calls; only a known safe code refunds. The in-memory credit-ledger fake
+was updated to match the current SQL `starterFunded` return and entitlement
+state; its previously failing stale video suite now passes without changing the
+ledger or safety assertions. Image tests cover unknown/429/rejection and an
+hour-later retry with no second submission or charge. The existing waiting-media
+suite retains four previously reproduced baseline `db.rpc is not a function`
+failures. The new safety policy required changing two old tests that had assumed
+age meant an image was dead.
+
+Evidence: 113/113 combined workflow timeout, video generation/poller, slot
+recovery, and existing mocked rolling-plan/publishing suites; this is NOT the
+requested integrated full-service, multi-channel journey. Typecheck and
+changed-file ESLint pass, with three existing unused-variable warnings in
+`workflow/media.ts`; `git diff --check` clean. No full npm test or browser
+validation. No provider calls, real publishing, Production changes, shared
+migrations or customer-credit adjustments. Local SHA256 unchanged from 485284c:
+0109 `95d34df243bf164aed452ee793784db6a255a2ec43d9b687769a91b841dcb174`,
+0110 `0c416a1aaabd76b8768c40fbdd6ea8a6e74cc817e7fdde7461554a1ca3350e89`,
+0111 `bbbce7a5622ffe8647a009fc95ac2d3473bb71f281b4d9e246ec81772d7de4d9`.
+
+## 2026-12-21 continuation — atomic workflow image attachment (partial checkpoint)
+
+Local migration 0112 adds service-only atomic image completion. Before a paid
+image call, the workflow reads the draft content version and previous asset
+path. It uploads generation-specific bytes without linking them, then the RPC
+locks draft/generation/asset, checks both fences and commits attachment plus
+completion together. On rejection or ambiguous DB response the prior asset is
+left intact and the generation/credit hold remains. Replaying a committed RPC
+is idempotent even after a later customer replacement. It deliberately does not
+refund a conflicting or unknown delivery without reconciliation. Isolated
+PGlite tests exercise the actual workflow/provider seam, a customer upload
+while the provider runs, a customer text edit, replay, owner scoping and grants.
+
+`docs/marketing-recovery-migrations.md` documents 0109–0112, permissions,
+concurrency and rollback precautions; no migration was applied outside local
+PGlite. This does NOT resolve standard video pre-claim paid planning/base-image
+races, monthly provider-spend concurrency, the actionable operator path for
+uncertain submissions and reserved credits, or the integrated multi-channel
+first-plan-to-publication journey with failures. Do not treat this checkpoint as
+release-ready or independent acceptance. No customer credits were changed
+outside synthetic isolated tests. No real provider or publication was invoked.
+
+Test evidence: 31/31 combined image atomic/approval/channel/atomic video DB
+checks; 113/113 timeout, video generation and poller, plan-slot recovery, and
+existing mocked rolling-plan/publishing suites. The latter is not an integrated
+service journey. Typecheck and targeted ESLint pass (three existing media unused
+warnings), and git diff whitespace is clean. No browser or full npm test run.
+Migration 0112 SHA256: `426d322e4ba5f989d2b6e5625378f08411d0440333550c01cd4592a2abb611ab`.

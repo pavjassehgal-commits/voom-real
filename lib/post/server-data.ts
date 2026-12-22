@@ -770,6 +770,20 @@ export async function putPostAsset(
   }
 }
 
+/** Upload a generation-specific image object; attaching it is a separate atomic RPC. */
+export async function putWorkflowImageObject(
+  admin: AdminClient, ownerId: string, draftId: string, generationId: string,
+  input: { bytes: Uint8Array; mimeType: string; extension: "jpg" | "png" | "webp" },
+): Promise<string> {
+  const digest = createHash("sha256").update(input.bytes).digest("hex");
+  const key = createHash("sha256").update(`${generationId}:${digest}`).digest("hex").slice(0, 16);
+  const path = `${ownerId}/post-assets/${key}-${draftId}.${input.extension}`;
+  const { error } = await admin.storage.from(POST_ASSET_BUCKET)
+    .upload(path, input.bytes, { contentType: input.mimeType, upsert: true });
+  if (error) throw new IngestionFailure("storage_failure", "storage_upload");
+  return path;
+}
+
 /**
  * Uploads a validated standard MARA MP4 without linking its metadata row yet.
  * The caller completes the asset-row and generation-row writes together via

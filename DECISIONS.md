@@ -812,3 +812,22 @@ submit a replacement automatically. A confirmed provider handle is retried as
 a conditional database write and is safe to poll and settle idempotently; a
 missing handle still requires manual reconciliation. Explicit refusals retain
 existing refund behavior. This is local incomplete work, not release approval.
+
+## 2026-12-21 — Do not treat image worker age as proof of rejection
+
+A slow or interrupted synchronous image request may already have incurred
+provider spend. Record submission intent first, preserve its active-job and
+credit barrier on uncertain outcomes, and refund only an explicit provider
+refusal after the failure state is confirmed. This is an interim safety hold,
+not permission to leave credits reserved indefinitely: operator resolution,
+spend accounting and integrated acceptance remain open. Local migration 0112
+now adds atomic image attachment; its operator reconciliation remains open.
+No migration was applied and no hosted action was performed.
+
+## 2026-12-21 — Fence workflow image attachment
+
+The workflow captures draft version and previous asset path before the provider
+call. Local-only migration 0112 checks both under database locks, then attaches
+the generated image and completes its generation in one transaction. Replays
+after a lost acknowledgement cannot overwrite a later customer replacement.
+An uncertain result stays held for reconciliation; no credit adjustment is made.
