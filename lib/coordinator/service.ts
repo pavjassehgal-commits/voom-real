@@ -11,6 +11,7 @@ import { assertAutonomousWorkAllowed } from "@/lib/voom/automation-safety";
 import type { AdminClient } from "@/lib/post/server-data";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { SocialChannelReadiness } from "@/lib/social/readiness";
+import type { ActivePlanRead } from "@/lib/voom/workflow/read";
 import type { CoordinatorRunResult } from "./types";
 
 export interface CoordinatorRunOptions {
@@ -27,6 +28,8 @@ export interface CoordinatorRunOptions {
   channelReadiness?: Promise<SocialChannelReadiness[]>;
   /** Read-only UI path only: share the already owner-scoped business row. */
   uiBusiness?: Record<string, unknown>;
+  /** Read-only UI path only: share the request's active-plan read. */
+  activePlan?: Promise<ActivePlanRead>;
 }
 
 /**
@@ -56,6 +59,7 @@ export async function runCoordinatorForOwner(
     performanceReport: options.performanceReport,
     channelReadiness: options.channelReadiness,
     uiBusiness: trigger === "ui_read" ? options.uiBusiness : undefined,
+    activePlan: trigger === "ui_read" ? options.activePlan : undefined,
   });
 
   // Evaluate Needs

@@ -1,7 +1,7 @@
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { ensureWorkflowPlanHeader } from "./plan-header";
-import { resolveAutomatedPlanChannels, resolvePlanChannels } from "./channel-defaults";
+import { isCustomerFirstWeekRequest, resolveAutomatedPlanChannels, resolvePlanChannels, resolveRetainedPlanChannels } from "./channel-defaults";
 import { requirePlanChannelReadiness } from "./channel-readiness";
 import { normalizeWeeklyNote, planNoteWeek } from "./weekly-note";
 import { noteFromSummary } from "./weekly-note-service";
@@ -79,6 +79,8 @@ export const WORKFLOW_CONVERSATION_TITLE = "Voom marketing workflow";
 // Only these local evidence checks permit a fresh evergreen idea. A provider
 // or transport failure must never be mistaken for an evidence rejection.
 class TrendContentRejectedError extends Error {}
+/** A received answer that failed one of Voom's own content checks. */
+class ContentRejectedError extends Error {}
 
 export interface WorkflowRunInput {
   ownerId: string;
@@ -188,7 +190,7 @@ function ideaBasisFor(kind: "reviewed_trend" | "verified_trend", context: TrendP
 export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInput): Promise<RollingPlanResult> {
   const now = input.now ?? new Date();
   const { data: business } = await admin.from("businesses")
-    .select("id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,automation_paused_at,timezone,plan")
+    .select("id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,automation_paused_at,onboarding_completed,timezone,plan")
     .eq("owner_user_id", input.ownerId).maybeSingle();
   if (!business) throw new Error("business_not_found");
 
@@ -209,9 +211,16 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     return ensureRollingPlan({} as RollingPlanPorts, { now, timeZone, cadence, mode, goal: "", trigger });
   }
   const goal = String(business.main_goal ?? "Grow awareness");
-  const readiness = await requirePlanChannelReadiness(admin, input.ownerId);
-  const selectedChannels = (mode === "manual" ? resolvePlanChannels : resolveAutomatedPlanChannels)(
-    business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
+  const readiness = await requirePlanChannelReadiness(admin, input.ownerId, { businessId: String(business.id) });
+  // The customer's own choice, and the part of it that may receive new drafts:
+  // connected channels only, except for a Manual owner's explicit request and
+  // the customer's explicit first week during setup (drafts only).
+  const customerChannels = resolvePlanChannels(business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
+  const firstWeek = isCustomerFirstWeekRequest({ trigger, stage: input.stage,
+    onboardingCompleted: (business as { onboarding_completed?: unknown }).onboarding_completed,
+    automationPausedAt: (business as { automation_paused_at?: unknown }).automation_paused_at });
+  const selectedChannels = mode === "manual" || firstWeek ? customerChannels
+    : resolveAutomatedPlanChannels(business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
   // Read once before any workflow generation. A read failure must not become an empty kit.
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
@@ -234,7 +243,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   // pass their own gap dates instead.
   let creatableDates = input.creatableDates;
   if (creatableDates === undefined && input.targetDates === undefined) {
-    const state = await buildMarketingState(admin, input.ownerId, String(business.id), now);
+    const state = await buildMarketingState(admin, input.ownerId, String(business.id), now, { channelReadiness: Promise.resolve(readiness) });
     creatableDates = identifyCalendarGaps({ ...state, cadence }).map((gap) => gap.date);
   }
 
@@ -267,6 +276,8 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     mode,
     goal,
     selectedChannels,
+    retainedChannels: resolveRetainedPlanChannels(business.automation_plan_channel_opt_outs),
+    customerChannels,
     targetDates: input.targetDates,
     targetSlotKeys: input.targetSlotKeys,
     channelCoverage: input.channelCoverage,
@@ -1026,16 +1037,16 @@ export async function generateWorkflowPlannedContent(input: {
     const script = plan.script.map((line) => line.trim()).filter(Boolean);
     if (slot.channel === "linkedin") {
       if (!plan.caption.trim() || slot.format !== "text" || script.length || plan.description.trim() || plan.visualBrief.trim() || plan.hook.trim()
-        || plan.hashtags.length > 3 || composeLinkedInPlanText(plan).length > 3000) throw new Error("linkedin_text_invalid");
-    } else if (!plan.visualBrief.trim()) throw new Error("visual_brief_required");
-    if (slot.channel === "instagram" && plan.caption.length > 2200) throw new Error("caption_too_long");
+        || plan.hashtags.length > 3 || composeLinkedInPlanText(plan).length > 3000) throw new ContentRejectedError("linkedin_text_invalid");
+    } else if (!plan.visualBrief.trim()) throw new ContentRejectedError("visual_brief_required");
+    if (slot.channel === "instagram" && plan.caption.length > 2200) throw new ContentRejectedError("caption_too_long");
     if (slot.channel !== "instagram" && slot.channel !== "linkedin") {
       const minimumBeats = slot.channel === "youtube" && slot.format === "video" ? 4 : 3;
-      if (script.length < minimumBeats) throw new Error("native_video_outline_too_thin");
-      if (slot.channel === "youtube" && plan.description.trim().length < 20) throw new Error("youtube_description_required");
-      if (slot.channel === "youtube" && plan.concept.trim().length > 100) throw new Error("youtube_title_too_long");
+      if (script.length < minimumBeats) throw new ContentRejectedError("native_video_outline_too_thin");
+      if (slot.channel === "youtube" && plan.description.trim().length < 20) throw new ContentRejectedError("youtube_description_required");
+      if (slot.channel === "youtube" && plan.concept.trim().length > 100) throw new ContentRejectedError("youtube_title_too_long");
       if (slot.channel === "tiktok" && composeSocialVideoCaption({ ...plan, script }).length > 2200) {
-        throw new Error("tiktok_caption_too_long");
+        throw new ContentRejectedError("tiktok_caption_too_long");
       }
     }
     if (input.trendOpportunity) {
@@ -1067,9 +1078,9 @@ export async function generateWorkflowPlannedContent(input: {
       throw Object.assign(new Error("content_rate_limited"), { retryAfterSeconds: reason.retryAfterSeconds });
     }
     if (reason instanceof TrendContentRejectedError) throw reason;
-    const validationFailures = new Set(["linkedin_text_invalid", "visual_brief_required", "caption_too_long", "native_video_outline_too_thin", "youtube_description_required", "youtube_title_too_long", "tiktok_caption_too_long"]);
+    // Voom's own checks reject an answer that was received: a definite outcome.
     const outcome = reason instanceof AiError ? reason.outcome
-      : reason instanceof Error && validationFailures.has(reason.message) ? "definite" : "uncertain";
+      : reason instanceof ContentRejectedError ? "definite" : "uncertain";
     // Preserve the public failure code while retaining safe outcome information
     // for the durable receipt. Unexpected exceptions fail closed as uncertain.
     throw Object.assign(new Error("content_generation_failed"), { outcome });

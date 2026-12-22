@@ -170,6 +170,13 @@ export interface RollingPlanInput {
   horizonDays?: number;
   /** Saved selected social channels. `[]` is an intentional no-selection state. */
   selectedChannels?: PlanChannel[];
+  /**
+   * Channels whose existing drafts stay in the plan even while they receive no
+   * new work (for example a disconnected account). Defaults to selectedChannels.
+   */
+  retainedChannels?: PlanChannel[];
+  /** The customer's own channel choice, stored on the plan header. Defaults to selectedChannels. */
+  customerChannels?: PlanChannel[];
   /** Existing plan assignments, used to preserve and balance prior work. */
   existingAssignments?: ExistingPlanAssignment[];
   /** Other channel commitments in the coordinator's authoritative horizon. */
@@ -228,7 +235,7 @@ export interface RollingPlanResult {
   mode: AutomationModeValue;
   trigger: WorkflowTrigger;
   stage: WorkflowStage;
-  blockedReason: "no_supported_social_channels_selected" | null;
+  blockedReason: "no_supported_social_channels_selected" | "no_connected_social_channels" | null;
   plan: {
     cadence: Cadence;
     timeZone: string;
@@ -261,6 +268,7 @@ export function buildSlots(input: RollingPlanInput): PlanSlot[] {
     dates,
     today,
     selectedChannels,
+    retainedChannels: input.retainedChannels,
     existing: input.existingAssignments,
     coverage: input.channelCoverage,
   });
@@ -320,21 +328,24 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
   const validFrom = baseDates[0] ?? today;
   const validUntil = baseDates.at(-1) ?? today;
   const selectedChannels = normalizeInputChannels(input.selectedChannels);
+  const retainedChannels = input.retainedChannels === undefined ? selectedChannels : normalizeInputChannels(input.retainedChannels);
+  const customerChannels = input.customerChannels === undefined ? selectedChannels : normalizeInputChannels(input.customerChannels);
 
-  // With no channels, don't invent Instagram work. Existing future unexecuted
-  // drafts are safely detached from an active plan so the read model does not
-  // keep presenting work on a channel the owner no longer selected.
+  // With no plannable channel, don't invent Instagram work. Drafts on a channel
+  // the owner opted out of are safely detached; drafts on a channel that is only
+  // disconnected stay in the plan and wait for it to return.
   let planId: string | null;
   if (!selectedChannels.length) {
     planId = await ports.getActivePlan?.() ?? null;
     result.planId = planId;
     if (planId) {
-      await ports.ensurePlan({ validFrom, validUntil, cadence: input.cadence, goal: input.goal, selectedChannels: [] });
+      await ports.ensurePlan({ validFrom, validUntil, cadence: input.cadence, goal: input.goal, selectedChannels: customerChannels });
       const existing = await ports.listItems(planId);
       const reconciliation = planChannelAssignments({
         dates: baseDates,
         today,
         selectedChannels,
+        retainedChannels,
         existing,
         coverage: input.channelCoverage,
       });
@@ -344,11 +355,11 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
         await ports.detachDrafts(planId, reconciliation.detachDraftIds);
         retainedItems = await ports.listItems(planId);
       }
-      // Keep the stored read model aligned with the surviving protected work;
+      // Keep the stored read model aligned with the surviving work;
       // an empty selected-channel set must not leave stale plan cards behind.
       await ports.savePlanItems(planId, retainedItems);
     }
-    result.blockedReason = "no_supported_social_channels_selected";
+    result.blockedReason = customerChannels.length ? "no_connected_social_channels" : "no_supported_social_channels_selected";
     return result;
   }
 
@@ -357,7 +368,7 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     validUntil,
     cadence: input.cadence,
     goal: input.goal,
-    selectedChannels,
+    selectedChannels: customerChannels,
   });
   result.planId = planId;
 
@@ -366,6 +377,7 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     dates: baseDates,
     today,
     selectedChannels,
+    retainedChannels,
     existing: initialItems,
     coverage: input.channelCoverage,
   });
@@ -382,6 +394,7 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
   const slots = buildSlots({
     ...input,
     selectedChannels,
+    retainedChannels,
     existingAssignments: existingItems,
     channelCoverage: input.channelCoverage,
   });
@@ -500,6 +513,9 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     // workspace and explicit, account/version-bound approval. None enters
     // Instagram media generation or automatic approval from this workflow.
     if (slot.channel !== "instagram") continue;
+    // A paused channel's draft stays in the plan, but starts no media, approval
+    // or scheduling until the channel can be used again.
+    if (!selectedChannels.includes(slot.channel)) continue;
 
     // Assisted deliberately remains planning-only for paid media, but its
     // normal scheduled/Replenish workflow must still hand the finished draft

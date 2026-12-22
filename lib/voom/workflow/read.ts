@@ -312,6 +312,19 @@ export function filterApprovalActionsForCurrentWorkflow<
   });
 }
 
+export interface ActivePlanRead {
+  data: { id: unknown; business_goal: unknown; valid_from: unknown; valid_until: unknown; status: unknown; created_at: unknown } | null;
+}
+
+/** The one active plan row, with every column the snapshot and the coordinator use. */
+export async function readActivePlanRow(admin: AdminClient, ownerId: string): Promise<ActivePlanRead> {
+  const { data } = await admin.from("marketing_plans")
+    .select("id,business_goal,valid_from,valid_until,status,created_at")
+    .eq("owner_user_id", ownerId).eq("status", "active")
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return { data };
+}
+
 /**
  * Loads the ONE executable workflow snapshot for the ACTIVE rolling horizon.
  *
@@ -328,6 +341,8 @@ export async function loadWorkflowSnapshot(
     horizonDays?: number;
     channelReadiness?: Promise<SocialChannelReadiness[]>;
     instagramConnection?: Promise<InstagramConnectionView>;
+    /** Optional already-started owner-scoped read of the active plan row, shared within one request. */
+    activePlan?: Promise<ActivePlanRead>;
     /**
      * Optional already-read `businesses` row (owner-scoped). Callers that hold
      * the owner's business record pass it in so one navigation request reads it
@@ -351,10 +366,7 @@ export async function loadWorkflowSnapshot(
       ? Promise.resolve({ data: options.business })
       : admin.from("businesses")
           .select("content_frequency,automation_level,timezone,plan,preferred_channels,automation_plan_channel_opt_outs").eq("owner_user_id", ownerId).maybeSingle(),
-    admin.from("marketing_plans")
-      .select("id,business_goal,valid_from,valid_until")
-      .eq("owner_user_id", ownerId).eq("status", "active")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    options.activePlan ?? readActivePlanRow(admin, ownerId),
     (options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId)).catch(() => null),
   ]);
   const business = businessRead.data;
@@ -410,15 +422,14 @@ export async function loadWorkflowSnapshot(
   const youtubeIds = rows.filter((row) => pairForDraftRow(row)?.channel === "youtube").map((row) => String(row.id));
   const tiktokIds = rows.filter((row) => pairForDraftRow(row)?.channel === "tiktok").map((row) => String(row.id));
   const linkedinIds = rows.filter((row) => pairForDraftRow(row)?.channel === "linkedin").map((row) => String(row.id));
-  const [assets, generations, instagramQueue, calendar, approvals, productionActions, youtubeQueue, tiktokQueue, linkedinQueue, instagramConnection, postOnceStates] = await Promise.all([
+  const [assets, generations, instagramQueue, calendar, openActions, youtubeQueue, tiktokQueue, linkedinQueue, instagramConnection, postOnceStates] = await Promise.all([
     admin.from("post_draft_assets").select("draft_id,mime_type,origin,storage_path,display_name,status").eq("owner_user_id", ownerId).in("draft_id", ids),
     admin.from("mara_media_generations").select("draft_id,status,media_type,error_code,provider_status,provider_job_id,created_at,updated_at").eq("owner_user_id", ownerId).in("draft_id", ids).order("updated_at", { ascending: true }),
     admin.from("instagram_publish_queue").select("draft_id,status,instagram_media_id,failure_message,scheduled_at").eq("owner_user_id", ownerId).in("draft_id", ids),
     admin.from("content_calendar_items").select("id,source_draft_id").eq("owner_user_id", ownerId).in("source_draft_id", ids),
-    admin.from("mara_pending_actions").select("id,sanitized_arguments,status")
-      .eq("owner_user_id", ownerId).eq("tool_name", "propose_calendar_item").in("status", ["pending", "failed"]),
-    admin.from("mara_pending_actions").select("id,new_value,sanitized_arguments,status,updated_at")
-      .eq("owner_user_id", ownerId).eq("tool_name", "choose_reel_production").in("status", ["pending", "failed"])
+    // Open approval cards and reel-production choices, in one read.
+    admin.from("mara_pending_actions").select("id,tool_name,new_value,sanitized_arguments,status,updated_at")
+      .eq("owner_user_id", ownerId).in("tool_name", ["propose_calendar_item", "choose_reel_production"]).in("status", ["pending", "failed"])
       .order("updated_at", { ascending: true }),
     getYouTubeQueueItemsForDrafts(admin, ownerId, youtubeIds),
     getTikTokQueueItemsForDrafts(admin, ownerId, tiktokIds),
@@ -441,7 +452,7 @@ export async function loadWorkflowSnapshot(
       published_at: detail.publishedAt ?? existing?.published_at ?? null,
     } as NonNullable<ReturnType<typeof tiktokQueue.get>>);
   }
-  if (assets.error || generations.error || instagramQueue.error || calendar.error || approvals.error || productionActions.error || linkedinQueue.error) {
+  if (assets.error || generations.error || instagramQueue.error || calendar.error || openActions.error || linkedinQueue.error) {
     throw new Error("workflow_snapshot_read_failed");
   }
 
@@ -471,14 +482,16 @@ export async function loadWorkflowSnapshot(
   const calendarRows = (calendar.data ?? []) as Array<{ id: string; source_draft_id: string }>;
   const calendarIds = new Map<string, string>(calendarRows.map((row) => [String(row.source_draft_id), String(row.id)]));
   const approvalIds = new Map<string, string>();
-  for (const row of approvals.data ?? []) {
+  for (const row of openActions.data ?? []) {
+    if (row.tool_name !== "propose_calendar_item") continue;
     const draftId = (row.sanitized_arguments as { sourceDraftId?: unknown } | null)?.sourceDraftId;
     if (typeof draftId === "string") approvalIds.set(draftId, String(row.id));
   }
   // The newest open reel-production action per draft carries its live state.
   interface ProductionActionRow { id: string; new_value?: Record<string, unknown> | null; sanitized_arguments?: Record<string, unknown> | null; status: string }
   const productionByDraft = new Map<string, ProductionActionRow>();
-  for (const row of productionActions.data ?? []) {
+  for (const row of openActions.data ?? []) {
+    if (row.tool_name !== "choose_reel_production") continue;
     const value = (row.new_value ?? row.sanitized_arguments ?? null) as { draftId?: unknown } | null;
     const draftId = typeof value?.draftId === "string" ? value.draftId : null;
     if (draftId) productionByDraft.set(draftId, row);

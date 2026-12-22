@@ -180,7 +180,7 @@ flag loses safety evidence and does not undo a provider job or credit change.
 
 ## 0115 — slot-local definite recovery (unapplied local correction)
 
-SHA-256 `242fa330b77f032f3046231a284c53ca2a04ae105469c59f3626e95848820707`.
+SHA-256 `a9d34077d7c02e214dfb5437f31609e983591630cc9d57445ac2c0abea9eebc5`.
 Keeps 429 owner-wide cooldown separate from `slot_wait`, bounds definite slot
 attempts at three, and never automatically releases an uncertain receipt. The
 lease and business row locks fence transitions. The authenticated owner can
@@ -197,6 +197,8 @@ can still submit. Network timeouts, age, or lease expiry are not evidence. A
 false result, error, or lost acknowledgement requires read-back and fresh
 reconciliation, never blind retry. The audit table has RLS and service-role
 access only; function execution is revoked from PUBLIC, anon and authenticated.
+Both audit tables (0115 and 0116) are append-only for the server role: SELECT and
+INSERT only, with every default privilege revoked first.
 
 Rollback requires stopping workers and operators, retaining audit/evidence and
 inventorying `slot_wait`, `exhausted` and `uncertain` rows. Resolve or explicitly
@@ -206,7 +208,7 @@ Native multi-connection race verification and coordinated cutover are required.
 
 ## 0116 — refunded video-planning recovery (unapplied local correction)
 
-SHA-256 `eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6`.
+SHA-256 `64737cd38d7af6c6e00a2c22bd03012b0874b21837388b65311baa8caba3c393`.
 Only definite planning failures marked after this migration and confirmed refunded can be retried;
 transport/5xx outcomes are not marked, and no historical generation is marked. A 60-second persisted delay and three
 failures bound retries. The business lock in the replacement 0113 preparation

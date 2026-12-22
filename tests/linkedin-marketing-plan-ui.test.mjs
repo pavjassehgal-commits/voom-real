@@ -5,7 +5,7 @@ import { documentFrom, importApp, measureRenderedPages, react, withClientBundle 
 import { buildClientBundle } from "./helpers/client-bundle.mjs";
 const {renderToString}=await import("react-dom/server");
 const {createElement:h}=react;
-const {PlanWorkspace}=await importApp("components/voom/operating/PlanWorkspace.tsx");
+const {PlanWorkspace,PlanOutcomeNotice}=await importApp("components/voom/operating/PlanWorkspace.tsx");
 const {LinkedInWorkspace}=await importApp("components/voom/linkedin/LinkedInWorkspace.tsx");
 const {ModalProvider}=await importApp("lib/voom/modal.tsx");
 const {VoomProvider}=await importApp("lib/voom/store.tsx");
@@ -60,12 +60,21 @@ test("Marketing Plan shows disconnected LinkedIn text and opens the same draft f
  })()`})));
  for(const result of results){
   assert.equal(result.evaluateError,null,JSON.stringify(result.consoleMessages));
-  assert.equal(result.evaluate.filter,'linkedin');assert.match(result.evaluate.text,/LinkedIn ideas can be planned while disconnected/);
+  assert.equal(result.evaluate.filter,'linkedin');assert.match(result.evaluate.text,/Your LinkedIn posts stay in the plan\. New ones are added automatically once LinkedIn is connected\./);
+  assert.doesNotMatch(result.evaluate.text,/can be planned while disconnected/,'an automated mode never promises disconnected planning');
   assert.match(result.evaluate.dialog,/Personal-profile text post/);assert.equal(result.evaluate.href,`/app/linkedin?draft=${DRAFT}`);
   assert.equal(result.evaluate.mediaButton,false);assert.deepEqual(result.evaluate.writes,[]);
   assert.ok(result.documentScrollWidth<=result.innerWidth+1,JSON.stringify(result.overflowing));
   assert.deepEqual(result.consoleMessages.filter(m=>m.level==='error'||m.level==='exception'),[]);
  }
+});
+
+test("the disconnected notices match what each mode does and never suggest that posts were lost",()=>{
+ const manual=renderToString(h(ModalProvider,null,h(PlanWorkspace,{...props,initial:{...props.initial,mode:'manual'}})));
+ assert.match(manual,/LinkedIn ideas can be planned while disconnected/);
+ const notice=renderToString(h(PlanOutcomeNotice,{error:'',outcome:{state:'no_connected_social_channels',added:0,horizonStart:null,horizonEnd:null,addedChannelFormats:[]}}));
+ assert.match(notice,/Nothing new was planned: none of your channels is connected/);
+ assert.match(notice,/posts already in your plan are still here/);assert.match(notice,/href="\/app\/connections"/);
 });
 
 test("LinkedIn draft deep link loads saved text and future time without implicitly granting consent",async()=>{

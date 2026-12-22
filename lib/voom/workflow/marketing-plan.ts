@@ -7,6 +7,7 @@ export type PlanReplenishState =
   | "added"
   | "already_up_to_date"
   | "no_supported_social_channels_selected"
+  | "no_connected_social_channels"
   | "failed";
 
 export interface PlanReplenishOutcome {
@@ -87,9 +88,9 @@ export function planReplenishOutcome(
   const horizonStart = run.plan?.validFrom ?? snapshot.today;
   const horizonEnd = run.plan?.validUntil ?? snapshot.planValidUntil;
 
-  if (run.blockedReason === "no_supported_social_channels_selected") {
+  if (run.blockedReason) {
     return {
-      state: "no_supported_social_channels_selected",
+      state: run.blockedReason,
       added: 0,
       horizonStart,
       horizonEnd,

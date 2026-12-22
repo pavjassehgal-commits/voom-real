@@ -6,13 +6,14 @@ import { accountTimezone, addDays, isoToLocalDate, localDate, localToUtcIso } fr
 import { cadenceAnchorDate, normalizeCadence, slotDates, type ContentType } from "@/lib/voom/cadence";
 import { effectiveAutomationMode } from "@/lib/voom/automation-safety";
 import { requirePlanChannelReadiness } from "@/lib/voom/workflow/channel-readiness";
-import { resolveAutomatedPlanChannels, resolvePlanChannels } from "@/lib/voom/workflow/channel-defaults";
+import { resolveAutomatedPlanChannels, resolvePlanChannels, resolveRetainedPlanChannels } from "@/lib/voom/workflow/channel-defaults";
 import { normalizePlan, canUseAutopilot, canGenerateExplicitMedia } from "@/lib/billing/plans";
 import { getCreditSummary } from "@/lib/billing/ledger";
 import { loadPerformancePlanContext } from "@/lib/performance/data";
 import { buildPerformancePlanContext } from "@/lib/performance/plan-context";
 import type { PerformanceReport } from "@/lib/performance/insights";
 import type { SocialChannelReadiness } from "@/lib/social/readiness";
+import type { ActivePlanRead } from "@/lib/voom/workflow/read";
 import type {
   AuthoritativeMarketingState,
   CalendarCommitment,
@@ -47,7 +48,7 @@ export async function buildMarketingState(
    * performance data is read once; the derived state is identical. Omitted
    * (cron, API routes) the report is read here exactly as before.
    */
-  options: { performanceReport?: PerformanceReport | Promise<PerformanceReport>; channelReadiness?: Promise<SocialChannelReadiness[]>; uiBusiness?: Record<string, unknown> } = {},
+  options: { performanceReport?: PerformanceReport | Promise<PerformanceReport>; channelReadiness?: Promise<SocialChannelReadiness[]>; uiBusiness?: Record<string, unknown>; activePlan?: Promise<ActivePlanRead> } = {},
 ): Promise<AuthoritativeMarketingState> {
   let businessQuery = admin.from("businesses")
     .select("id,owner_user_id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,timezone,plan,allow_automatic_paid_media")
@@ -94,7 +95,7 @@ export async function buildMarketingState(
   // and lifecycle-email follow-ups live in their own async helpers so their
   // internal follow-up queries overlap this wave too. Nothing about the data,
   // the filters or the derived state changes — only the await order.
-  const readinessPromise = options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId);
+  const readinessPromise = options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId, { businessId: String(businessRow.id) });
   const creditSummaryPromise = getCreditSummary(admin, ownerId, planId, now)
     .catch(() => ({ allowance: 0, additional: 0, used: 0, remaining: 0, starterRemaining:0, starterEligible:false, imageRemaining:0 }));
   const perfContextPromise = (async () => {
@@ -106,7 +107,7 @@ export async function buildMarketingState(
       return undefined;
     }
   })();
-  const activePlanPromise = admin.from("marketing_plans")
+  const activePlanPromise = options.activePlan ?? admin.from("marketing_plans")
     .select("id,business_goal,valid_from,valid_until,status,created_at")
     .eq("owner_user_id", ownerId)
     .eq("status", "active")
@@ -412,6 +413,7 @@ export async function buildMarketingState(
         businessRow.preferred_channels, businessRow.automation_plan_channel_opt_outs, readiness),
       ...(Array.isArray(businessRow.preferred_channels) ? businessRow.preferred_channels.filter((value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "email") : []),
     ],
+    retainedChannels: resolveRetainedPlanChannels(businessRow.automation_plan_channel_opt_outs),
     contentFrequency: String(businessRow.content_frequency ?? "3x_week"),
     automationLevel: mode,
     timezone: tz,

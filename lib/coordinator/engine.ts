@@ -335,12 +335,13 @@ export function failedPublishDates(state: AuthoritativeMarketingState): Set<stri
 
 /**
  * Whether a commitment fills its date for cadence purposes. Failed/rejected
- * work never does. An unexecuted proposal on a channel the owner no longer
- * selects does not either: the planner detaches it and it can never publish.
+ * work never does. An unexecuted proposal on a channel the owner opted out of
+ * does not either: the planner detaches it and it can never publish. One on a
+ * channel that is only disconnected still counts, so its date is not refilled.
  * Anything approved, queued or published counts on any channel.
  */
 function coverageRule(state: AuthoritativeMarketingState): (c: CalendarCommitment) => boolean {
-  const preferred = state.business?.preferredChannels;
+  const preferred = state.business?.retainedChannels ?? state.business?.preferredChannels;
   const selected = Array.isArray(preferred) ? new Set<string>(normalizeSelectedSocialChannels(preferred)) : null;
   return (c) => {
     if (c.status === "failed") return false;

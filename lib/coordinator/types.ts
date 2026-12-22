@@ -29,7 +29,10 @@ export interface MarketingStateBusinessProfile {
   targetCustomer: string[];
   mainGoal: string;
   brandPersonality: string[];
+  /** Channels that may receive new work now. */
   preferredChannels: string[];
+  /** Channels whose existing drafts still fill their dates (not opted out). Defaults to preferredChannels. */
+  retainedChannels?: string[];
   contentFrequency: string;
   automationLevel: AutomationModeValue;
   timezone: string;

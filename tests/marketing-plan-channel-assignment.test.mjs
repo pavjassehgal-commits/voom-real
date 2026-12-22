@@ -9,6 +9,9 @@ import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planSlotLeaseRpc } from "./helpers/plan-slot-leases.mjs";
+import { SYNTHETIC_CHANNEL_ENV, changePreferredChannels, connectionRows, migratedOptOuts } from "./helpers/channel-connections.mjs";
+
+Object.assign(process.env, SYNTHETIC_CHANNEL_ENV);
 
 const channels = await import("../lib/social/channels.ts");
 const planningChannels = await import("../lib/voom/workflow/channels.ts");
@@ -267,6 +270,7 @@ function businessRow(preferredChannels, overrides = {}) {
     main_goal: "Grow useful awareness",
     brand_personality: ["Clear", "Practical"],
     preferred_channels: preferredChannels,
+    automation_plan_channel_opt_outs: migratedOptOuts(preferredChannels),
     content_frequency: "daily",
     automation_level: "assisted",
     timezone: TZ,
@@ -300,7 +304,8 @@ function structuredProvider(captured = []) {
   };
 }
 
-function adminSeed({ preferredChannels, drafts = [], plans = [], businessOverrides = {} }) {
+/** Automated planning needs a usable connection, so every chosen channel has one unless a test says otherwise. */
+function adminSeed({ preferredChannels, connected = preferredChannels, drafts = [], plans = [], businessOverrides = {} }) {
   return {
     businesses: [businessRow(preferredChannels, businessOverrides)],
     marketing_plans: plans,
@@ -319,6 +324,7 @@ function adminSeed({ preferredChannels, drafts = [], plans = [], businessOverrid
     contacts: [],
     voom_email_flows: [],
     voom_credit_ledger: [],
+    ...connectionRows(OWNER, connected),
   };
 }
 
@@ -369,7 +375,7 @@ test("LinkedIn plans are owner-scoped, idempotent and never auto-approved or que
     }
     const again = await service.runOwnerWorkflow(admin,input);
     assert.equal(again.created,0);assert.equal(again.reused,7);
-    assert.ok(!admin.reads.includes("linkedin_connections"),"connection is not planning eligibility");
+    assert.ok(!admin.writes.some(w=>/_connections$/.test(w.table)),"planning never changes a connection");
     assert.ok(!admin.writes.some(w=>/publish_queue|media_generations|pending_actions|content_calendar/.test(w.table)),"no execution side effects");
     const snapshot = await workflowRead.loadWorkflowSnapshot(admin,OWNER,{now:NOW});
     assert.equal(snapshot.items.length,7);
@@ -412,7 +418,8 @@ test("LinkedIn queue truth and owner isolation survive readback and preference c
   assert.deepEqual(snapshot.items.map(i=>i.status),["scheduled","publishing","publishing","failed","published","failed","failed"]);
   assert.equal(snapshot.items.find(i=>i.queueStatus==="uncertain").statusLabel,"Check LinkedIn — result unknown");
   assert.equal(snapshot.items[0].queueStatus,"scheduled","another owner's row cannot override status");
-  admin.tables.get("businesses")[0].preferred_channels=["YouTube"];
+  changePreferredChannels(admin.tables.get("businesses")[0],["YouTube"]);
+  admin.tables.set("youtube_connections",connectionRows(OWNER,["youtube"]).youtube_connections);
   const before=drafts.map(d=>[d.id,d.content,d.source_plan_item_key]);
   const rerun=await service.runOwnerWorkflow(admin,{...input,planningDeps:{provider:structuredProvider()}});
   assert.equal(rerun.created,0,"provider-owned LinkedIn work is retained even when preferences change");
@@ -554,9 +561,11 @@ test("coordinator channel coverage biases balance without filling already-covere
 
 test("real workflow persists actual selected channels and native keys, plans while disconnected, and reads back idempotently", async () => {
   const captured = [];
-  const admin = createMemoryAdmin(adminSeed({ preferredChannels: ["YouTube", "TikTok"] }));
+  // The customer's own first week during setup: the one automated-mode plan that
+  // may use chosen channels before any account is connected.
+  const admin = createMemoryAdmin(adminSeed({ preferredChannels: ["YouTube", "TikTok"], connected: [], businessOverrides: { onboarding_completed: false } }));
   const planningDeps = { provider: structuredProvider(captured), performanceContext: async () => null };
-  const input = { ownerId: OWNER, now: NOW, trigger: "replenish", planningDeps };
+  const input = { ownerId: OWNER, now: NOW, trigger: "replenish", stage: "planning_only", planningDeps };
 
   const first = await service.runOwnerWorkflow(admin, input);
   assert.equal(first.created, 7);
@@ -626,7 +635,7 @@ test("a connected operational channel joins future plans by default and opt-out 
   Object.assign(process.env, env);
   t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
   const seed = adminSeed({ preferredChannels: ["Instagram"], businessOverrides: { automation_plan_channel_opt_outs: [] } });
-  seed.tiktok_connections = [{owner_user_id:OWNER,status:"connected",scopes:["video.publish"]}];
+  Object.assign(seed, connectionRows(OWNER, ["instagram", "tiktok"]));
   const admin = createMemoryAdmin(seed);
   const planningDeps = {provider:structuredProvider(),performanceContext:async()=>null};
   const first = await service.runOwnerWorkflow(admin, {ownerId:OWNER,now:NOW,trigger:"replenish",planningDeps});
@@ -671,7 +680,7 @@ test("preference changes detach only unexecuted drafts and never relabel protect
   protectedDraft.status = "approved";
   const detachedCandidates = tikTokDrafts.slice(1);
 
-  admin.tables.get("businesses")[0].preferred_channels = ["YouTube"];
+  changePreferredChannels(admin.tables.get("businesses")[0], ["YouTube"]);
   const changed = await service.runOwnerWorkflow(admin, { ownerId: OWNER, now: NOW, trigger: "replenish", planningDeps });
   assert.equal(changed.blockedReason, null);
   assert.equal(admin.tables.get("marketing_plans")[0].selected_channels.join(","), "YouTube");

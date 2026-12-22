@@ -33,8 +33,9 @@ create table public.video_plan_reconciliation_audit(
  unique(owner_user_id,generation_id)
 );
 alter table public.video_plan_reconciliation_audit enable row level security;
-revoke all on public.video_plan_reconciliation_audit from public,anon,authenticated;
-grant select on public.video_plan_reconciliation_audit to service_role;
+-- Append-only for every operational role: default privileges may grant more.
+revoke all on public.video_plan_reconciliation_audit from public,anon,authenticated,service_role;
+grant select,insert on public.video_plan_reconciliation_audit to service_role;
 create function public.release_uncertain_video_plan(p_owner uuid,p_generation uuid,p_expected_updated_at timestamptz,p_operator_ref text,p_evidence_ref text,p_evidence_kind text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare g public.mara_media_generations;

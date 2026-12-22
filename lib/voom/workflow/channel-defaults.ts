@@ -27,3 +27,26 @@ export function resolveAutomatedPlanChannels(
   return resolvePlanChannels(preferred, optOuts, readiness)
     .filter((channel) => readiness.some((entry) => entry.channel === channel && entry.connected && entry.configured));
 }
+
+/**
+ * Channels whose existing drafts stay in the plan: everything the customer has
+ * not explicitly opted out of. Deselecting a channel is recorded as an opt-out
+ * by the database (migration 0111), so a disconnected, expired or unconfigured
+ * channel pauses new automatic work but never removes drafts from the plan.
+ */
+export function resolveRetainedPlanChannels(optOuts: unknown): PlanChannel[] {
+  const excluded = new Set(normalizeSelectedSocialChannels(optOuts));
+  return PLAN_CHANNELS.filter((channel) => !excluded.has(channel));
+}
+
+/**
+ * The one exception to connected-only planning: the customer's own click on
+ * "build my first week" during setup. It creates drafts only (planning_only),
+ * and is derived from the saved business row, never from a request field.
+ */
+export function isCustomerFirstWeekRequest(input: {
+  trigger: string; stage?: string; onboardingCompleted: unknown; automationPausedAt?: unknown;
+}): boolean {
+  return input.trigger === "replenish" && input.stage === "planning_only"
+    && input.onboardingCompleted === false && !input.automationPausedAt;
+}

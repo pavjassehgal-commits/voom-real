@@ -290,3 +290,20 @@ test("loadPerformanceReport itself stays parallel and dedupe-safe", async () => 
   const publishedOp = trace.ops.find((op) => op.label === "rest:instagram_publish_queue");
   assert.ok(overlaps(snapshotOp, publishedOp), "independent performance reads stopped overlapping");
 });
+
+test("the same budgets hold with every channel route configured, as in Production", async (t) => {
+  const { SYNTHETIC_CHANNEL_ENV } = await import("./helpers/channel-connections.mjs");
+  const env = { ...SYNTHETIC_CHANNEL_ENV, POSTONCE_TIKTOK_ADAPTER_ENABLED: "true", POSTONCE_TIKTOK_ROUTING_ENABLED: "true",
+    POSTONCE_API_KEY: ["po", "live", "synthetic_not_real"].join("_"), POSTONCE_EXTERNAL_ID_SECRET: "s".repeat(48),
+    POSTONCE_CONNECT_REDIRECT_URL: "https://example.invalid/api/integrations/postonce/callback" };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  const { trace } = await measure(todayRequest);
+  assert.ok(trace.ops.some((op) => op.label === "rest:postonce_tiktok_connections"), "the PostOnce route is really read");
+  assert.ok(trace.ops.length < 40, `${trace.ops.length} round trips for one logical read`);
+  assert.ok(trace.criticalPathRtts <= 12, `critical path ${trace.criticalPathRtts.toFixed(1)}`);
+  const coordService = await import("@/lib/coordinator/service");
+  const run = await measure(() => coordService.runCoordinatorForOwner(scenario().admin, OWNER_A, "biz-1", { trigger: "ui_read" }));
+  assert.ok(run.trace.criticalPathRtts <= 6, `coordinator critical path ${run.trace.criticalPathRtts.toFixed(1)}`);
+});

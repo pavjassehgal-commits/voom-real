@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "codex/marketing-recovery-corrective": false,
       "codex/tiktok-icon-consistency": false,
       "codex/transactional-customer-email": false,
       "codex/linkedin-production-release": false,

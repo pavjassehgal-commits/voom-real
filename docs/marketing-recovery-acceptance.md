@@ -108,8 +108,8 @@ bbbce7a5622ffe8647a009fc95ac2d3473bb71f281b4d9e246ec81772d7de4d9  0111_plan_chan
 ## Corrective migrations and preliminary local evidence — NOT final acceptance
 
 ```
-242fa330b77f032f3046231a284c53ca2a04ae105469c59f3626e95848820707  0115_plan_slot_definite_recovery.sql
-eee7f75e0730f17f711eb29a561c6bf5b1122f2c8b6d83195cd6e549db004ad6  0116_video_planning_recovery.sql
+a9d34077d7c02e214dfb5437f31609e983591630cc9d57445ac2c0abea9eebc5  0115_plan_slot_definite_recovery.sql
+64737cd38d7af6c6e00a2c22bd03012b0874b21837388b65311baa8caba3c393  0116_video_planning_recovery.sql
 ```
 
 Permissions, operator evidence, rollback and native concurrency requirements are

@@ -7,7 +7,7 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import {
   filterApprovalActionsForCurrentWorkflow,
-  loadWorkflowSnapshot,
+  loadWorkflowSnapshot, readActivePlanRow,
   todaySummary,
 } from "@/lib/voom/workflow/read";
 import { runCoordinatorForOwner } from "@/lib/coordinator/service";
@@ -48,16 +48,18 @@ export const getOperatingData = cache(async () => {
   const performancePromise = loadPerformanceReport(db, user.id);
   // Share the same owner-scoped readiness snapshot across the two consumers.
   const instagramConnection = getInstagramConnection(admin, user.id, true);
-  const channelReadiness = requirePlanChannelReadiness(admin, user.id, { instagramConnection });
+  const channelReadiness = requirePlanChannelReadiness(admin, user.id, { instagramConnection, businessId: business.id });
+  const activePlan = readActivePlanRow(admin, user.id);
 
   const [snapshot, coordinator, actions] = await Promise.all([
-    loadWorkflowSnapshot(admin, user.id, { business, channelReadiness, instagramConnection }),
+    loadWorkflowSnapshot(admin, user.id, { business, channelReadiness, instagramConnection, activePlan }),
     (async () => {
       try {
         const res = await runCoordinatorForOwner(admin, user.id, business.id, {
           trigger: "ui_read",
           performanceReport: performancePromise,
           channelReadiness,
+          activePlan,
           uiBusiness: business as unknown as Record<string, unknown>,
         });
         return res.evaluation;

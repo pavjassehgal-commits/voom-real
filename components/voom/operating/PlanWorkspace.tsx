@@ -129,7 +129,7 @@ export function PlanWorkspace({
     setBusy(true); setError(""); setSpendNotice(""); setOutcome(null);
     try {
       const response = await fetch("/api/plan", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only", weeklyNoteWeek: noteReady, retryExhausted }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-VOOM-Owner": ownerId }, body: JSON.stringify({ cadence: next, stage: "planning_only", weeklyNoteWeek: noteReady, ...(retryExhausted ? { retryExhausted: true } : {}) }),
       });
       const body = await response.json() as {
         snapshot?: WorkflowSnapshot;
@@ -196,7 +196,7 @@ export function PlanWorkspace({
   const statusOptions = [...new Set(snapshot.items.map((item) => stateGroup(item.status)))];
   const selected = openId ? snapshot.items.find((item) => item.draftId === openId) ?? null : null;
   const closePlanItem = useCallback(() => setOpenId(null), [setOpenId]);
-  const progress = derivePlanProgress({
+  const planProgress = derivePlanProgress({
     selectedChannels: snapshot.selectedChannels.length,
     plannedItems: snapshot.items.length,
     attention: needAttention,
@@ -204,6 +204,11 @@ export function PlanWorkspace({
     openDays: uncoveredInHorizon.length,
     mediaWaits,
   });
+  // After a run reports dates that used every attempt, the one primary action
+  // becomes the owner's explicit retry of exactly those dates.
+  const progress = retryExhaustedAvailable && planProgress.action !== "settings"
+    ? { state: "retry", action: "replenish" as const, description: "Some dates could not be planned after several attempts. Retry them when you're ready." }
+    : planProgress;
   const needsSavedNote = progress.action === "build" || progress.action === "replenish";
   const primaryLabel = busy
     ? "Building…"
@@ -219,7 +224,7 @@ export function PlanWorkspace({
               ? "Review posts"
               : progress.action === "view"
                 ? "View your week"
-                : "Replenish plan";
+                : retryExhaustedAvailable ? "Retry unplanned dates" : "Replenish plan";
   const noteBlockedHint = !needsSavedNote || noteReady === noteWeek
     ? ""
     : noteStatus === "loading"
@@ -228,7 +233,7 @@ export function PlanWorkspace({
         ? "Reload the weekly note before building or replenishing."
         : "Save the weekly note before building or replenishing.";
   function runPrimaryAction() {
-    if (progress.action === "build" || progress.action === "replenish") { void build(cadence); return; }
+    if (progress.action === "build" || progress.action === "replenish") { void build(cadence, retryExhaustedAvailable); return; }
     if (progress.action === "settings") { router.push("/app/settings"); return; }
     const entry = progress.action === "attention" ? attentionModel.problems[0]
       : progress.action === "review" ? attentionModel.approvals[0]
@@ -270,14 +275,13 @@ export function PlanWorkspace({
         </div>}
       />
 
-      {retryExhaustedAvailable && <button type="button" disabled={busy || noteReady !== noteWeek} onClick={() => void build(cadence, true)} className="mb-4 rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Retry unplanned dates</button>}
       {snapshot.channelReadinessUnavailable && <p role="alert" className="mb-4 rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is still here; new planning will wait until connections can be checked.</p>}
       {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
 
       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}
       {snapshot.selectedChannels.includes("linkedin") && channelReadiness.find((entry) => entry.channel === "linkedin")?.connected === false && (
         <p role="status" className="mb-4 rounded-xl border border-line bg-surface-2 p-4 text-sm text-text-2">
-          LinkedIn ideas can be planned while disconnected. <Link href="/app/linkedin" className="font-semibold underline">Connect LinkedIn</Link> before approving and publishing any LinkedIn text post.
+          {snapshot.mode === "manual" ? "LinkedIn ideas can be planned while disconnected." : "Your LinkedIn posts stay in the plan. New ones are added automatically once LinkedIn is connected."} <Link href="/app/linkedin" className="font-semibold underline">Connect LinkedIn</Link> before approving and publishing any LinkedIn text post.
         </p>
       )}
 
@@ -589,6 +593,13 @@ export function PlanOutcomeNotice({ outcome, error, readiness = [] }: { outcome:
       </p>
     </div>;
   }
+  if (outcome.state === "no_connected_social_channels") return <div role="alert" className="mb-3.5 rounded-2xl border border-amber/35 bg-amber/10 px-4 py-3 text-[13px] text-amber">
+    <p className="font-semibold">Nothing new was planned: none of your channels is connected</p>
+    <p className="text-text-2">
+      Any posts already in your plan are still here. Connect a channel in{" "}
+      <Link href="/app/connections" className="font-semibold underline">Connections</Link>, then build the plan again.
+    </p>
+  </div>;
   if (outcome.state === "already_up_to_date") return <div role="status" className="mb-3.5 rounded-2xl border border-green/35 bg-green/10 px-4 py-3 text-[13px] text-green">
     <p className="font-semibold">Your marketing plan is already up to date</p>
     <p>You have complete marketing coverage{outcome.horizonEnd ? ` through ${formatLocalDate(outcome.horizonEnd)}` : " for the next 7 days"}. {"Voom will add more content when it's needed."}</p>

@@ -101,7 +101,8 @@ create table public.plan_slot_release_audit (
  operator_ref text not null, evidence_ref text not null, prior_updated_at timestamptz not null, created_at timestamptz not null default clock_timestamp()
 );
 alter table public.plan_slot_release_audit enable row level security;
-revoke all on public.plan_slot_release_audit from public,anon,authenticated;
+-- Append-only for every operational role: default privileges may grant more.
+revoke all on public.plan_slot_release_audit from public,anon,authenticated,service_role;
 grant select,insert on public.plan_slot_release_audit to service_role;
 create function public.release_uncertain_plan_slot(p_owner uuid,p_plan uuid,p_slot text,p_expected_updated_at timestamptz,p_operator_ref text,p_evidence_ref text,p_evidence_kind text)
 returns boolean language plpgsql security definer set search_path='' as $$

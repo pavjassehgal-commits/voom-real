@@ -1,0 +1,36 @@
+// Minimal PostgREST-shaped client over PGlite (service-role semantics). Unknown methods throw, so a gap is never silent.
+const id=s=>'"'+String(s).replaceAll('"','""')+'"';
+export function pgrest(db,{failTables=new Set()}={}){
+ const types=new Map();
+ const colType=async(t,c)=>{const k=t+'.'+c;if(!types.has(k)){const r=(await db.query("select format_type(atttypid,atttypmod) f from pg_attribute where attrelid=('public.'||$1)::regclass and attname=$2",[t,c])).rows[0];types.set(k,r?.f);}return types.get(k);};
+ const enc=(v,ty)=>v!=null&&typeof v==='object'&&!(v instanceof Date)&&/json/.test(ty??'')?JSON.stringify(v):v;
+ const err=e=>({data:null,count:null,error:{message:e.message,code:e.code}});
+ function from(table){const f=[];let mode='select',cols='*',vals=null,order=[],lim=null,off=null,single=null,ret=false,head=false,count=false,conflict=null,ignore=false;
+  const p=[];const b=v=>{p.push(v);return '$'+p.length;};
+  const col=k=>{const m=k.match(/^(\w+)(->>?)(\w+)$/);return m?`${id(m[1])}${m[2]}'${m[3]}'`:id(k);};
+  const lit=(k,op,v)=>({k,op,v});
+  const c={select(s='*',o={}){if(mode==='select'){cols=s;}else{ret=true;cols=s;}head=!!o.head;count=!!o.count;return c;},
+   insert(v){mode='insert';vals=Array.isArray(v)?v:[v];return c;},update(v){mode='update';vals=[v];return c;},delete(){mode='delete';return c;},
+   upsert(v,o={}){mode='upsert';vals=Array.isArray(v)?v:[v];conflict=o.onConflict;ignore=!!o.ignoreDuplicates;return c;},
+   eq(k,v){f.push(lit(k,'=',v));return c;},neq(k,v){f.push(lit(k,'<>',v));return c;},gt(k,v){f.push(lit(k,'>',v));return c;},gte(k,v){f.push(lit(k,'>=',v));return c;},lt(k,v){f.push(lit(k,'<',v));return c;},lte(k,v){f.push(lit(k,'<=',v));return c;},
+   is(k,v){f.push({raw:`${col(k)} is ${v===null?'null':v}`});return c;},in(k,v){f.push(lit(k,'in',v));return c;},contains(k,v){f.push(lit(k,'@>',v));return c;},
+   not(k,op,v){if(op==='is')f.push({raw:`${col(k)} is not ${v===null?'null':v}`});else if(op==='in')f.push({raw:`not (${col(k)}::text = any(string_to_array('${String(v).replace(/[()"]/g,'')}',',')))`});else throw Error('not.'+op);return c;},
+   or(e){const parts=e.split(/,(?![^(]*\))/).map(x=>{const [k,...r]=x.split('.');const neg=r[0]==='not'&&r.shift();const op=r.shift(),v=r.join('.');const m={eq:'=',neq:'<>',lt:'<',lte:'<=',gt:'>',gte:'>='}[op];let s;if(op==='is')s=`${col(k)} is ${v}`;else if(op==='in')s=`${col(k)}::text = any(string_to_array('${v.replace(/[()"]/g,'')}',','))`;else if(m)s=`${col(k)} ${m} '${v.replace(/'/g,"''")}'`;else throw Error('or '+op);return neg?`not (${s})`:s;});f.push({raw:'('+parts.join(' or ')+')'});return c;},
+   order(k,o={}){order.push(`${id(k)} ${o.ascending===false?'desc':'asc'} ${o.nullsFirst===true?'nulls first':o.nullsFirst===false?'nulls last':''}`);return c;},limit(n){lim=n;return c;},range(a,z){off=a;lim=z-a+1;return c;},
+   maybeSingle(){single='maybe';return c;},single(){single='one';return c;},abortSignal(){return c;},returns(){return c;},
+   async run(){if(failTables.has(table))return {data:null,count:null,error:{message:'simulated outage',code:'08006'}};
+    try{const where=async()=>{const w=[];for(const x of f){if(x.raw){w.push(x.raw);continue;}const ty=x.k.includes('->')?'text':await colType(table,x.k);if(x.op==='in')w.push(`${col(x.k)} = any(${b(x.v)}::${ty}[])`);else if(x.op==='@>')w.push(`${col(x.k)} @> ${b(/json/.test(ty)?JSON.stringify(x.v):x.v)}::${ty}`);else w.push(`${col(x.k)} ${x.op} ${b(enc(x.v,ty))}::${ty}`);}return w.length?' where '+w.join(' and '):'';};
+     const list=cols==='*'?'*':cols.split(',').map(s=>s.trim()).map(s=>{if(/[()]/.test(s))throw Error('embedded select '+s);const m=s.match(/^(\w+):(.+)$/);return m?`${col(m[2])} as ${id(m[1])}`:col(s);}).join(',');
+     let sql;if(mode==='select'){const w=await where();const total=count?Number((await db.query(`select count(*) n from public.${id(table)}${w}`,p)).rows[0].n):null;if(head)return {data:null,count:total,error:null};sql=`select ${list} from public.${id(table)}${w}${order.length?' order by '+order.join(','):''}${lim!=null?' limit '+lim:''}${off?' offset '+off:''}`;const rows=(await db.query(sql,p)).rows;return fin(rows,total);}
+     if(mode==='insert'||mode==='upsert'){const ks=[...new Set(vals.flatMap(v=>Object.keys(v).filter(k=>v[k]!==undefined)))];const tup=[];for(const v of vals){const t=[];for(const k of ks){if(v[k]===undefined)t.push('default');else{const ty=await colType(table,k);if(!ty)throw Object.assign(Error('no column '+k),{code:'PGRST204'});t.push(`${b(enc(v[k],ty))}::${ty}`);}}tup.push('('+t.join(',')+')');}
+      sql=`insert into public.${id(table)}(${ks.map(id)}) values ${tup.join(',')}`;if(mode==='upsert'){const cs=(conflict??'id').split(',').map(s=>id(s.trim()));sql+=` on conflict (${cs}) do ${ignore?'nothing':'update set '+ks.map(k=>`${id(k)}=excluded.${id(k)}`).join(',')}`;}}
+     else if(mode==='update'){const ks=Object.keys(vals[0]).filter(k=>vals[0][k]!==undefined);const s=[];for(const k of ks){const ty=await colType(table,k);s.push(`${id(k)}=${b(enc(vals[0][k],ty))}::${ty}`);}sql=`update public.${id(table)} set ${s.join(',')}${await where()}`;}
+     else sql=`delete from public.${id(table)}${await where()}`;
+     const rows=(await db.query(sql+` returning ${ret?list:'1'}`,p)).rows;return fin(ret?rows:null,null);
+    }catch(e){if(!e.code||e.code==='PGRST204')console.log('  [adapter]',table,mode,e.message);return err(e);}
+    function fin(rows,total){if(!rows)return {data:null,count:total,error:null};const j=JSON.parse(JSON.stringify(rows,(k,v)=>typeof v==='bigint'?Number(v):v));if(single){if(j.length>1)return {data:null,error:{code:'PGRST116',message:'multiple'}};if(!j.length)return single==='maybe'?{data:null,error:null}:{data:null,error:{code:'PGRST116',message:'none'}};return {data:j[0],error:null};}return {data:j,count:total,error:null};}},
+   then(a,z){return c.run().then(a,z);}};return c;}
+ return {from,storage:{from:()=>({createSignedUrls:async ps=>({data:ps.map(path=>({path,signedUrl:'https://example.invalid/x',error:null})),error:null}),createSignedUrl:async()=>({data:{signedUrl:'https://example.invalid/x'},error:null})})},
+  rpc(name,args={}){const o={_s:null,maybeSingle(){o._s=1;return o;},single(){o._s=1;return o;},async run(){try{const ks=Object.keys(args).filter(k=>args[k]!==undefined);const m=(await db.query("select proretset,(select typtype from pg_type where oid=prorettype) tt,proargnames,(select array_agg(format_type(t,null) order by n) from unnest(proargtypes) with ordinality u(t,n)) ty from pg_proc where proname=$1 and pronamespace='public'::regnamespace",[name])).rows.find(r=>ks.every(k=>r.proargnames?.includes(k)));if(!m)throw Object.assign(Error('no function '+name),{code:'PGRST202'});
+    const q=`select ${m.proretset?'*':'x'} from public.${id(name)}(${ks.map((k,i)=>`${id(k)}=>$${i+1}::${m.ty[m.proargnames.indexOf(k)]}`)}) x`;const rows=(await db.query(q,ks.map(k=>enc(args[k],m.ty[m.proargnames.indexOf(k)])))).rows;const j=JSON.parse(JSON.stringify(rows,(k,v)=>typeof v==='bigint'?Number(v):v)).map(({x,...r})=>m.proretset&&Object.keys(r).length?r:x);return {data:m.proretset?(o._s?j[0]??null:j):j[0],error:null};}catch(e){if(e.code==='PGRST202')console.log('  [adapter]',e.message);return err(e);}},then(a,z){return o.run().then(a,z);}};return o;}};
+}

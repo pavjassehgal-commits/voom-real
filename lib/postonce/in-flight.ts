@@ -257,27 +257,23 @@ export async function readPostOnceTikTokSummary(
     const biz = await resolveOwnerBusinessId(db, ownerId, businessId);
     if (biz.status === "error") return { state: "unreadable" };
     if (biz.status === "missing") return { state: "unavailable" };
-    const [connResult, released] = await Promise.all([
-      db
-        .from("postonce_tiktok_connections")
-        .select("business_id,status,username")
-        .eq("owner_user_id", ownerId)
-        .maybeSingle(),
-      hasPostOnceTikTokRelease(db, ownerId, true, biz.id),
-    ]);
-    const { data, error } = connResult;
+    const { data, error } = await db
+      .from("postonce_tiktok_connections")
+      .select("business_id,status,username")
+      .eq("owner_user_id", ownerId)
+      .maybeSingle();
     if (error) return isMissingRelationError(error) ? { state: "not_connected" } : { state: "unreadable" };
     if (!data) return { state: "not_connected" };
     if (typeof data.business_id === "string" && data.business_id !== biz.id) return { state: "not_connected" };
     const status = typeof data.status === "string" ? data.status : "";
     const username = typeof data.username === "string" && data.username.trim() ? data.username.trim().replace(/^@+/, "") : null;
+    if (status !== "connected" && status !== "reconnect_required") return { state: "not_connected" };
+    // The release decides only what a connection may do, so it is read only for one.
+    const released = await hasPostOnceTikTokRelease(db, ownerId, true, biz.id);
     if (status === "connected") {
       return released ? { state: "connected", username, businessId: biz.id } : { state: "inactive", username, businessId: biz.id };
     }
-    if (status === "reconnect_required") {
-      return released ? { state: "reconnect_required", username, businessId: biz.id } : { state: "inactive", username, businessId: biz.id };
-    }
-    return { state: "not_connected" };
+    return released ? { state: "reconnect_required", username, businessId: biz.id } : { state: "inactive", username, businessId: biz.id };
   } catch {
     return { state: "unreadable" };
   }

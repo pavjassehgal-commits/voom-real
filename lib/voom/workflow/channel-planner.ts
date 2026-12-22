@@ -121,15 +121,18 @@ export function socialFormatLabel(channel: PlanChannel, format: PlanFormat): str
 }
 
 /**
- * Retains valid assignments and picks at most one plan slot per date. Unselected
- * future drafts and unprotected duplicate drafts are detached (not relabelled
- * or deleted); approved/executing/published work always stays on its original
+ * Retains valid assignments and picks at most one plan slot per date.
+ * `selectedChannels` receive new slots; `retainedChannels` (default: the same)
+ * keep their existing drafts, so a paused channel's work stays in the plan and
+ * keeps its date. Other future drafts and unprotected duplicates are detached
+ * (not relabelled or deleted); approved/executing/published work always stays on its original
  * channel and format, even after preferences change.
  */
 export function planChannelAssignments(input: {
   dates: string[];
   today: string;
   selectedChannels: PlanChannel[];
+  retainedChannels?: PlanChannel[];
   existing?: ExistingPlanAssignment[];
   coverage?: ChannelCoverage[];
 }): PlanAssignmentResult {
@@ -137,6 +140,9 @@ export function planChannelAssignments(input: {
   const dateSet = new Set(dates);
   const selected = input.selectedChannels.filter((channel, index, all) => all.indexOf(channel) === index);
   const selectedSet = new Set(selected);
+  const retainedSet = new Set([...selected, ...(input.retainedChannels ?? [])]);
+  // Product order, so a paused channel never jumps ahead in tie-breaking.
+  const retainedOrder = PLAN_CHANNELS.filter((channel) => retainedSet.has(channel));
   const detach = new Set<string>();
   const candidatesByDate = new Map<string, Array<{
     source: ExistingPlanAssignment;
@@ -153,7 +159,7 @@ export function planChannelAssignments(input: {
     const channelFormat = normalizedExistingPair(item, identity.channel, identity.format);
     if (!channelFormat) continue;
     const protectedWork = item.protected === true || item.status === "approved" || item.status === "published";
-    const eligible = selectedSet.has(channelFormat.channel) || protectedWork;
+    const eligible = retainedSet.has(channelFormat.channel) || protectedWork;
     const future = identity.date >= input.today;
 
     // A rejected idea no longer fills its date. It is detached from the plan
@@ -188,7 +194,7 @@ export function planChannelAssignments(input: {
   for (const [date, candidates] of candidatesByDate) {
     candidates.sort((a, b) => {
       if (a.protected !== b.protected) return a.protected ? -1 : 1;
-      const channelOrder = selected.indexOf(a.channel) - selected.indexOf(b.channel);
+      const channelOrder = retainedOrder.indexOf(a.channel) - retainedOrder.indexOf(b.channel);
       if (channelOrder !== 0) return channelOrder;
       return a.identity.localeCompare(b.identity);
     });
