@@ -90,10 +90,10 @@ export function PlanMedia({ draftId, title, url, video, className }: {
       </span>
     </div>
   );
-  if (!video) return <img src={link} alt={`Picture for ${title}`} onLoad={loaded} onError={() => void renew()}
+  if (!video) return <img data-plan-visual="" src={link} alt={`Picture for ${title}`} onLoad={loaded} onError={() => void renew()}
     className={cx("mx-auto max-h-[52dvh] w-auto max-w-full rounded-[18px] border border-line bg-surface-2 object-contain", className)} />;
   return (
-    <div className={cx("relative mx-auto aspect-[9/16] w-full max-w-[min(100%,calc(52dvh*9/16))] overflow-hidden rounded-[18px] bg-[#15131c]", className)}>
+    <div data-plan-visual="" className={cx("relative mx-auto aspect-[9/16] w-full max-w-[min(100%,calc(52dvh*9/16))] overflow-hidden rounded-[18px] bg-[#15131c]", className)}>
       <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-white/50"><Icon name="video" size={28} /></span>
       <GlassVideo data-plan-video="" src={link + FIRST_FRAME} preload="metadata" aria-label={`Video for ${title}`}
         wrapperClassName="!absolute inset-0" className="h-full w-full object-contain"

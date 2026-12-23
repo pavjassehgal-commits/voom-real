@@ -209,3 +209,36 @@ test("a Reel plays, survives a background refresh, and renews an expired link", 
   assert.deepEqual(expired, { width: 360, writes: [] });
   assert.deepEqual(broken, { retry: true, stopped: true, thumb: "placeholder" });
 });
+
+test("a post's own picture travels from its card into the preview, smoothly and without getting in the way", { timeout: 90000 }, async (t) => {
+  const ready = (id) => `const card=document.querySelector('[data-plan-post="${id}"]'),thumb=card.querySelector('[data-plan-thumb]');
+    await __wait(()=>{const m=card.querySelector('video,img');return m&&(m.readyState>=2||m.naturalWidth>0)},'thumbnail');card.scrollIntoView({block:'center'});await new Promise(r=>setTimeout(r,150));
+    const from=thumb.getBoundingClientRect(),fly=()=>document.querySelector('[data-plan-flight]'),mid=b=>[b.left+b.width/2,b.top+b.height/2];`;
+  const journey = (id) => `${ready(id)}
+    card.click();await __wait(fly,'nothing travelled');const path=[],began=performance.now();
+    while(fly()&&performance.now()-began<2600){const b=fly().getBoundingClientRect();path.push([...mid(b),b.width]);await new Promise(r=>requestAnimationFrame(r));}
+    const target=document.querySelector('[data-plan-visual]'),end=target.getBoundingClientRect(),last=path.at(-1),steps=path.slice(1).map((p,i)=>Math.hypot(p[0]-path[i][0],p[1]-path[i][1]));
+    const far=Math.hypot(path[0][0]-mid(end)[0],path[0][1]-mid(end)[1]);
+    return {start:Math.hypot(path[0][0]-mid(from)[0],path[0][1]-mid(from)[1]),grew:last[2]/path[0][2],landed:Math.hypot(last[0]-mid(end)[0],last[1]-mid(end)[1]),biggest:Math.max(...steps)/far,frames:path.length,
+      gone:!fly(),shown:getComputedStyle(target).opacity,back:getComputedStyle(thumb).opacity,took:performance.now()-began,writes:${NO_WRITES}};`;
+  const results = await render(t, [
+    { name: "reel", evaluate: journey("p-reel") }, { name: "picture", evaluate: journey("p-img") }, { name: "desktop", width: 1280, height: 900, evaluate: journey("p-reel") },
+    { name: "closed-midway", evaluate: `${ready("p-reel")}card.click();await __wait(fly);await new Promise(r=>setTimeout(r,120));document.querySelector('[data-plan-dialog-close]').click();await new Promise(r=>setTimeout(r,120));
+      return {left:!!fly()||!!document.querySelector('[role=dialog]'),back:getComputedStyle(thumb).opacity};` },
+    { name: "reduced", onDocumentStart: `${planMobileStart()};localStorage.setItem('voom-motion','reduce');`,
+      evaluate: `${ready("p-reel")}card.click();await __wait(()=>document.querySelector('[role=dialog]'));let seen=false;for(let i=0;i<10;i++){seen=seen||!!fly();await new Promise(r=>requestAnimationFrame(r));}return {seen,shown:getComputedStyle(document.querySelector('[data-plan-visual]')).opacity};` },
+  ]);
+  if (!results) return;
+  const at = Object.fromEntries(results.map((r) => [r.name, r.evaluate]));
+  t.diagnostic(JSON.stringify(at));
+  for (const name of ["reel", "picture", "desktop"]) {
+    const v = at[name];
+    assert.ok(v.start < 60, `${name}: it lifts off from the card (${v.start}px away)`);
+    assert.ok(v.grew > 1.8, `${name}: it grows into the preview (${v.grew}x)`);
+    assert.ok(v.landed < 8, `${name}: it lands on the preview (${v.landed}px off)`);
+    assert.ok(v.took > 400 && v.took < 2200, `${name}: long enough to see, never a wait (${v.took}ms)`);
+    assert.deepEqual([v.gone, v.shown, v.back, v.writes], [true, "1", "1", []], name);
+  }
+  assert.deepEqual(at["closed-midway"], { left: false, back: "1" });
+  assert.deepEqual(at.reduced, { seen: false, shown: "1" });
+});
