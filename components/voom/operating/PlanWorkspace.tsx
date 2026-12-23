@@ -27,7 +27,7 @@ import { createPortal } from "react-dom";
 import { BTN, ChannelGlyph, PageHeader } from "@/components/voom/redesign/ui";
 import { oneOffCreateHref } from "@/lib/voom/create/one-off";
 import { channelIdentity } from "@/lib/voom/workflow/presentation";
-import { PLAN_GROUPS, planPostGroup, planSummary, zoneName, zoneNameWithOffset, type PlanPostGroup } from "@/lib/voom/plan-view";
+import { PLAN_GROUPS, isInProgress, planPostGroup, planSummary, zoneName, zoneNameWithOffset, type PlanPostGroup } from "@/lib/voom/plan-view";
 import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
@@ -184,9 +184,16 @@ export function PlanWorkspace({
     });
   }, [snapshot.items, attentionDecisions, attentionOutsideHorizon]);
   const counts = (workspace.ownerId === ownerId ? workspace.counts : null) ?? attentionModel.counts;
-  const waitingOnYou = counts.approvals;
+  // An approval card for a post whose visual is still being made asks nothing of
+  // the owner yet, so the headline counts it with the visuals MARA is preparing.
+  const approvalsReady = useMemo(() => {
+    const making = new Set(snapshot.items.filter(isInProgress).map((item) => item.draftId));
+    return attentionModel.approvals.filter((entry) => !entry.draftId || !making.has(entry.draftId));
+  }, [attentionModel, snapshot.items]);
+  const notReadyYet = attentionModel.approvals.length - approvalsReady.length;
+  const waitingOnYou = Math.max(0, counts.approvals - notReadyYet);
   const needAttention = counts.problems;
-  const mediaWaits = counts.mediaWaits;
+  const mediaWaits = counts.mediaWaits + notReadyYet;
   const horizonLabel = `${shortDate(snapshot.today)} – ${shortDate(addDays(snapshot.today, DEFAULT_HORIZON_DAYS - 1))}`;
   const uncoveredInHorizon = horizon.filter((day) => day.uncovered && day.date >= snapshot.today);
 
@@ -195,7 +202,7 @@ export function PlanWorkspace({
   const [openId, setOpenId] = useState<string | null>(null);
   const router = useRouter();
   // Whether a post needs the owner comes only from the shared attention model.
-  const needsYou = useMemo(() => new Set([...attentionModel.approvals, ...attentionModel.problems].flatMap((entry) => entry.draftId ? [entry.draftId] : [])), [attentionModel]);
+  const needsYou = useMemo(() => new Set([...approvalsReady, ...attentionModel.problems].flatMap((entry) => entry.draftId ? [entry.draftId] : [])), [approvalsReady, attentionModel]);
   const summary = useMemo(() => planSummary(snapshot.items, needsYou), [snapshot.items, needsYou]);
   // A filter whose posts have all moved on stops applying by itself.
   const activeGroup = groupFilter && summary[groupFilter] > 0 ? groupFilter : null;
@@ -246,7 +253,7 @@ export function PlanWorkspace({
     if (progress.action === "build" || progress.action === "replenish") { void build(cadence, retryExhaustedAvailable); return; }
     if (progress.action === "settings") { router.push("/app/settings"); return; }
     const entry = progress.action === "attention" ? attentionModel.problems[0]
-      : progress.action === "review" ? attentionModel.approvals[0]
+      : progress.action === "review" ? approvalsReady[0]
         : null;
     if (entry?.draftId && snapshot.items.some((item) => item.draftId === entry.draftId)) {
       setOpenId(entry.draftId);
@@ -461,7 +468,7 @@ function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}:
         </div>
       </div>
       {footer && <ModalFoot className="gap-2 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:justify-between sm:px-6 sm:pb-3">
-        <p className="text-[13px] leading-snug text-text-2">{dirty?'You have unsaved changes.':primaryAction?.label==='Confirm words only'?'This confirms the words. You approve the post later.':item.approvalGranted?'Approved. It still needs to go on the schedule.':'Nothing is posted until you approve it.'}</p>
+        <p className="text-[13px] leading-snug text-text-2">{dirty?'You have unsaved changes.':primaryAction?.label==='Confirm words only'?'This confirms the words. You approve the post later.':primaryAction?.label==='Approved'?'Approved. Updating your plan…':item.approvalGranted?'Approved. It still needs to go on the schedule.':'Nothing is posted until you approve it.'}</p>
         <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row">
           {confirmClose?<>
             <button ref={keepEditingRef} type="button" className={cx(BTN.quiet,'w-full sm:w-auto')} onClick={()=>setConfirmClose(false)}>Keep editing</button>

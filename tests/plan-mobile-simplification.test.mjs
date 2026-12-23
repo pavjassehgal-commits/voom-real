@@ -33,6 +33,9 @@ test("the weekly summary separates what needs the owner from work that is moving
   const reel = items.find((i) => i.draftId === "p-reel");
   // Even a stale attention entry can never send a published post back for review.
   assert.equal(view.planPostGroup({ ...reel, status: "published" }, new Set(["p-reel"])), "published");
+  // A pending approval card on a post whose video is still being made asks nothing of the owner yet.
+  for (const status of ["generating", "media_delayed", "publishing"]) assert.equal(view.planPostGroup({ ...reel, status }, new Set(["p-reel"])), "progress", status);
+  assert.equal(view.planPostGroup({ ...reel, status: "generating", mediaSubmissionUncertain: true }, new Set()), "needs");
   // Approved but not on the schedule is not "scheduled".
   for (const status of ["approved", "ready_to_schedule", "needs_connection"]) assert.equal(view.planPostGroup({ ...reel, status }, new Set()), "needs");
   assert.equal(view.planPostGroup({ ...reel, status: "waiting_for_media" }, new Set()), "progress");
@@ -89,6 +92,36 @@ test("Plan is a compact list at every width, with one Add post and collapsed ext
     assert.deepEqual(v.writes, [], name);
     if (innerWidth < 640) assert.ok(v.height < 2600, `${name}: the page is ${v.height}px tall (it was over 8,200px)`);
   }
+});
+
+test("an approval card on a post whose video is still being made is not counted as needing the owner", { timeout: 60000 }, async (t) => {
+  const [r] = await render(t, [{ name: "card-while-making", onDocumentStart: `${planMobileStart({ only: ["p-img", "p-gen"], patch: { "p-gen": { approvalActionId: "a-gen" } } })}
+;window.__decisions=[{id:"a-gen",status:"pending",toolName:"propose_calendar_item",draftId:"p-gen",title:"Three ways",createdAt:"2035-03-10T06:00:00Z"}];window.__counts={approvals:2,problems:0,mediaWaits:0,needsYou:2};`,
+    evaluate: `await __wait(()=>/1 post is ready for your review/.test(document.querySelector('main').innerText),'headline: '+document.querySelector('main').innerText.slice(0,300));
+      return Object.fromEntries([...document.querySelectorAll('[data-plan-count]')].map(c=>[c.dataset.planCount,parseInt(c.textContent)]));` }]) ?? [];
+  if (!r) return;
+  assert.deepEqual(r.evaluate, { needs: 1, progress: 1 });
+});
+
+test("after a confirmed approval the same approval is never offered again while the plan catches up", { timeout: 60000 }, async (t) => {
+  const actions = await planMobileDocument({ "@/lib/voom/workflow/actions-server": `
+    const ok = async () => ({ ok: true, message: "Done." });
+    module.exports = { approvePlanItem: ok, cancelPlanItemSchedule: ok, choosePlanItemProduction: ok, postPlanItemNow: ok, producePlanItemMedia: ok, reschedulePlanItem: ok };
+    module.exports.approvePlanItem = async (id, version) => { (window.__approved ??= []).push([id, version]); return { ok: true, message: "Approved and scheduled in the publishing queue." }; };` });
+  const [r] = await render(t, [{ name: "approve-gap", html: actions, evaluate: `
+    const d=await __openPost('Cardamom buns'),last=()=>[...d.querySelectorAll('button')].at(-1);
+    await __wait(()=>/Approve & schedule/.test(last().innerText));last().click();
+    await __wait(()=>/^Approved$/.test(last().innerText.trim()),'button: '+last().innerText);
+    await new Promise(r=>setTimeout(r,400));const gap={label:last().innerText.trim(),disabled:last().disabled};last().click();await new Promise(r=>setTimeout(r,200));
+    const item=window.__snapshot.items.find(i=>i.draftId==='p-img');
+    window.__snapshot={...window.__snapshot,items:window.__snapshot.items.map(i=>i===item?{...i,status:'scheduled',statusLabel:'Scheduled',approvalGranted:true,queueStatus:'scheduled',approvalActionId:null}:i)};
+    window.dispatchEvent(new Event('voom:data-changed'));
+    await __wait(()=>/Cancel schedule/.test(d.innerText),'did not catch up',8000);
+    return {gap,approved:window.__approved,stillOffered:/Approve & schedule/.test(d.innerText)};` }]) ?? [];
+  if (!r) return;
+  assert.deepEqual(r.evaluate.gap, { label: "Approved", disabled: true });
+  assert.equal(r.evaluate.approved.length, 1, "approved exactly once");
+  assert.equal(r.evaluate.stillOffered, false);
 });
 
 test("a summary count filters the list and clears again", { timeout: 60000 }, async (t) => {

@@ -24,7 +24,13 @@ type Item = Pick<WorkflowView, "draftId" | "channel" | "format" | "status" | "st
 
 /** Approved work that is not on the schedule yet: only the owner can move it on. */
 const OWNER_MUST_FINISH = new Set(["approved", "ready_to_schedule", "needs_connection"]);
+const IN_PROGRESS = new Set(["generating", "waiting_for_media", "media_delayed", "publishing"]);
 const PLAIN_QUEUE = new Set(["scheduled", "published", "cancelled", "waiting_for_media"]);
+
+/** MARA or the channel is working on it: nothing for the owner to decide right now. */
+export function isInProgress(item: Pick<WorkflowView, "status" | "mediaSubmissionUncertain">): boolean {
+  return IN_PROGRESS.has(item.status) && !item.mediaSubmissionUncertain;
+}
 
 export function isVideoPost(item: Pick<WorkflowView, "format" | "mediaMimeType">): boolean {
   if (item.mediaMimeType) return item.mediaMimeType.startsWith("video/");
@@ -33,9 +39,12 @@ export function isVideoPost(item: Pick<WorkflowView, "format" | "mediaMimeType">
 
 export function planPostGroup(item: Item, needsYou: ReadonlySet<string>): PlanPostGroup {
   if (item.status === "published") return "published";
-  if (item.mediaSubmissionUncertain || needsYou.has(item.draftId) || OWNER_MUST_FINISH.has(item.status)) return "needs";
+  if (item.mediaSubmissionUncertain) return "needs";
+  // A draft's approval card can already exist while its visual is being made.
+  // There is nothing to approve yet, so it is in progress until the visual is ready.
+  if (isInProgress(item)) return "progress";
+  if (needsYou.has(item.draftId) || OWNER_MUST_FINISH.has(item.status)) return "needs";
   if (item.status === "scheduled") return "scheduled";
-  if (["generating", "waiting_for_media", "media_delayed", "publishing"].includes(item.status)) return "progress";
   return "open";
 }
 

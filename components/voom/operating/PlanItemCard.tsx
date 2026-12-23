@@ -223,14 +223,23 @@ function InstagramPlanItemCard({
 
   // The preview lifts the approval into its always-visible footer.
   const footerApproval = onPrimaryAction ? resolved2.actions.find((action) => action.id === "approve_schedule" && !action.disabled) ?? null : null;
-  const approveLabel = footerApproval ? busy === footerApproval.id ? "Approving…" : footerApproval.label : "";
+  // After a confirmed approval the saved plan can take a few seconds to catch up.
+  // Until this post's own state moves, never offer the same approval again.
+  const approvalKey = `${item.status}:${item.contentVersion}`;
+  const [approvedKey, setApprovedKey] = useState<string | null>(null);
+  const justApproved = approvedKey === approvalKey;
+  const approveLabel = footerApproval ? justApproved ? "Approved" : busy === footerApproval.id ? "Approving…" : footerApproval.label : "";
   const approve = useRef(() => {});
   useEffect(() => {
-    approve.current = () => { void run("approve_schedule", () => approvePlanItem(item.draftId, item.contentVersion)); };
+    approve.current = () => { void run("approve_schedule", async () => {
+      const result = await approvePlanItem(item.draftId, item.contentVersion);
+      if (result.ok) setApprovedKey(approvalKey);
+      return result;
+    }); };
   });
   useEffect(() => {
-    onPrimaryAction?.(approveLabel ? { label: approveLabel, disabled: busy !== null, onClick: () => approve.current() } : null);
-  }, [approveLabel, busy, onPrimaryAction]);
+    onPrimaryAction?.(approveLabel ? { label: approveLabel, disabled: busy !== null || justApproved, onClick: () => approve.current() } : null);
+  }, [approveLabel, busy, justApproved, onPrimaryAction]);
   useEffect(() => () => onPrimaryAction?.(null), [onPrimaryAction]);
 
   const actions = resolved2.actions.filter((action) => action.id !== "choose_production" && action !== footerApproval
