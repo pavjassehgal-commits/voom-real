@@ -6,15 +6,17 @@ import type {WorkflowSnapshot} from '@/lib/voom/workflow/read';
 import {BTN,ChannelGlyph} from '@/components/voom/redesign/ui';
 import {PlanMedia} from '@/components/voom/operating/PlanMedia';
 import {Icon} from '@/components/voom/icons';
+import {ErrorNote,HoldButton} from '@/components/voom/interaction';
 
 export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string;snapshot:WorkflowSnapshot;onOpen:(id:string)=>void;onChanged:()=>void}){
   const inFlight=useRef(false),readRevision=useRef(0);
   const [period,setPeriod]=useState({today:snapshot.today,until:snapshot.planValidUntil,timeZone:snapshot.timeZone});
   const [rows,setRows]=useState<WeeklyItem[]>([]),[selection,setSelection]=useState<ReviewedItem[]>([]);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
-  const [confirm,setConfirm]=useState<'pictures'|'approve'|null>(null),[results,setResults]=useState<WeeklyResult[]>([]);
+  const [confirm,setConfirm]=useState<'approve'|null>(null),[results,setResults]=useState<WeeklyResult[]>([]);
   const [pending,setPending]=useState<{body:string}|null>(null);
   const [open,setOpen]=useState(false);
+  const [sending,setSending]=useState<WeeklyAction|null>(null);
   const [mediaErrors,setMediaErrors]=useState<Record<string,boolean>>({});
   const load=useCallback(async()=>{
     const revision=++readRevision.current;
@@ -42,7 +44,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     if(inFlight.current||pending)return;
     inFlight.current=true;
     const body=JSON.stringify({action,batchId:crypto.randomUUID(),items:action==='approve'?finalSelection:selection,totalCredits:action==='pictures'?total:0});
-    setPending({body});setBusy(true);setError('');setResults([]);setConfirm(null);
+    setPending({body});setBusy(true);setSending(action);setError('');setResults([]);setConfirm(null);
     try{
       const response=await fetch('/api/plan/weekly',{method:'POST',headers:{'Content-Type':'application/json','X-VOOM-Owner':ownerId},body});
       const value=await response.json();
@@ -72,7 +74,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     <p className="text-xs text-text-2">{weeklyPeriodLabel(period.today,period.until,period.timeZone)}</p>
     <p className="mt-1 text-sm text-text-2">Select the posts you have reviewed. Final approval is always separate.</p>
     {loading&&<p role="status" className="mt-3 text-sm">Refreshing current versions…</p>}
-    {error&&<p role="alert" className="mt-3 break-words text-sm text-red">{error}</p>}
+    {error&&<ErrorNote className="mt-3 break-words">{error}</ErrorNote>}
     {pending&&<button type="button" disabled={busy} className={BTN.outline} onClick={()=>void verify()}>Check the previous request status</button>}
     <ul className="mt-4 divide-y divide-line">{todo.map(row=>{
       const words=row.words,seen=reviewedItem(row),unavailable=weeklyUnavailable(row),finalReason=finalApprovalUnavailable(row);
@@ -97,12 +99,12 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     {!loading&&rows.length===0&&!error&&<p className="mt-3 text-sm">Build your first week to review real posts here.</p>}
     <div className="mt-4 flex flex-wrap gap-3">
       <button type="button" disabled={busy||loading||!selection.length||Boolean(pending)} className={BTN.outline} onClick={()=>void execute('words')}>Approve selected words only ({selection.length})</button>
-      <button type="button" disabled={busy||loading||!selection.length||!pictures||!affordable||Boolean(pending)} className={BTN.outline} onClick={()=>setConfirm('pictures')}>Approve words and make {pictures} pictures · {total} credits</button>
+      {pictures>0&&<HoldButton tone="paid-quiet" cost={total} busy={busy&&sending==='pictures'} busyLabel="Waiting for confirmation…" disabled={busy||loading||!affordable||Boolean(pending)} onConfirm={()=>execute('pictures')}>Approve words and make {pictures} {pictures===1?'picture':'pictures'}</HoldButton>}
       <button type="button" disabled={busy||loading||!finalSelection.length||Boolean(pending)} className={BTN.outline} onClick={()=>setConfirm('approve')}>Final approve selected posts ({finalSelection.length})</button>
       <button type="button" disabled={busy} className={BTN.quiet} onClick={()=>void load()}>Refresh weekly status</button>
     </div>
     {!affordable&&selection.length>0&&<p className="mt-3 text-sm">These pictures require {total} credits and a plan that includes image generation. You can confirm words only or upload your own visuals.</p>}
-    {confirm==='pictures'&&<div role="group" aria-label="Confirm picture cost" className="mt-4 rounded-xl border border-line p-4"><p className="text-sm">Generate up to {pictures} selected pictures for a maximum of {total} credits? Each actual generation uses the existing credit checks. Text-only posts and existing visuals are not charged. Failed items will not be automatically retried. This does not grant final approval.</p><div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={busy||!affordable} className={BTN.primary} onClick={()=>void execute('pictures')}>Confirm picture request · up to {total} credits</button><button type="button" disabled={busy} className={BTN.outline} onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
+    {pictures>0&&affordable&&<p className="mt-3 text-sm text-text-2">{total} credits is the most this can use. Posts that already have a visual are not charged, failed pictures are not retried automatically, and final approval stays separate.</p>}
     {confirm==='approve'&&<div role="group" aria-label="Confirm final approvals" className="mt-4 rounded-xl border border-line p-4">
       <h3 className="font-semibold">Final approval for these exact posts</h3>
       <p className="mt-2 text-sm">Confirm that you reviewed the complete words, visuals and scheduled times below. Each eligible Instagram post will be approved separately for scheduling. This requests no generation credits. Other channels require their individual consent controls.</p>

@@ -4,6 +4,7 @@ import { Icon } from "@/components/voom/icons";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { PlanThumb } from "@/components/voom/operating/PlanMedia";
 import { cx } from "@/lib/voom/cx";
+import { rememberOrigin } from "@/components/voom/interaction/origin";
 import { PLAN_GROUPS, planPostGroup, planPostLabel, planPostTone, zoneName, type PlanPostGroup } from "@/lib/voom/plan-view";
 import type { WorkflowView } from "@/lib/voom/workflow/read";
 
@@ -73,7 +74,7 @@ function AddToDay({ day, onAdd, className }: { day: AgendaDay; onAdd: () => void
 function PostCard({ item, needsYou, timeZone, onOpen }: { item: WorkflowView; needsYou: ReadonlySet<string>; timeZone: string; onOpen: () => void }) {
   const group = planPostGroup(item, needsYou);
   return (
-    <button type="button" data-plan-post={item.draftId} onClick={onOpen}
+    <button type="button" data-plan-post={item.draftId} onClick={(event) => { rememberOrigin(event.currentTarget); onOpen(); }}
       className="flex w-full min-w-0 items-center gap-3 rounded-[16px] border border-line bg-surface p-2.5 text-left transition hover:border-[var(--brand-line)] hover:shadow-[var(--shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
       <PlanThumb item={item} className="h-[76px] w-[60px]" />
       <span className="min-w-0 flex-1">

@@ -362,7 +362,7 @@ test("the publishing worker uses the same bounded metadata inspection", async ()
 test("the post sheet shows everything TikTok requires before an explicit confirmation", async () => {
   const sheet = await flat("components/voom/modals/TikTokPostSheet.tsx");
   assert.match(sheet, /Posting to TikTok as/, "the receiving account is shown");
-  assert.match(sheet, /<video/, "the video is previewed");
+  assert.match(sheet, /<GlassVideo/, "the video is previewed");
   assert.match(sheet, /isTikTokVideoPreviewReady\(previewState, duration\)/, "posting stays disabled until the preview is playable");
   assert.match(sheet, /onCanPlay=/, "the browser must confirm the preview can play");
   assert.match(sheet, /onError=/, "preview failures are handled explicitly");

@@ -15,6 +15,7 @@ import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/comp
 import { CANCELLED_APPROVAL_EXPLANATION, isInstagramApprovalCancelled, type CreateDraft, type ReadinessCheck } from "@/lib/voom/create-readiness";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
+import { ActionGlyph, DisabledReason, ErrorNote } from "@/components/voom/interaction";
 import { StepFooter } from "./CreatePreview";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
@@ -131,7 +132,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
 
       {approvalCancelled && <p role="status" className="mb-4 rounded-[16px] bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]"><strong>Approval cancelled.</strong> {CANCELLED_APPROVAL_EXPLANATION}</p>}
 
-      {error && <div role="alert" className="mb-4 rounded-[16px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">{error}</div>}
+      {error && <ErrorNote className="mb-4">{error}</ErrorNote>}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
@@ -203,12 +204,13 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       </div>
 
       {busy !== null ? <WaitingMessage set={busy === "save" ? "save" : "schedule"} className="px-4 pb-2 sm:px-6" /> : null}
+      {busy === null && !done && <DisabledReason className="mt-4 justify-end px-1">{approvalCancelled ? null : when !== "pick" ? "Pick a date and time to schedule, or save it as a draft." : isInstagram && failing.length > 0 ? `Before you can schedule: ${failing.map((check) => check.label).join(", ")}.` : null}</DisabledReason>}
       <StepFooter>
         <Link href={`/app/studio/${draft.id}`} className="inline-flex items-center gap-2 text-[14px] font-medium text-text-2 hover:text-text"><Icon name="back" size={15} /> Back to preview</Link>
         <div className="flex gap-2.5">
-          <button type="button" className={cx(BTN.quiet, "rounded-full")} disabled={busy !== null} onClick={() => void saveDraft()}>{busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save draft"}</button>
-          <button type="button" className={BTN.primary} disabled={approvalCancelled || busy !== null || when !== "pick" || !local || (isInstagram && failing.length > 0)} onClick={() => void schedule()}>
-            {busy === "schedule" ? "Scheduling…" : isInstagram ? "Schedule post" : "Confirm and schedule"} <Icon name="arrow" size={15} />
+          <button type="button" className={cx(BTN.quiet, "rounded-full")} disabled={busy !== null} onClick={() => void saveDraft()}><ActionGlyph phase={busy === "save" ? "busy" : "idle"} />{busy === "save" ? "Saving…" : approvalCancelled ? "Save changes" : "Save draft"}</button>
+          <button type="button" className={BTN.primary} disabled={approvalCancelled || busy !== null || done !== null || when !== "pick" || !local || (isInstagram && failing.length > 0)} onClick={() => void schedule()}>
+            <ActionGlyph phase={busy === "schedule" ? "busy" : done ? "done" : "idle"} />{busy === "schedule" ? "Scheduling…" : done ? "Scheduled" : isInstagram ? "Schedule post" : "Confirm and schedule"}{busy === null && !done && <Icon name="arrow" size={15} />}
           </button>
         </div>
       </StepFooter>

@@ -148,7 +148,7 @@ test("tapping any post opens its preview above the phone navigation and starts n
     const under=document.elementFromPoint(innerWidth/2,innerHeight-12);
     const buttons=[...d.querySelectorAll('button')].filter(b=>b.offsetHeight>0);
     const scrollers=[...d.querySelectorAll('*')].filter(e=>e!==shell&&!['TEXTAREA','INPUT'].includes(e.tagName)&&/(auto|scroll)/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1).length;
-    return {labels:buttons.map(b=>b.textContent.trim()),navOnTop:nav.contains(under),when:d.querySelector('[data-plan-when]').textContent,scrollers,sideways:shell.scrollWidth>shell.clientWidth+1,
+    return {labels:buttons.map(b=>(document.getElementById(b.getAttribute('aria-labelledby'))??b).textContent.trim().replace(/ · [0-9]+ credits$/,'')),navOnTop:nav.contains(under),when:d.querySelector('[data-plan-when]').textContent,scrollers,sideways:shell.scrollWidth>shell.clientWidth+1,
       clipped:buttons.filter(b=>{const r=b.getBoundingClientRect();return r.left<0||r.right>innerWidth}).length,writes:${NO_WRITES},blocked:window.__blocked};` }))));
   if (!results) return;
   for (const [index, r] of results.entries()) {
@@ -190,7 +190,7 @@ test("a Reel plays, survives a background refresh, and renews an expired link", 
       const before=window.__calls.length;
       window.__snapshot={...window.__snapshot,items:window.__snapshot.items.map(i=>({...i}))};window.dispatchEvent(new Event('voom:data-changed'));
       await __wait(()=>window.__calls.slice(before).some(c=>c.path.startsWith('/api/voom/workflow')));await new Promise(r=>setTimeout(r,500));
-      return {frame:src.endsWith('#t=0.001'),inline:v.playsInline,controls:v.controls,width:v.videoWidth,same:d.querySelector('[data-plan-video]')===v&&v.src===src,reloads,time:v.currentTime};` },
+      return {frame:src.endsWith('#t=0.001'),inline:v.playsInline,controls:!!d.querySelector('.voom-glassbar button'),width:v.videoWidth,same:d.querySelector('[data-plan-video]')===v&&v.src===src,reloads,time:v.currentTime};` },
     // The first link is dead, as it is ten minutes after Plan loaded; the next read signs a good one.
     { name: "expired", fixture: { reelUrl: "data:video/mp4;base64,AAAA" }, evaluate: `
       window.__snapshot={...window.__snapshot,items:window.__snapshot.items.map(i=>i.draftId==='p-reel'?{...i,mediaPreviewUrl:${JSON.stringify(REEL_DATA_URL)}}:i)};

@@ -165,7 +165,8 @@ test("the editor routes secondary actions through an accessible menu and retains
   assert.match(editor, /onDelete=\{\(\) => beginDeleteConfirmation\(secondaryActionsTriggerRef\.current\)\}/);
   assert.match(editor, /function beginDeleteConfirmation\([\s\S]*setConfirmDelete\(true\)/);
   assert.match(editor, /aria-label="Confirm permanent post deletion"/);
-  assert.match(editor, /onClick=\{\(\) => void deletePost\(\)\}/);
+  assert.match(editor, /<HoldButton tone="danger"[^>]*onConfirm=\{\(\) => deletePost\(\)\}/, "only a completed hold deletes");
+  assert.equal(editor.match(/deletePost\(\)/g).length, 2, "declared once, reachable from the hold only");
   assert.match(editor, /onClick=\{cancelDeleteConfirmation\}/);
   assert.match(editor, /onChanged\?\.\(\);\s*close\(\);/, "the editor closes and the list refreshes after a delete");
   // Cancel approval reuses the server action that already stops auto-publishing.

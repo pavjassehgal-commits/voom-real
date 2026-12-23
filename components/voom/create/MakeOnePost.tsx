@@ -7,6 +7,7 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, FORM, PageHeader } from "@/components/voom/redesign/ui";
 import { cx } from "@/lib/voom/cx";
+import { ActionGlyph, DisabledReason, ErrorNote } from "@/components/voom/interaction";
 import { useModal } from "@/lib/voom/modal";
 import {
   channelOfKind, cleanTopic, oneOffAttempt, oneOffChannel, oneOffChannels, oneOffCreateRequest, ONE_OFF_TOPIC_MAX,
@@ -25,6 +26,9 @@ export function MakeOnePost({ youtube, initialKind = "instagram_post", unavailab
   const channels = useMemo(() => oneOffChannels({ youtube }), [youtube]);
   const [channel, setChannel] = useState<OneOffChannel>(() => channelOfKind(initialKind));
   const [kind, setKind] = useState<OneOffKind>(initialKind);
+  // Choosing another format from the Create menu while already here keeps what was typed.
+  const [requested, setRequested] = useState(initialKind);
+  if (requested !== initialKind) { setRequested(initialKind); setChannel(channelOfKind(initialKind)); setKind(initialKind); }
   const [topic, setTopic] = useState("");
   const [busy, setBusy] = useState<OneOffMode | null>(null);
   const [error, setError] = useState("");
@@ -141,19 +145,20 @@ export function MakeOnePost({ youtube, initialKind = "instagram_post", unavailab
           <span id={hintId} className={FORM.hint}>{topic.length}/{ONE_OFF_TOPIC_MAX} · MARA writes the words only. No credits are used.</span>
         </div>
 
-        {error && <p role="alert" className="rounded-[14px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
         <p role="status" className={cx("text-[14px] text-text-2", !saved && "sr-only")}>
           {busy === "mara" ? "MARA is drafting the words…" : busy === "manual" ? "Saving your draft…" : saved ? <>Draft saved. It stays a draft until you approve it. <Link href="/app/library?tab=drafts" className="font-semibold text-[var(--brand-ink)] underline-offset-2 hover:underline">See it in Library</Link> or <button type="button" className="font-semibold text-[var(--brand-ink)] underline-offset-2 hover:underline" onClick={() => openEditor(saved.id, saved.kind)}>open it again</button>.</> : ""}
         </p>
 
         <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row">
           <button type="button" className={cx(BTN.primary, "w-full sm:w-auto")} disabled={!cleaned || busy !== null} onClick={() => void make("mara")}>
-            <Icon name="sparkle" size={15} /> {busy === "mara" ? "MARA is drafting…" : "MARA, draft it"}
+            {busy === "mara" ? <ActionGlyph phase="busy" /> : <Icon name="sparkle" size={15} />} {busy === "mara" ? "MARA is drafting…" : "MARA, draft it"}
           </button>
           <button type="submit" className={cx(BTN.outline, "w-full sm:w-auto")} disabled={!cleaned || busy !== null}>
-            <Icon name="pencil" size={15} /> {busy === "manual" ? "Saving…" : "I'll write it"}
+            {busy === "manual" ? <ActionGlyph phase="busy" /> : <Icon name="pencil" size={15} />} {busy === "manual" ? "Saving…" : "I'll write it"}
           </button>
         </div>
+        {!cleaned && busy === null && !saved && <DisabledReason className="-mt-3">Say what the post is about to continue.</DisabledReason>}
       </form>
 
       <p className="mt-4 text-center text-[13.5px] text-text-2">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FORM } from '@/components/voom/redesign/ui';
+import { DisabledReason, ErrorNote, HoldButton } from '@/components/voom/interaction';
 import { PlanItemCard, type PlanCardPrimaryAction } from './PlanItemCard';
 import { PlanCaption } from './PlanPostPreview';
 import { Icon } from '@/components/voom/icons';
@@ -86,13 +87,14 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
   const picture=confirmed&&saved.imageSupported&&!saved.hasMedia&&!['queued','generating','processing'].includes(item.mediaStatus??'');
   return <li className="min-w-0 list-none space-y-4">
     {!wordsOpen&&<PlanCaption text={form.caption}/>}
-    {error&&<p role="alert" className="text-sm text-red">{error}</p>}
+    {error&&<ErrorNote>{error}</ErrorNote>}
     {message&&<p role="status" className="text-sm text-text-2">{message}</p>}
     {picture&&<section className="rounded-[16px] border border-line p-4">
       <h3 className="font-semibold">Make the picture</h3>
       <p className="mt-1 text-sm text-text-2">One picture: {saved.credits} credits · {saved.remaining} remaining. Your caption stays as it is.</p>
       {!saved.entitled&&<p className="mt-2 text-sm">Your current plan does not include image generation. You can add your own image instead.</p>}
-      <button type="button" className="voom-create-btn mt-3 min-h-11 rounded-full px-5 text-sm text-white disabled:opacity-60" disabled={busy||!canMakePlanPicture(saved,form,baseVersion??0)} onClick={()=>void run('image')}>Make picture · {saved.credits} credits</button>
+      <HoldButton className="mt-3" cost={saved.credits} busy={busy} busyLabel="Waiting for MARA…" disabled={busy||!canMakePlanPicture(saved,form,baseVersion??0)} onConfirm={()=>run('image')}>Make picture</HoldButton>
+      {saved.entitled&&saved.remaining<saved.credits&&<DisabledReason className="mt-2">{`You have ${saved.remaining} credits left and this picture needs ${saved.credits}. Upload your own below, or see plans in Settings.`}</DisabledReason>}
       <p className="mt-2 text-sm text-text-2">Or upload your own below. Neither one approves the post.</p>
     </section>}
     {/* Existing platform editors retain approval, upload, scheduling and consent authority. */}

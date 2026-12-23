@@ -9,6 +9,7 @@
  * Skips cleanly when no Chromium binary is available (for example under
  * `VOOM_SKIP_BROWSER_PROVISION=1` on a host without a browser).
  */
+import { HOLD_JS } from './helpers/hold.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -702,6 +703,7 @@ test("Phase 4 browser: ModalHost scroll lock + PostEditorModal dirty/busy guards
     await __waitFor(() => !document.querySelector('[role="dialog"]'), 1500, "closed");
     const overflowRestored = document.body.style.overflow === overflowBefore;
 
+    ${HOLD_JS}
     document.getElementById("open-btn").click();
     await __waitFor(() => [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Generate image with MARA")), 3000, "reopened");
     const genBtn = () => [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Generate image with MARA") || b.textContent.includes("MARA is working"));
@@ -712,7 +714,7 @@ test("Phase 4 browser: ModalHost scroll lock + PostEditorModal dirty/busy guards
 
     window.__genQueue.push("HOLD");
     const b = genBtn();
-    b.click(); b.click();
+    await __hold(b); b.click();
     await __waitFor(() => window.__genPending !== null, 1500, "held");
     const countDuringDoubleClick = window.__genKeys.length;
     document.querySelector('[role="dialog"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -723,24 +725,24 @@ test("Phase 4 browser: ModalHost scroll lock + PostEditorModal dirty/busy guards
     await waitIdle(1);
 
     window.__genQueue.push({ status: 502, body: { error: "Your draft is unchanged.", idempotencyReset: false } });
-    genBtn().click(); await waitIdle(2);
+    await __hold(genBtn()); await waitIdle(2);
 
     window.__genQueue.push({ status: 502, body: { error: "Your draft is unchanged." } });
-    genBtn().click(); await waitIdle(3);
+    await __hold(genBtn()); await waitIdle(3);
 
     window.__genQueue.push({ status: 503, body: { error: "Hold on.", post: window.__post, idempotencyReset: false } });
-    genBtn().click(); await waitIdle(4);
+    await __hold(genBtn()); await waitIdle(4);
 
     window.__genQueue.push({ status: 503, body: { error: "Copy retry.", post: window.__post } });
-    genBtn().click(); await waitIdle(5);
+    await __hold(genBtn()); await waitIdle(5);
 
     window.__genQueue.push({ status: 400, body: { error: "Bad brief", idempotencyReset: true } });
-    genBtn().click(); await waitIdle(6);
+    await __hold(genBtn()); await waitIdle(6);
 
     const cap2 = [...document.querySelectorAll('[role="dialog"] textarea')].find((el) => el.value === "Original caption");
     __setInput(cap2, "Keep my caption on gen");
     window.__genQueue.push({ status: 200, body: { post: { ...window.__post, contentVersion: 2, visualReady: true, visual: { url: "data:image/png;base64,iVBORw0KGgo=", mimeType: "image/png", displayName: "gen.png" } } } });
-    genBtn().click();
+    await __hold(genBtn());
     await __waitFor(() => window.__genKeys.length >= 7 && !genBtn(), 3000, "gen 7 visualReady");
     const captionPreserved = cap2.value === "Keep my caption on gen";
 

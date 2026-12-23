@@ -2,6 +2,7 @@
 
 import type { ButtonHTMLAttributes, ComponentPropsWithRef, ReactNode, TextareaHTMLAttributes } from "react";
 import { Icon } from "../icons";
+import { ActionGlyph, type ActionPhase } from "../interaction/ActionGlyph";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -86,6 +87,7 @@ export function Btn({
   variant = "outline",
   size = "md",
   block,
+  phase = "idle",
   className,
   children,
   ...props
@@ -93,6 +95,8 @@ export function Btn({
   variant?: BtnVariant;
   size?: BtnSize;
   block?: boolean;
+  /** Spinner while waiting; a checkmark only once the server has confirmed. */
+  phase?: ActionPhase;
 } & ComponentPropsWithRef<"button">) {
   return (
     <button
@@ -103,10 +107,13 @@ export function Btn({
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         block && "w-full !whitespace-normal !h-auto !min-h-11 py-2",
+        phase !== "idle" && "disabled:!opacity-90",
         className,
       )}
+      aria-busy={phase === "busy" || undefined}
       {...props}
     >
+      <ActionGlyph phase={phase} size={size === "sm" ? 14 : 16} />
       {children}
     </button>
   );

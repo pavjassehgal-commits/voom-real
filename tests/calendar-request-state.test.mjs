@@ -43,6 +43,7 @@ function mount(file, initialProps, fetch, sharedWindow) {
     if (name === 'react/jsx-runtime') return jsx;
     if (name.endsWith('/data-changed')) return load('lib/voom/data-changed.ts');
     if (name.endsWith('/voom/modal')) return { useModal: () => ({ open: (node) => opened.push(node), close() {} }) };
+    if (name.endsWith('/voom/interaction')) return new Proxy({}, { get: (_, key) => (key === 'useFlash' ? () => [null, () => {}] : key === '__esModule' ? false : stub(key)) });
     for (const [suffix, module] of Object.entries(real)) if (name.endsWith(suffix)) return module;
     return generic;
   };
@@ -223,7 +224,7 @@ const fieldNode = (ui,label) => {
 function typeField(ui,label,value){fieldNode(ui,label).props.onChange({target:{value}});ui.render();}
 const editorButton = (ui,label) => {
   const text=n=>Array.isArray(n)?n.map(text).join(''):typeof n==='string'?n:n?.props?text(n.props.children):'';
-  const button=ui.all().find(n=>n.props.onClick&&text(n.props.children).trim()===label);assert.ok(button,label);return button;
+  const button=ui.all().find(n=>(n.props.onClick||n.props.onConfirm)&&text(n.props.children).trim()===label);assert.ok(button,label);return button;
 };
 async function editorFixture(t,post=editorPost()){
   const calls=[],pending=[],versionReads=[];
@@ -247,7 +248,7 @@ for(const action of ['upload','remove'])for(const outcome of ['success','refusal
     'What should MARA create?':'Typed brief','Schedule date':'2035-12-20',Time:'14:30'};
   for(const [label,value]of Object.entries(values))typeField(ui,label,value);
   if(action==='upload')uploadImage(ui);
-  else{editorButton(ui,'Remove visual').props.onClick();ui.render();editorButton(ui,'Yes, remove it').props.onClick();ui.render();}
+  else{editorButton(ui,'Remove visual').props.onClick();ui.render();editorButton(ui,'Yes, remove it').props.onConfirm();ui.render();}
   assert.equal(calls.at(-1).url,'/api/posts/draft/asset');
   assert.equal(calls.at(-1).opts.method,action==='upload'?'POST':'DELETE');
   if(action==='upload')assert.deepEqual([...calls.at(-1).opts.body.keys()],['file','origin'],'unsaved text is not silently uploaded');

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ContentDetailActions } from "@/components/voom/content/ContentDetailActions";
 import { Icon } from "@/components/voom/icons";
+import { CopyButton } from "@/components/voom/interaction/CopyButton";
 import { ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
 import { getQueueItemForDraft } from "@/lib/instagram/publish-queue";
 import { loadPerformanceReport } from "@/lib/performance/data";
@@ -263,6 +264,7 @@ export default async function ContentDetailPage({ params }: { params: Promise<{ 
             ) : (
               <p className="mt-3 whitespace-pre-line text-[14.5px] leading-relaxed text-text">{(description ?? caption) || <span className="text-text-3">No caption yet.</span>}</p>
             )}
+            {item.kind !== "story" && (description ?? caption).trim() && <CopyButton text={description ?? caption} what={item.channel === "youtube" ? "description" : "caption"} className="-ml-2 mt-2" />}
             {item.hashtags.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {item.hashtags.map((tag) => <span key={tag} className="rounded-full bg-[var(--brand-soft)] px-3 py-1 text-[12.5px] font-semibold text-[var(--brand-ink)]">#{tag.replace(/^#/, "")}</span>)}

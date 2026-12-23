@@ -300,7 +300,8 @@ test("creation always goes through the real persisted create flow", async () => 
   // Duplicate-click protection while the draft is being created.
   assert.match(create, /disabled=\{!cleaned \|\| busy !== null\}/);
   assert.doesNotMatch(calendar, /ComposeModal/);
-  assert.match(topbar, /href=\{oneOffCreateHref\(\)\}/);
+  assert.match(topbar, /<CreateMenu/);
+  assert.match(await read("components/voom/interaction/CreateMenu.tsx"), /href=\{oneOffCreateHref\(entry\.kind\)\}/);
 });
 
 test("pricing never simulates a checkout and billing is labelled offline", async () => {

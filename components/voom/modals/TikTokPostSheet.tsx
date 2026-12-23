@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn, Field, Input, Textarea } from "@/components/voom/ui/primitives";
+import { DisabledReason, ErrorNote, GlassVideo, SlideToConfirm, Switch } from "@/components/voom/interaction";
 import { ModalBody, ModalFoot } from "@/components/voom/ui/Modal";
 import {
   checkTikTokPostSettings,
@@ -248,6 +249,18 @@ export function TikTokPostSheet({
     && confirmed
     && !busy,
   );
+  // The first thing still missing, in the order it appears on the sheet.
+  const blockedReason = !data || busy || canPost ? null
+    : !data.video ? "Attach a video to this draft first."
+    : !data.video.publishable ? "TikTok accepts MP4, WebM or MOV videos."
+    : previewState === "error" ? "The video preview has to load before you can post."
+    : !isTikTokVideoPreviewReady(previewState, duration) ? "Checking your video…"
+    : !caption.trim() ? "Add a caption to continue."
+    : check && !check.ok ? check.message
+    : provider === "postonce" && (settings.allowDuet || settings.allowStitch) ? "Turn off Duet and Stitch to post through this account."
+    : !scheduleValid ? "Choose a date and time."
+    : !confirmed ? "Tick the confirmation above to continue."
+    : null;
   // Branded content needs a visibility other than private; until Voom's app is audited TikTok only allows private.
   const brandedUnavailable = Boolean(data && !data.appAudited);
 
@@ -338,9 +351,9 @@ export function TikTokPostSheet({
         <div className="mb-4">
           <span className="mb-1.5 block text-[12.5px] font-semibold tracking-[0.01em] text-text-2">Preview</span>
           {data.video?.previewUrl ? (
-            <video
-              controls
-              playsInline
+            <GlassVideo
+              aria-label="TikTok video"
+              wrapperClassName="!rounded-lg"
               preload="metadata"
               src={data.video.previewUrl}
               onLoadStart={() => {
@@ -370,7 +383,7 @@ export function TikTokPostSheet({
                 setPreviewState("error");
                 setPreviewError("Voom couldn't load this video preview. Reload or attach a different video before posting.");
               }}
-              className="max-h-72 w-full rounded-lg bg-black object-contain"
+              className="max-h-72 w-full bg-black object-contain"
             />
           ) : (
             <p className="rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-text-3">
@@ -416,22 +429,12 @@ export function TikTokPostSheet({
         </div>
 
         <div className="mb-4 rounded-[14px] border border-line bg-surface-2 p-3.5">
-          <label className="flex items-start justify-between gap-3">
-            <span>
-              <span className="block text-[13px] font-semibold text-text">Disclose video content</span>
-              <span className="block text-xs leading-relaxed text-text-3">
-                Turn on to disclose that this video promotes goods or services in exchange for something of value. Your video could promote yourself, a third party, or both.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={settings.commercial}
-              checked={settings.commercial}
-              onChange={(e) => set({ commercial: e.target.checked })}
-              className="mt-1 h-4 w-4 accent-[var(--brand)]"
-            />
-          </label>
+          <Switch
+            label="Disclose video content"
+            hint="Turn on to disclose that this video promotes goods or services in exchange for something of value. Your video could promote yourself, a third party, or both."
+            checked={settings.commercial}
+            onChange={(commercial) => set({ commercial })}
+          />
           {settings.commercial ? (
             <div className="mt-3 space-y-2.5 border-t border-line pt-3">
               <Check
@@ -502,13 +505,16 @@ export function TikTokPostSheet({
           />
         </div>
 
-        {error ? <div role="alert" className="mt-3 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
+        {error ? <ErrorNote className="mt-3">{error}</ErrorNote> : null}
       </ModalBody>
-      <ModalFoot className="justify-between">
+      <ModalFoot className="flex-wrap justify-between">
         <Btn variant="ghost" disabled={busy} onClick={onCancel}>Back</Btn>
-        <Btn variant="primary" disabled={!canPost} onClick={() => void post()}>
-          {busy ? "Saving…" : when === "now" ? "Post to TikTok" : "Schedule on TikTok"}
-        </Btn>
+        {blockedReason ? <DisabledReason className="order-first basis-full">{blockedReason}</DisabledReason> : null}
+        {when === "now"
+          ? <SlideToConfirm className="min-w-0 flex-1 sm:max-w-[340px]" busy={busy} busyLabel="Saving…" disabled={!canPost} onConfirm={post}>Slide to post to TikTok</SlideToConfirm>
+          : <Btn variant="primary" phase={busy ? "busy" : "idle"} disabled={!canPost} onClick={() => void post()}>
+              {busy ? "Saving…" : "Schedule on TikTok"}
+            </Btn>}
       </ModalFoot>
     </>
   );

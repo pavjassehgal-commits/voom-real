@@ -15,6 +15,8 @@ import {
 import { actionStateTone } from "@/lib/campaign/status";
 import { formatLocalTimeInput, isoToLocalDate, localToUtcIso } from "@/lib/voom/timezone";
 import type { CampaignDeliveryView } from "@/lib/voom/types";
+import { GlassVideo, HoldButton } from "@/components/voom/interaction";
+import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
@@ -593,7 +595,7 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
       </div>
       {media?.previewUrl && (
         media.mimeType.startsWith("video/")
-          ? <video controls className="max-h-64 w-full rounded-lg bg-black object-contain" src={media.previewUrl} />
+          ? <GlassVideo aria-label="Campaign video" wrapperClassName="!rounded-lg" className="max-h-64 w-full bg-black object-contain" src={media.previewUrl} />
           : <div className="relative h-64 w-full rounded-lg bg-surface">
               <Image unoptimized fill sizes="(max-width: 768px) 100vw, 640px" className="rounded-lg object-contain" src={media.previewUrl} alt={media.displayName} />
             </div>
@@ -611,9 +613,10 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
         <p className="mb-2 text-[12.5px] font-semibold text-text-2">Produce this {labelForFormat(instagram.format)} here</p>
         <div className="flex flex-wrap gap-2">
           {methods.includes("create_with_mara") && (
-            <Btn size="sm" variant="primary" disabled={Boolean(busy) || generationLocked || productionLocked} onClick={() => void generateWithMara()}>
-              <Icon name="spark" size={13} /> {productionLocked ? "Locked" : busy === "generation" ? "Starting…" : generationLocked ? "Upgrade to generate" : "Create with MARA"}
-            </Btn>
+            <HoldButton cost={CREDIT_COSTS[action.channel === "instagram_reel" ? "video" : "image"]} busy={busy === "generation"} busyLabel="Starting…" hint={productionLocked ? "This action can no longer be changed" : generationLocked ? "Needs Pro or Max" : undefined}
+              disabled={Boolean(busy) || generationLocked || productionLocked} onConfirm={generateWithMara}>
+              <Icon name="spark" size={13} /> Create with MARA
+            </HoldButton>
           )}
           {methods.includes("film_yourself") && (
             <Btn size="sm" variant="outline" disabled={Boolean(busy) || productionLocked} onClick={() => void choose("film_yourself")}>
@@ -660,7 +663,7 @@ function SocialDetails({ action, timeZone }: { action: CampaignActionView; timeZ
       </div>
       {media?.previewUrl && (
         media.mimeType.startsWith("video/")
-          ? <video controls className="max-h-64 w-full rounded-lg bg-black object-contain" src={media.previewUrl} />
+          ? <GlassVideo aria-label="Campaign video" wrapperClassName="!rounded-lg" className="max-h-64 w-full bg-black object-contain" src={media.previewUrl} />
           : <div className="relative h-64 w-full rounded-lg bg-surface">
               <Image unoptimized fill sizes="(max-width: 768px) 100vw, 640px" className="rounded-lg object-contain" src={media.previewUrl} alt={media.displayName} />
             </div>

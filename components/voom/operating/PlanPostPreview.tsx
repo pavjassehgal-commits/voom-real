@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CopyButton } from "@/components/voom/interaction";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 import { Icon } from "@/components/voom/icons";
 import { GenerationPanel, type ClientGeneration } from "@/components/voom/modals/GenerationPanel";
@@ -91,7 +92,10 @@ export function PlanCaption({ text }: { text: string }) {
   return (
     <div className="min-w-0">
       <p data-plan-caption="" className={`whitespace-pre-wrap break-words text-[14px] leading-relaxed text-text ${long && !open ? "line-clamp-5" : ""}`}>{text}</p>
-      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-ml-1 min-h-11 px-1 text-[13.5px] font-semibold text-[var(--brand-ink)]">{open ? "Show less" : "Show full caption"}</button>}
+      <div className="flex flex-wrap items-center gap-x-3">
+        {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-ml-1 min-h-11 px-1 text-[13.5px] font-semibold text-[var(--brand-ink)]">{open ? "Show less" : "Show full caption"}</button>}
+        <CopyButton text={text} what="caption" className="-ml-3" />
+      </div>
     </div>
   );
 }

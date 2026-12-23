@@ -5,6 +5,7 @@ import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
+import { GlassVideo, HoldButton } from "@/components/voom/interaction";
 import { VOOMFlight } from "@/components/voom/game/VOOMFlight";
 
 /**
@@ -69,6 +70,7 @@ export function GenerationPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<string | null>(null);
+  const [used, setUsed] = useState(false);
   const [flightOpen, setFlightOpen] = useState(false);
   const settledRef = useRef(false);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
@@ -140,6 +142,7 @@ export function GenerationPanel({
       if (!response.ok || !body.generation) throw new Error(body.error ?? "Voom couldn't start that generation safely.");
       setGeneration(body.generation);
       setNotice(body.message ?? "MARA started a new video generation. This can take a few minutes.");
+      setUsed(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't start that generation safely.");
     } finally {
@@ -160,6 +163,7 @@ export function GenerationPanel({
       const body = await response.json() as { error?: string; message?: string };
       if (!response.ok) throw new Error(body.error ?? "Voom couldn't record that choice.");
       setNotice(body.message ?? "This video is in use.");
+      setUsed(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Voom couldn't record that choice.");
     } finally {
@@ -255,27 +259,27 @@ export function GenerationPanel({
       {phase === "ready" && generation?.previewUrl ? (
         <div className="mt-3.5">
           <div className="mx-auto w-full max-w-[220px] overflow-hidden rounded-[18px] border border-line bg-black">
-            <video src={generation.previewUrl} controls playsInline preload="metadata" className="aspect-[9/16] h-auto w-full object-cover" />
+            <GlassVideo src={generation.previewUrl} aria-label="Generated video" preload="metadata" className="aspect-[9/16] h-auto w-full object-cover" />
           </div>
           <p className="mt-2 text-center text-[11px] text-text-3">
             {generation.durationSeconds ? `${generation.durationSeconds}s · ` : ""}private signed preview · regenerations keep the current video until a new one validates
           </p>
           {!watch && <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Btn size="sm" variant="primary" disabled={action !== null} onClick={() => void confirmUse()}>
-              <Icon name="check" size={13} /> {action === "use" ? "Saving…" : "Use this"}
+            <Btn variant="primary" phase={action === "use" ? "busy" : used ? "done" : "idle"} className="!h-12" disabled={action !== null || used} onClick={() => void confirmUse()}>
+              {action === "use" ? "Saving…" : used ? "In use" : "Use this"}
             </Btn>
-            <Btn size="sm" variant="outline" disabled={action !== null} onClick={() => void regenerate()}>
-              <Icon name="spark" size={13} /> {action === "regenerate" ? "Starting…" : "Regenerate"}
-            </Btn>
+            <HoldButton tone="paid-quiet" cost={CREDIT_COSTS.video} busy={action === "regenerate"} busyLabel="Starting…" disabled={action !== null} onConfirm={regenerate}>
+              <Icon name="spark" size={13} /> Regenerate
+            </HoldButton>
           </div>}
         </div>
       ) : null}
 
       {failed && !watch ? (
         <div className="mt-3 flex flex-wrap justify-center gap-2">
-          <Btn size="sm" variant="primary" disabled={action !== null} onClick={() => void regenerate()}>
-            <Icon name="spark" size={13} /> {action === "regenerate" ? "Starting…" : "Try again"}
-          </Btn>
+          <HoldButton cost={CREDIT_COSTS.video} busy={action === "regenerate"} busyLabel="Starting…" disabled={action !== null} onConfirm={regenerate}>
+            <Icon name="spark" size={13} /> Try again
+          </HoldButton>
         </div>
       ) : null}
 

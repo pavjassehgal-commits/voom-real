@@ -3,6 +3,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+import { ExplainedAction, GlassVideo, HoldButton, SlideToConfirm } from "@/components/voom/interaction";
+import { creditCostForMedia, CREDIT_COSTS } from "@/lib/billing/credits";
 import Link from "next/link";
 import { useModal } from "@/lib/voom/modal";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
@@ -174,7 +176,7 @@ function InstagramPlanItemCard({
     const busyNow = busy === action.id;
     const size = dense ? "sm" : "sm";
     if (action.disabled) {
-      return <span key={action.id} className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-surface-2 px-3 py-2 text-[12.5px] font-semibold text-text-3 line-through" title={action.disabledReason}>{action.label}</span>;
+      return <ExplainedAction key={action.id} label={action.label} reason={action.disabledReason ?? action.hint ?? "This isn’t available right now."} />;
     }
     if (action.id === "connect_channel") {
       return <Link key={action.id} href="/app/instagram" className="inline-flex items-center rounded-xl border border-line px-3 py-2 text-sm font-semibold text-text">{action.label}</Link>;
@@ -195,12 +197,18 @@ function InstagramPlanItemCard({
     }
     if (action.id === "produce_with_mara" || action.id === "regenerate_media" || action.id === "retry_media") {
       const regenerate = action.id === "regenerate_media";
-      return <Btn key={action.id} variant={action.tone === "primary" ? "primary" : "outline"} size={size} disabled={busy !== null} onClick={() => void run(action.id, () => producePlanItemMedia(item.draftId, { regenerate }))}>
-        {/* The busy label stays neutral: whether this click starts a NEW generation
-            or only re-checks the existing job is decided server-side, and the
-            message below reports what actually happened. */}
-        <Icon name="spark" size={13} /> {busyNow ? "Working…" : action.label}
+      const produce = () => run(action.id, () => producePlanItemMedia(item.draftId, { regenerate }));
+      // A delayed job is only checked again, never paid for twice: nothing to confirm.
+      if (action.id === "retry_media" && item.status === "media_delayed") return <Btn key={action.id} variant="primary" size={size} phase={busyNow ? "busy" : "idle"} disabled={busy !== null} onClick={() => void produce()}>
+        {busyNow ? "Checking…" : action.label}
       </Btn>;
+      // The busy label stays neutral: whether this starts a NEW generation or only
+      // re-checks the existing job is decided server-side, and the message below
+      // reports what actually happened.
+      return <HoldButton key={action.id} tone={action.tone === "primary" ? "paid" : "paid-quiet"} cost={creditCostForMedia({ mediaType: item.format === "reel" ? "video" : "image" })}
+        busy={busyNow} disabled={busy !== null} onConfirm={produce}>
+        <Icon name="spark" size={13} /> {action.label}
+      </HoldButton>;
     }
     if (action.id === "change_picture") {
       // Opens the same editor as everywhere else. Restoring a version or
@@ -213,10 +221,10 @@ function InstagramPlanItemCard({
       return <Btn key={action.id} variant="outline" size={size} disabled={busy !== null} onClick={() => { setRescheduling((value) => !value); setMessage(""); }}>{action.label}</Btn>;
     }
     if (action.id === "post_now") {
-      return <Btn key={action.id} variant="primary" size={size} disabled={busy !== null} onClick={() => void run(action.id, () => postPlanItemNow(item.draftId, item.contentVersion))}><Icon name="bolt" size={13} /> {action.label}</Btn>;
+      return <SlideToConfirm key={action.id} className="basis-full sm:max-w-[340px]" busy={busyNow} disabled={busy !== null} onConfirm={() => run(action.id, () => postPlanItemNow(item.draftId, item.contentVersion))}>Slide to post now</SlideToConfirm>;
     }
     if (action.id === "cancel_schedule") {
-      return <Btn key={action.id} variant="ghost" size={size} className="text-red" disabled={busy !== null} onClick={() => void run(action.id, () => cancelPlanItemSchedule(item.draftId))}><Icon name="trash" size={13} /> {action.label}</Btn>;
+      return <HoldButton key={action.id} tone="danger" busy={busyNow} disabled={busy !== null} onConfirm={() => run(action.id, () => cancelPlanItemSchedule(item.draftId))}><Icon name="trash" size={13} /> {action.label}</HoldButton>;
     }
     return null;
   }
@@ -319,7 +327,7 @@ function InstagramPlanItemCard({
             {explanation}
             {item.mediaPreviewUrl && <div className="min-w-0">
               {item.mediaMimeType?.startsWith("video/")
-                ? <video className="w-full rounded-xl border border-line object-cover" style={{ aspectRatio: "9 / 16" }} src={item.mediaPreviewUrl} muted playsInline controls preload="metadata" />
+                ? <GlassVideo aria-label={`Video for ${item.concept}`} wrapperClassName="!rounded-xl" className="w-full object-cover" style={{ aspectRatio: "9 / 16" }} src={item.mediaPreviewUrl} muted preload="metadata" />
                 : <img className="w-full rounded-xl border border-line object-cover" style={{ aspectRatio: item.format === "story" ? "9 / 16" : "1 / 1" }} src={item.mediaPreviewUrl} alt={`Visual for ${item.concept}`} />}
               <p className="mt-1 text-[11px] text-text-3">{item.mediaFromMara ? "Generated by MARA" : "Uploaded by you"} · stored privately in Voom</p>
             </div>}
@@ -381,6 +389,8 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
   const generating = item.mediaStatus === "queued" || item.mediaStatus === "generating" || item.mediaStatus === "processing";
   // TikTok statuses include PostOnce sends whose outcome is unknown (never editable).
   const providerOwned = item.queueStatus === "uploading" || isTikTokProviderOwnedQueueStatus(item.queueStatus);
+  // Each of these has its own explanation under the button or on the card.
+  const nativeBlocked = providerOwned || item.mediaSubmissionUncertain || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false;
   const awaitingReview = preview && !providerOwned && (["ready_for_review", "needs_approval"].includes(item.status) || (item.channel === "linkedin" && item.status === "planned"));
 
   useEffect(() => {
@@ -449,10 +459,11 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
             <ProgressDots className="mt-2" steps={readinessSteps(item)} />
           </div>}
           <div className={preview ? "flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11" : "flex min-w-0 flex-wrap items-center gap-2 lg:justify-end"}>
-            {eligible && !(preview && generating) && <Btn variant={preview && item.hasMedia ? "outline" : "primary"} size="sm" disabled={busy || generating || providerOwned || item.mediaSubmissionUncertain || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
-              onClick={() => void generate()}><Icon name="spark" size={13} />
-              {busy ? "Starting…" : item.mediaSubmissionUncertain ? "Generation needs attention" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
-            </Btn>}
+            {eligible && !(preview && generating) && <HoldButton tone={preview && item.hasMedia ? "paid-quiet" : "paid"} busy={busy || generating} busyLabel={busy ? "Starting…" : "MARA is generating…"}
+              cost={item.mediaSubmissionUncertain ? undefined : CREDIT_COSTS.video} hint={nativeBlocked ? "Not available right now" : undefined}
+              disabled={nativeBlocked} onConfirm={generate}><Icon name="spark" size={13} />
+              {item.mediaSubmissionUncertain ? "Generation needs attention" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video" : "Generate with MARA"}
+            </HoldButton>}
             <Btn variant={awaitingReview ? "primary" : "outline"} size="sm" className={awaitingReview ? "order-first" : undefined} onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
               {item.channel === "linkedin" ? "Review LinkedIn draft" : awaitingReview ? "Review and approve" : preview && !providerOwned && item.status !== "published" ? "Edit post" : `Open ${identity.label} draft`}
             </Btn>
@@ -463,11 +474,11 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
         {error && <p role="alert" className="text-[12px] text-red">{error}</p>}
         {eligible && item.mediaGenerationError && <p role="alert" className="text-[12px] text-red">{item.mediaGenerationError}</p>}
         {notice && <p role="status" className="text-[12px] text-text-2">{notice}</p>}
-        {eligible && <p className="text-[12px] text-text-3">Pro/Max · 40 credits per new generation. Replacing a video withdraws old approval. Review the generated clip and platform disclosures before publishing.</p>}
+        {eligible && <p className="text-[12px] text-text-3">Pro/Max · {CREDIT_COSTS.video} credits per new generation. Replacing a video withdraws old approval. Review the generated clip and platform disclosures before publishing.</p>}
         {eligible && item.canGenerateNativeVideo === false && <p className="text-[12px] text-amber">Upgrade to Pro or Max to generate videos with MARA.</p>}
         {eligible && providerOwned && <p className="text-[12px] text-amber">This post is already with the platform or published; its media cannot be replaced.</p>}
-        {!preview && eligible && item.mediaPreviewUrl && <video controls playsInline preload="metadata" src={item.mediaPreviewUrl}
-          className="max-h-64 w-full rounded-xl bg-surface-2" aria-label={`${identity.label} video preview`} />}
+        {!preview && eligible && item.mediaPreviewUrl && <GlassVideo preload="metadata" src={item.mediaPreviewUrl}
+          wrapperClassName="!rounded-xl" className="max-h-64 w-full bg-surface-2" aria-label={`${identity.label} video preview`} />}
 
         <Disclosure summary="Details and draft content">
           <div className="space-y-1.5 text-[12.5px] leading-relaxed text-text-2">

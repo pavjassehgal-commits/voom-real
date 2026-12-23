@@ -1,5 +1,6 @@
 "use client";
 
+import { HoldButton } from "@/components/voom/interaction";
 import { useMemo, useState } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { useVoomActions } from "@/lib/voom/store";
@@ -169,11 +170,11 @@ function ContactEditorBody({
           Cancel
         </Btn>
         {isEdit && contact && (
-          <Btn
-            variant="danger"
+          <HoldButton
+            tone="danger"
+            hint="Hold to delete for good"
             disabled={busy}
-            onClick={async () => {
-              if (!confirm("Delete this contact? This cannot be undone.")) return;
+            onConfirm={async () => {
               setBusy(true);
               const res = await deleteContactAction(contact.id);
               setBusy(false);
@@ -187,10 +188,10 @@ function ContactEditorBody({
             }}
           >
             <Icon name="trash" size={14} /> Delete
-          </Btn>
+          </HoldButton>
         )}
-        <Btn variant="primary" disabled={busy} onClick={() => void submit()}>
-          <Icon name="check" size={14} /> {busy ? "Saving…" : isEdit ? "Save changes" : "Add contact"}
+        <Btn variant="primary" phase={busy ? "busy" : "idle"} disabled={busy} onClick={() => void submit()}>
+          {busy ? "Saving…" : isEdit ? "Save changes" : "Add contact"}
         </Btn>
       </ModalFoot>
     </ModalShell>
@@ -654,11 +655,11 @@ function AudienceEditorBody({
       </ModalBody>
       <ModalFoot>
         {isEdit && audience && (
-          <Btn
-            variant="danger"
+          <HoldButton
+            tone="danger"
+            hint="Hold to delete. Contacts stay"
             disabled={busy}
-            onClick={async () => {
-              if (!confirm("Delete this audience? Members are removed automatically.")) return;
+            onConfirm={async () => {
               setBusy(true);
               const res = await deleteAudienceAction(audience.id);
               setBusy(false);
@@ -672,11 +673,11 @@ function AudienceEditorBody({
             }}
           >
             <Icon name="trash" size={14} /> Delete
-          </Btn>
+          </HoldButton>
         )}
         <Btn variant="ghost" onClick={close}>Cancel</Btn>
-        <Btn variant="primary" disabled={busy} onClick={() => void submit()}>
-          <Icon name="check" size={14} /> {busy ? "Saving…" : isEdit ? "Save" : "Create audience"}
+        <Btn variant="primary" phase={busy ? "busy" : "idle"} disabled={busy} onClick={() => void submit()}>
+          {busy ? "Saving…" : isEdit ? "Save" : "Create audience"}
         </Btn>
       </ModalFoot>
     </ModalShell>

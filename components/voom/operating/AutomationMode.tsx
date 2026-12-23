@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { useState } from "react";
 import { Icon } from "@/components/voom/icons";
+import { DisabledReason, ErrorNote, useFlash } from "@/components/voom/interaction";
 import { Btn, cx } from "@/components/voom/ui/primitives";
 import {
   AUTOMATION_MODES,
@@ -53,6 +54,8 @@ export function AutomationMode({
   const [confirmed, setConfirmed] = useState(initiallyConfirmed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState<AutomationModeValue | null>(null);
+  const [saved, flashSaved] = useFlash<AutomationModeValue>();
 
   const planConfig = getPlanConfig(plan);
 
@@ -74,6 +77,7 @@ export function AutomationMode({
       return;
     }
     setBusy(true);
+    setSaving(next);
     setError("");
     const response = await fetch("/api/automation-mode", {
       method: "PATCH",
@@ -85,13 +89,19 @@ export function AutomationMode({
     else setError(body.error ?? "Voom couldn't save that mode.");
     // The server echoes the saved mode; fall back to the mode we asked for.
     if (response.ok) {
+      flashSaved(next);
       announceSavedMode(storedAutomationMode(body.mode) ?? next);
       router.refresh();
     }
     haptic(response.ok ? "success" : "error", gesture);
     setBusy(false);
+    setSaving(null);
   }
 
+  const locked = AUTOMATION_MODES.filter((value) => !isModeAllowed(value));
+  const lockedReason = !locked.length ? null : locked.length > 1
+    ? `${AUTOMATION_MODE_LABELS[locked[0]]} needs Pro or Max. ${AUTOMATION_MODE_LABELS[locked[1]]} needs Max.`
+    : `${AUTOMATION_MODE_LABELS[locked[0]]} needs Max.`;
   const cards = automationModeCards(mode);
   // Width discipline: the control is placed in page headers, so every level is
   // shrinkable and capped at its container (`min-w-0`/`max-w-full`) and the
@@ -108,17 +118,19 @@ export function AutomationMode({
               size="sm"
               variant={mode === value ? "primary" : "plain"}
               aria-pressed={mode === value && confirmed}
+              phase={saving === value ? "busy" : saved === value ? "done" : "idle"}
               disabled={busy || !allowed}
               onClick={() => void choose(value)}
               className={compact ? "px-2.5" : undefined}
               title={!allowed ? (value === "autopilot" ? "Requires Max plan" : "Requires Pro or Max plan") : undefined}
             >
               {AUTOMATION_MODE_LABELS[value]}
-              {!allowed && <span className="ml-1 text-[10px] opacity-60">🔒</span>}
+              {!allowed && <Icon name="lock" size={12} />}
             </Btn>
           );
         })}
       </div>
+      {lockedReason && <DisabledReason className="mt-2">{lockedReason}</DisabledReason>}
       {!confirmed && (
         <div role="status" className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-xs leading-relaxed text-text">
           <span className="min-w-0 flex-1">{`Confirm your automation mode. Voom reads your setup as ${AUTOMATION_MODE_LABELS[mode]}; scheduled planning stays off until you confirm or choose a mode.`}</span>
@@ -127,7 +139,7 @@ export function AutomationMode({
           </Btn>
         </div>
       )}
-      {error && <p role="alert" className="mt-1.5 min-w-0 max-w-full break-words text-xs text-red">{error}</p>}
+      {error && <ErrorNote className="mt-2 max-w-full break-words">{error}</ErrorNote>}
       {/* One text node: the server and the client must render identical text. */}
       {showPlanSummary && <p className="mt-2 min-w-0 max-w-full break-words text-[11px] leading-relaxed text-text-3">
         {`Current plan: ${planConfig.name} · Allowed modes: ${AUTOMATION_MODES.filter(isModeAllowed).join(", ")} · ${starterEligible && plan === "free" ? "Starter pictures require explicit requests and your final approval." : planConfig.blurb}`}

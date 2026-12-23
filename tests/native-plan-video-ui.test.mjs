@@ -1,4 +1,5 @@
 /** Real components in loopback-only Chromium, all requests answered by synthetic fakes. */
+import { HOLD_JS } from './helpers/hold.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {documentFrom,importApp,measureRenderedPages,react,withClientBundle} from './helpers/rendered-surface.mjs';
@@ -24,7 +25,7 @@ const bundle=buildClientBundle(`
 async function html(initial) {return withClientBundle(await documentFrom(renderToString(h('main',{id:'root',className:'min-w-0 p-4'},
   h(ModalProvider,null,h('ul',null,h(PlanItemCard,{item:initial,mode:'manual',timeZone:'UTC',onChanged:()=>{}})))))),bundle);}
 function setup(initial,{ambiguous=false}={}) {return `
- window.__item=${JSON.stringify(initial)};window.__requests=[];window.__stage='idle';window.__attempt=0;
+ ${HOLD_JS}window.__item=${JSON.stringify(initial)};window.__requests=[];window.__stage='idle';window.__attempt=0;
  const realInterval=window.setInterval;window.setInterval=(fn,ms)=>realInterval(fn,ms===8000?100:ms);
  window.fetch=async(path,init={})=>{
    window.__requests.push({path,method:init.method??'GET',body:init.body?JSON.parse(init.body):null});
@@ -53,13 +54,15 @@ for(const [channel,format,width] of [['tiktok','video',320],['youtube','short',1
   const result=await run(item(channel,format),`(async()=>{
     await new Promise(r=>setTimeout(r,150));
     const generate=()=>[...document.querySelectorAll('button')].find(b=>/Generate|generating|Starting/.test(b.innerText));
-    const label=generate().innerText;generate().click();generate().click();
-    await new Promise(r=>setTimeout(r,60));const pending=generate().disabled;
+    const label=generate().innerText;generate().click();const afterTap=window.__requests.filter(r=>r.method==='POST').length;
+    await __hold(generate());generate().click();
+    await new Promise(r=>setTimeout(r,20));const pending=generate().disabled;
     await new Promise(r=>setTimeout(r,350));
     const video=document.querySelector('video');
-    return {label,pending,requests:window.__requests,preview:!!video,controls:video?.controls,inline:video?.playsInline,text:document.body.innerText};
+    return {label,afterTap,pending,requests:window.__requests,preview:!!video,controls:!!document.querySelector('[role=group][aria-label$="controls"] button[aria-label="Play"]'),inline:video?.playsInline,text:document.body.innerText};
   })()`,width);
   healthy(result);const value=result.evaluate;assert.match(value.label,/Generate with MARA.*40 credits/);assert.equal(value.pending,true);
+  assert.equal(value.afterTap,0,'a tap alone never spends credits');
   const writes=value.requests.filter(r=>r.method==='POST');assert.equal(writes.length,1);assert.equal(writes[0].path,`/api/social-drafts/${ID}/generation`);
   assert.match(writes[0].body.token,/^[0-9a-f-]{36}$/);assert.equal(value.preview,true);assert.equal(value.controls,true);assert.equal(value.inline,true);
   assert.match(value.text,/Ready for review/);assert.ok(value.requests.every(r=>r.path==='/api/plan'||r.path.endsWith('/generation')));
@@ -67,8 +70,8 @@ for(const [channel,format,width] of [['tiktok','video',320],['youtube','short',1
 test('network-ambiguous retry retains the click token, never invents a second operation',async()=>{
   const result=await run(item(),`(async()=>{
     await new Promise(r=>setTimeout(r,150));const button=()=>[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Generate with'));
-    button().click();await new Promise(r=>setTimeout(r,80));const error=document.querySelector('[role=alert]')?.innerText;
-    button().click();await new Promise(r=>setTimeout(r,80));return {error,tokens:window.__requests.filter(r=>r.method==='POST').map(r=>r.body.token)};
+    await __hold(button());await new Promise(r=>setTimeout(r,80));const error=document.querySelector('[role=alert]')?.innerText;
+    await __hold(button());await new Promise(r=>setTimeout(r,80));return {error,tokens:window.__requests.filter(r=>r.method==='POST').map(r=>r.body.token)};
   })()`,320,{ambiguous:true});healthy(result);assert.match(result.evaluate.error,/Synthetic network/);assert.equal(result.evaluate.tokens.length,2);assert.equal(result.evaluate.tokens[0],result.evaluate.tokens[1]);
 });
 test('Free and provider-owned drafts explain disabled generation; long-form and LinkedIn have no new generation control',async()=>{

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useReducer, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { automationPauseUiReducer, type AutomationPauseSnapshot, type AutomationPauseUiAction, type AutomationPauseUiState } from "@/lib/voom/automation-pause-ui";
 import { Icon } from "@/components/voom/icons";
+import { ActionGlyph } from "@/components/voom/interaction";
 import { BTN, StatCard } from "@/components/voom/redesign/ui";
 import { cx } from "@/lib/voom/cx";
 import { DialogBoundary } from "@/lib/voom/dialog-boundary";
@@ -136,7 +137,7 @@ export function AutomationPauseControl() {
             <div className="mt-5 flex justify-end gap-2.5">
               <button type="button" className={cx(BTN.quiet, "rounded-full")} disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
               <button type="button" className={BTN.primary} disabled={busy} onClick={() => void submit(dialog)}>
-                {busy ? "Working…" : dialog === "pause" ? "Pause all automation" : "Yes, resume automation"}
+                <ActionGlyph phase={busy ? "busy" : "idle"} />{busy ? "Working…" : dialog === "pause" ? "Pause all automation" : "Yes, resume automation"}
               </button>
             </div>
           </div>

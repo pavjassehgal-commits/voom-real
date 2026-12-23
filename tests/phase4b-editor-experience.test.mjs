@@ -490,7 +490,7 @@ test("LinkedIn save lands in the celebration box with the pinned wording", async
   assert.ok(consent, "confirmation checkbox present");
   consent.props.onChange({ target: { checked: true } });
   ui.render();
-  await ui.click("Approve and post now");
+  await ui.click("Slide to approve and post now");
   assert.match(ui.text(), /Approved in Voom\. Nothing is Published until LinkedIn confirms\./);
 
   ui.change("Post text", "");

@@ -78,6 +78,8 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name.endsWith('/workflow/presentation')) return presentation;
       if (name.endsWith('/automation')) return automation;
       if (name.endsWith('/cx')) return cx;
+      // Confirmed-state flashes are visual only; the controls stay named stubs.
+      if (name.endsWith('/voom/interaction')) return new Proxy({}, {get:(_,key)=>key==='useFlash'?()=>[null,()=>{}]:stub(key)});
       if (name.endsWith('/editor-schedule')) return schedule;
       if (name.endsWith('/timezone')) return timezone;
       if (name.endsWith('/post/asset')) return postAsset;
@@ -108,7 +110,10 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
     if (node === null || node === undefined || typeof node === 'boolean') return '';
     return typeof node === 'object' ? text(node.props?.children) : String(node);
   }
-  function button(label) { render(); return all().find(n=>n.type===stub('Btn') && text(n).trim()===label); }
+  // Hold and slide controls confirm through onConfirm; the gesture itself has
+  // its own browser tests (premium-interactions-browser.test.mjs).
+  const CONTROLS = ['Btn','HoldButton','SlideToConfirm'].map(name=>stub(name));
+  function button(label) { render(); return all().find(n=>CONTROLS.includes(n.type) && text(n).trim()===label); }
   function field(label) {
     render(); const wrapper=all().find(n=>n.type===stub('Field') && n.props.label===label);
     assert.ok(wrapper,'field '+label); return all(wrapper).find(n=>n.type===stub('Input') || n.type===stub('Textarea') || n.type==='select');
@@ -118,7 +123,7 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
     updateProps(next) { props=next; render(); },
     event(name) { events.dispatchEvent(new Event(name)); render(); },
     change(label,value) {field(label).props.onChange({target:{value}}); render();},
-    async click(label) { const b=button(label); assert.ok(b,'button '+label); if(!b.props.disabled) await b.props.onClick(); await new Promise(r=>setTimeout(r,10)); render(); },
+    async click(label) { const b=button(label); assert.ok(b,'button '+label); if(!b.props.disabled) await (b.props.onConfirm??b.props.onClick)(); await new Promise(r=>setTimeout(r,10)); render(); },
     async settle() { await new Promise(r=>setTimeout(r,10)); render(); },
     close() { render(); all().find(n=>n.type===stub('ModalHead')).props.onClose(); },
     unmount() {cleanups.forEach(fn=>fn?.());},

@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {BTN, FORM} from '@/components/voom/redesign/ui';
 import {cx} from '@/lib/voom/cx';
+import {ActionGlyph} from '@/components/voom/interaction/ActionGlyph';
 import {formatLocalDate} from '@/lib/voom/timezone';
 import {WEEKLY_NOTE_LIMIT, type PlanWeeklyNote as Note} from '@/lib/voom/workflow/weekly-note';
 
@@ -76,7 +77,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
     </div>
     {compact ? <>
       {saved && <p className="mt-0.5 text-xs text-text-3">New ideas only; existing posts and credits stay unchanged.</p>}
-      {message && <p role="status" className="mt-2 text-sm text-text-2">{message}</p>}
+      {message && <p role="status" className="mt-2 flex items-center gap-1.5 text-sm text-green"><ActionGlyph phase="done" />{message}</p>}
     </> : <>
       <label htmlFor="plan-weekly-note" className="mt-3 block text-sm font-semibold">Anything happening this week? <span className="font-normal text-text-2">(optional)</span></label>
       <textarea id="plan-weekly-note" className={`${FORM.area} mt-2 w-full min-w-0`} rows={3} maxLength={WEEKLY_NOTE_LIMIT}
@@ -84,7 +85,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
         placeholder="A launch, event or promotion…" aria-describedby="plan-weekly-note-help" />
       <p id="plan-weekly-note-help" className="mt-2 text-xs text-text-2">{note.length}/{WEEKLY_NOTE_LIMIT} · Save before building or replenishing. Existing posts and credits stay unchanged.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={cx(dirty && !busy ? BTN.primary : BTN.outline, 'w-full sm:w-auto')} disabled={busy || !saved || !dirty} onClick={() => void save()}>{busy ? 'Loading…' : 'Save weekly note'}</button>
+        <button type="button" className={cx(dirty && !busy ? BTN.primary : BTN.outline, 'w-full sm:w-auto')} disabled={busy || !saved || !dirty} onClick={() => void save()}><ActionGlyph phase={busy ? 'busy' : 'idle'} />{busy ? 'Loading…' : 'Save weekly note'}</button>
         {saved && expanded && !dirty && !busy && <button type="button" className={BTN.quiet} onClick={() => setExpanded(false)}>Done</button>}
         {error && <button type="button" className={BTN.quiet} disabled={busy} onClick={() => void load()}>Reload saved note</button>}
       </div>

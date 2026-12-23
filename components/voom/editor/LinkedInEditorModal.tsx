@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Tag, Textarea, Input } from "@/components/voom/ui/primitives";
+import { CopyButton, ErrorNote, SlideToConfirm, useFlash } from "@/components/voom/interaction";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
@@ -53,6 +54,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const [scheduleTouched, setScheduleTouched] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [done, flashDone] = useFlash<string>();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -99,7 +101,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     setBusy(name); setError(""); setNotice(""); setCelebration("");
     try {
       const message = await action();
-      if (options.celebrate) celebrate(message);
+      if (options.celebrate) { celebrate(message); flashDone(name); }
       else setNotice(message);
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
@@ -153,6 +155,17 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
     : rejected ? "This draft was rejected. Save a revised draft before approving again."
     : !saved ? "Save your text first. LinkedIn approval covers the exact saved text."
     : !confirmed ? "Tick the confirmation to approve this exact saved text." : "";
+  const approve = () => act("approve", async () => {
+    if (!draft) throw new Error("That LinkedIn draft is unavailable.");
+      if (!connection?.id || !connection.memberSub) throw new Error("Connect LinkedIn before approving.");
+      const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve", version: Number(draft.content_version), confirmed: true,
+          connectionId: connection.id, memberSub: connection.memberSub,
+          scheduledAt: editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at) }) });
+      await load(true);
+      return result.message ?? "Approved in Voom. Nothing is Published until LinkedIn confirms.";
+  }, { celebrate: true });
+
   const statusLabels: Record<string, string> = {
     published: "Published",
     scheduled: "Scheduled",
@@ -194,7 +207,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
           </div>
         ) : null}
         {failureDetail ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{failureDetail}</div> : null}
-        {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
+        {error ? <ErrorNote className="mb-3.5">{error}</ErrorNote> : null}
         {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
         {celebration ? (
           <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
@@ -231,7 +244,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
         </label>
         {scheduleError ? <p role="alert" className="text-[12.5px] text-red">{scheduleError}</p> : null}
         {blocker ? <p role="status" className="text-[12.5px] text-text-3">{blocker}</p> : null}
-        {job?.provider_ref ? <p className="mt-2 break-all text-xs text-text-3">LinkedIn confirmed: {job.provider_ref}</p> : null}
+        {job?.provider_ref ? <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-text-3"><span className="break-all">LinkedIn confirmed: {job.provider_ref}</span><CopyButton text={job.provider_ref} what="LinkedIn reference" /></div> : null}
       </ModalBody>
       <ModalFoot className="justify-between">
         <Btn variant="ghost" onClick={requestClose}>Close</Btn>
@@ -244,22 +257,17 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
               return result.message ?? "Rejected. Unsubmitted publishing was cancelled.";
             })}>Reject</Btn>
           ) : null}
-          <Btn variant="outline" disabled={busy !== null || locked || !text.trim() || Boolean(scheduleError) || (saved && !scheduleDirty)} onClick={() => void act("save", async () => {
+          <Btn variant="outline" phase={busy === "save" ? "busy" : done === "save" ? "done" : "idle"} disabled={busy !== null || locked || !text.trim() || Boolean(scheduleError) || (saved && !scheduleDirty)} onClick={() => void act("save", async () => {
             const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "save", version: Number(draft.content_version), text: text.trim(), scheduledAt: saveSchedule }) });
             await load(true);
             setScheduleTouched(false);
             return result.message ?? "Saved. Review and approve this version before publishing.";
           }, { celebrate: true })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
-          <Btn variant="primary" disabled={busy !== null || Boolean(blocker)} onClick={() => void act("approve", async () => {
-            if (!connection?.id || !connection.memberSub) throw new Error("Connect LinkedIn before approving.");
-            const result = await call(`drafts/${draftId}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "approve", version: Number(draft.content_version), confirmed: true,
-                connectionId: connection.id, memberSub: connection.memberSub,
-                scheduledAt: editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at) }) });
-            await load(true);
-            return result.message ?? "Approved in Voom. Nothing is Published until LinkedIn confirms.";
-          }, { celebrate: true })}>{busy === "approve" ? "Approving…" : schedule ? "Approve and schedule" : "Approve and post now"}</Btn>
+          {/* Posting straight away is a slide; choosing a time stays an ordinary button. */}
+          {schedule
+            ? <Btn variant="primary" phase={busy === "approve" ? "busy" : done === "approve" ? "done" : "idle"} disabled={busy !== null || Boolean(blocker)} onClick={() => void approve()}>{busy === "approve" ? "Approving…" : "Approve and schedule"}</Btn>
+            : <SlideToConfirm className="sm:w-[330px]" busy={busy === "approve"} busyLabel="Approving…" disabled={busy !== null || Boolean(blocker)} onConfirm={approve}>Slide to approve and post now</SlideToConfirm>}
         </div>
       </ModalFoot>
     </ModalShell>

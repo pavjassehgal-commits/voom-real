@@ -5,6 +5,7 @@ import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn } from "../ui/primitives";
+import { HoldButton } from "../interaction";
 
 export function DisconnectTikTokModal({ onDisconnected }: { onDisconnected?: () => void }) {
   const { close } = useModal();
@@ -42,7 +43,7 @@ export function DisconnectTikTokModal({ onDisconnected }: { onDisconnected?: () 
       </ModalBody>
       <ModalFoot>
         <Btn variant="ghost" onClick={close}>Keep connected</Btn>
-        <Btn variant="danger" disabled={busy} onClick={() => void disconnect()}>{busy ? "Disconnecting…" : "Disconnect"}</Btn>
+        <HoldButton tone="danger" busy={busy} busyLabel="Disconnecting…" onConfirm={disconnect}>Disconnect</HoldButton>
       </ModalFoot>
     </ModalShell>
   );

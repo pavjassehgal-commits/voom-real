@@ -221,9 +221,12 @@ test('every ordinary Create button leads to the one Make one post screen', () =>
   for (const file of ['components/voom/shell/Topbar.tsx', 'components/voom/today/TodayClient.tsx', 'components/voom/content/ContentLibrary.tsx',
     'app/app/(shell)/calendar/page.tsx', 'components/voom/operating/PlanWorkspace.tsx']) {
     const text = source(file);
-    assert.match(text, /oneOffCreateHref\(/, file);
+    assert.match(text, file.endsWith('Topbar.tsx') ? /<CreateMenu/ : /oneOffCreateHref\(/, file);
     assert.doesNotMatch(text, /CreateContentModal/, file);
   }
+  const menu = source('components/voom/interaction/CreateMenu.tsx');
+  assert.match(menu, /href=\{oneOffCreateHref\(entry\.kind\)\}/, 'the Create menu opens the same screen');
+  assert.doesNotMatch(menu, /youtube_/, 'the menu never offers hidden YouTube');
   assert.match(source('components/voom/today/TodayClient.tsx'), /oneOffCreateHref\(entry\.kind\)/);
   assert.doesNotMatch(source('components/voom/today/TodayClient.tsx'), /youtube_video/, 'Home never offers hidden YouTube');
   assert.match(source('app/app/(shell)/studio/page.tsx'), /initialKind=\{initialOneOffKind\(kind, \{ youtube \}\)\}/);

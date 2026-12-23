@@ -24,6 +24,7 @@ import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { VersionStrip, type StripVersion } from "@/components/voom/editor/VersionStrip";
 import { ChangeBox } from "@/components/voom/editor/ChangeBox";
 import { BusyVeil, WaitingMessage } from "@/components/voom/feedback/Waiting";
+import { ErrorNote, GlassVideo, HoldButton, useFlash } from "@/components/voom/interaction";
 
 interface PostVisual {
   displayName: string;
@@ -95,6 +96,8 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const [fieldError, setFieldError] = useState("");
   const dateRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The save or approval the server just confirmed; its button shows a checkmark. */
+  const [confirmed, flashConfirmed] = useFlash<"save" | "approve">();
   const [concept, setConcept] = useState("");
   const [caption, setCaption] = useState("");
   const [cta, setCta] = useState("");
@@ -350,7 +353,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         : body.message ?? okMessage;
       const full = `${message}${body.disclosure ? ` ${body.disclosure}` : ""}`;
       // Save and approve are milestones; routine media/format actions stay quiet notices.
-      if (action === "save" || action === "approve") celebrate(full);
+      if (action === "save" || action === "approve") { celebrate(full); flashConfirmed(action); }
       else setNotice(full);
       if (action === "cancel") window.dispatchEvent(new Event("voom:data-changed"));
       onChanged?.();
@@ -642,16 +645,11 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         ) : null}
         {approvalCancelled ? <p className="mb-3.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm text-text-2">{cancelledExplanation}</p> : null}
         {error ? (
-          <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
-            {error}
-            {error.includes("credits") && (
-              <div className="mt-2">
-                <Btn variant="outline" size="sm" onClick={() => window.location.assign("/app/pricing")}>
-                  View plans & credits
-                </Btn>
-              </div>
-            )}
-          </div>
+          <ErrorNote className="mb-3.5" action={error.includes("credits") ? (
+            <Btn variant="outline" size="sm" onClick={() => window.location.assign("/app/pricing")}>
+              View plans & credits
+            </Btn>
+          ) : undefined}>{error}</ErrorNote>
         ) : null}
         {notice ? (
           <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
@@ -687,7 +685,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                     <img src={viewedOlder.previewUrl} alt={`Picture ${viewedOlder.label}`} className="h-full w-full object-cover" />
                   ) : post.visual?.previewUrl ? (
                     post.visual.mimeType.startsWith("video/") ? (
-                      <video src={post.visual.previewUrl} controls playsInline className="h-full w-full object-cover" />
+                      <GlassVideo src={post.visual.previewUrl} aria-label="Post video" wrapperClassName="h-full w-full" className="h-full w-full object-cover" />
                     ) : (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={post.visual.previewUrl} alt={post.visual.displayName} className="h-full w-full object-cover" />
@@ -764,16 +762,15 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
 
               <div className="mt-3.5 space-y-2">
                 {(isPost || isStory) && !post.visualReady ? (
-                  <Btn variant="primary" size="sm" block disabled={busy !== null || videoJobActive} onClick={() => void generateImage()}>
-                    <Icon name="spark" size={14} /> {busy === "mara" ? "MARA is working…" : `Generate image with MARA · ${CREDIT_COSTS.image} credits`}
-                  </Btn>
+                  <HoldButton block cost={CREDIT_COSTS.image} busy={busy === "mara"} busyLabel="MARA is working…" disabled={busy !== null || videoJobActive} onConfirm={generateImage}>
+                    <Icon name="spark" size={14} /> Generate image with MARA
+                  </HoldButton>
                 ) : null}
 
                 {(isReel || isStory) && !videoJobActive ? (
-                  <Btn variant="primary" size="sm" block disabled={busy !== null} onClick={() => void startVideoJob()}>
-                    <Icon name="spark" size={14} />{" "}
-                    {post.visual?.mimeType.startsWith("video/") ? `Regenerate video with MARA · ${CREDIT_COSTS.video} credits` : `Generate video with MARA · ${CREDIT_COSTS.video} credits`}
-                  </Btn>
+                  <HoldButton block tone={post.visualReady ? "paid-quiet" : "paid"} cost={CREDIT_COSTS.video} disabled={busy !== null} onConfirm={startVideoJob}>
+                    <Icon name="spark" size={14} /> {post.visual?.mimeType.startsWith("video/") ? "Regenerate video with MARA" : "Generate video with MARA"}
+                  </HoldButton>
                 ) : null}
 
                 <input
@@ -837,10 +834,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   confirmRemove ? (
                     <div className="rounded-xl border border-red/35 bg-red/10 p-2.5">
                       <p className="text-[11.5px] leading-relaxed text-text-2">Remove this visual from the draft? The stored file is discarded and nothing is published.</p>
-                      <div className="mt-2 flex gap-2">
-                        <Btn variant="danger" size="sm" disabled={busy === "remove"} onClick={() => void send(`${endpoint}/asset`, { method: "DELETE" }, "remove", "Visual removed.")}>
-                          {busy === "remove" ? "Removing…" : "Yes, remove it"}
-                        </Btn>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <HoldButton tone="danger" hint="Hold to remove" busy={busy === "remove"} busyLabel="Removing…" disabled={busy !== null} onConfirm={() => send(`${endpoint}/asset`, { method: "DELETE" }, "remove", "Visual removed.")}>
+                          Yes, remove it
+                        </HoldButton>
                         <Btn variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
                           Keep it
                         </Btn>
@@ -971,6 +968,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   <Btn
                     variant="outline"
                     className="min-w-0 flex-1 !whitespace-normal !h-auto !min-h-11 !px-2.5 py-2 text-center sm:flex-none sm:!whitespace-nowrap sm:!h-10 sm:!min-h-0 sm:!px-4 sm:!py-0"
+                    phase={busy === "save" ? "busy" : confirmed === "save" ? "done" : "idle"}
                     disabled={busy !== null}
                     onClick={submitSave}
                   >
@@ -979,12 +977,15 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   <Btn
                     variant="primary"
                     className="min-w-0 flex-1 !whitespace-normal !h-auto !min-h-11 !px-2.5 py-2 text-center sm:flex-none sm:!whitespace-nowrap sm:!h-10 sm:!min-h-0 sm:!px-4 sm:!py-0"
+                    phase={busy === "approve" ? "busy" : "idle"}
                     disabled={busy !== null || approvalCancelled}
                     onClick={() => void approveReviewedPost()}
                   >
                     {primaryApproveLabel({ dirty: hasUnsavedEdits(), busy: busy === "approve" })}
                   </Btn>
                 </>
+              ) : confirmed === "approve" ? (
+                <Btn variant="primary" phase="done" disabled className="ml-auto">Approved</Btn>
               ) : null}
             </div>
             {confirmDelete ? (
@@ -992,9 +993,9 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                 <p className="mr-auto text-[11.5px] leading-relaxed text-text-2">
                   Delete this post for good? Its caption, schedule and stored visual are removed. This cannot be undone.
                 </p>
-                <Btn variant="danger" size="sm" disabled={busy !== null} onClick={() => void deletePost()}>
-                  {busy === "delete" ? "Deleting…" : "Yes, delete it"}
-                </Btn>
+                <HoldButton tone="danger" hint="Hold to delete" busy={busy === "delete"} busyLabel="Deleting…" disabled={busy !== null} onConfirm={() => deletePost()}>
+                  Yes, delete it
+                </HoldButton>
                 <Btn ref={deleteConfirmationKeepRef} variant="ghost" size="sm" disabled={busy !== null} onClick={cancelDeleteConfirmation}>
                   Keep it
                 </Btn>
@@ -1175,7 +1176,7 @@ function SecondaryActionsMenu({
           aria-labelledby={triggerId}
           onKeyDown={onMenuKeyDown}
           style={{ position: "fixed", left: placement.left, top: placement.top, bottom: placement.bottom, width: placement.width }}
-          className="voom-portal z-[110] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
+          className="voom-portal z-[110] voom-create-menu max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[14px] border border-line bg-surface p-1.5 shadow-[var(--shadow-lg)]"
         >
           {onCancelApproval ? (
             <button

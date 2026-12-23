@@ -12,6 +12,7 @@ import { MANUAL_NEVER_AUTO_SPENDS } from "@/lib/mara/media-spend";
 import { effectiveAutomationMode } from "@/lib/voom/effective-automation-mode";
 import { AUTOPILOT_POST_APPROVAL, automationModeDisplayLabel } from "@/lib/voom/automation";
 import { Icon } from "@/components/voom/icons";
+import { ActionGlyph, DisabledReason, ErrorNote, HoldButton, Switch, useFlash } from "@/components/voom/interaction";
 import { BTN, ChannelGlyph, PageHeader } from "@/components/voom/redesign/ui";
 import { AdSepNote } from "@/components/voom/ui/Notes";
 import { getPlanConfig } from "@/lib/billing/plans";
@@ -92,6 +93,7 @@ export default function SettingsPage() {
       .catch(() => { /* Preserve saved selections; unavailable history grants no new discovery. */ });
     return () => { active = false; };
   }, [ownerId]);
+  const [done, flashDone] = useFlash<"settings" | "spending">();
   const [restarting, setRestarting] = useState(false);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -170,7 +172,7 @@ export default function SettingsPage() {
         setChannelSettings({ ownerId: ownerId ?? "", optOuts: null, expected: null, error: true });
       }
     }
-    if (ok) toast("Settings saved");
+    if (ok) { flashDone("settings"); toast("Settings saved"); }
   }
 
   async function handleSaveSpending() {
@@ -181,6 +183,7 @@ export default function SettingsPage() {
       monthlyMediaBudgetUsd: Number(mediaBudgetInput.trim() || 0),
     });
     haptic(ok ? "success" : "error", gesture);
+    if (ok) flashDone("spending");
     setSavingSpend(false);
   }
 
@@ -208,7 +211,8 @@ export default function SettingsPage() {
   const saveBar = (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6">
       <span className="text-[13px] text-text-3">Changes apply to MARA&apos;s next plan and drafts.</span>
-      <button type="button" onClick={handleSave} disabled={settingsSaving || (section === "channels" && channelOptOuts === null)} className={BTN.primary}>{settingsSaving ? "Saving…" : "Save changes"}</button>
+      <button type="button" onClick={handleSave} disabled={settingsSaving || (section === "channels" && channelOptOuts === null)} className={BTN.primary}><ActionGlyph phase={settingsSaving ? "busy" : done === "settings" ? "done" : "idle"} />{settingsSaving ? "Saving…" : done === "settings" ? "Saved" : "Save changes"}</button>
+      {section === "channels" && channelOptOuts === null && !channelLoadError && <DisabledReason className="basis-full">Loading your saved channels before they can be changed.</DisabledReason>}
     </div>
   );
 
@@ -219,9 +223,7 @@ export default function SettingsPage() {
       <PageHeader title="Workspace settings" subtitle="Manage your brand, channels, automation preferences and account details." />
 
       {settingsError && (
-        <div role="alert" className="mb-5 rounded-[14px] border border-[var(--red)]/25 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">
-          {settingsError}
-        </div>
+        <ErrorNote className="mb-5">{settingsError}</ErrorNote>
       )}
 
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
@@ -300,7 +302,10 @@ export default function SettingsPage() {
                   {discoverableChannels(Q_CHANNELS, channels, undefined, youTubeHistory?.ownerId === ownerId && youTubeHistory?.exists).map((c) => {
                     const on = channels.includes(c);
                     return (
-                      <button key={c} type="button" aria-pressed={on} disabled={channelOptOuts === null} onClick={() => {
+                      <label key={c} className={cx("voom-switch-row rounded-[14px] border px-4 py-3 text-left transition", channelOptOuts === null && "voom-switch-row--off", on ? "border-[var(--brand-line)] bg-[var(--brand-soft-2)]" : "border-line bg-surface hover:border-[var(--line-2)]")}>
+                        <ChannelGlyph channelLabel={c} size={26} />
+                        <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold text-text">{c}</span><span className={cx("block text-[12.5px]", on ? "text-[var(--brand-ink)]" : "text-text-2")}>{on ? "In plan" : "Not planned"}</span></span>
+                        <input type="checkbox" role="switch" className="voom-switch" checked={on} disabled={channelOptOuts === null} aria-label={`${c} in plan`} onChange={() => {
                         setChannels((prev) => on ? prev.filter((x) => x !== c) : [...prev, c]);
                         const channel = c.toLowerCase();
                         if (["instagram", "tiktok", "youtube", "linkedin"].includes(channel)) {
@@ -308,12 +313,8 @@ export default function SettingsPage() {
                             ...previous, optOuts: on ? [...new Set([...previous.optOuts, channel])] : previous.optOuts.filter((entry) => entry !== channel),
                           });
                         }
-                      }}
-                        className={cx("flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition", on ? "border-[var(--brand-line)] bg-[var(--brand-soft-2)]" : "border-line bg-surface hover:border-[var(--line-2)]")}>
-                        <ChannelGlyph channelLabel={c} size={26} />
-                        <span className="flex-1 text-[14px] font-semibold text-text">{c}</span>
-                        <span className={cx("text-[12.5px] font-semibold", on ? "text-[var(--brand-ink)]" : "text-text-3")}>{on ? "In plan" : "Not planned"}</span>
-                      </button>
+                      }} />
+                      </label>
                     );
                   })}
                 </div>
@@ -353,11 +354,11 @@ export default function SettingsPage() {
                     {allowAutomaticMedia ? "On" : "Off"} — used by Autopilot runs only, within your credit limits. Only the Max plan in Autopilot mode can use it. Assisted never auto-generates paid media.
                   </p>
                 </div>
-                <Segmented value={allowAutomaticMedia ? "on" : "off"} options={[["on", "On"], ["off", "Off"]]} onChange={(value) => setAllowAutomaticMedia(value === "on")} />
+                <Switch hideLabel label="Allow MARA to generate paid media automatically" checked={allowAutomaticMedia} onChange={setAllowAutomaticMedia} />
               </div>
               <p className="px-5 pb-4 text-[12.5px] text-text-3 sm:px-6">{MANUAL_NEVER_AUTO_SPENDS}</p>
               <div className="flex justify-end border-t border-line px-5 py-4 sm:px-6">
-                <button type="button" onClick={handleSaveSpending} disabled={savingSpend || settingsSaving} className={BTN.primary}>{savingSpend ? "Saving…" : "Save spending settings"}</button>
+                <button type="button" onClick={handleSaveSpending} disabled={savingSpend || settingsSaving} className={BTN.primary}><ActionGlyph phase={savingSpend ? "busy" : done === "spending" ? "done" : "idle"} />{savingSpend ? "Saving…" : done === "spending" ? "Saved" : "Save spending settings"}</button>
               </div>
             </Panel>
           </>}
@@ -445,7 +446,7 @@ export default function SettingsPage() {
                       </p>
                       <div className="flex shrink-0 gap-2">
                         <button type="button" onClick={() => setConfirmRestart(false)} disabled={restarting} className={BTN.quiet}>Cancel</button>
-                        <button type="button" onClick={handleRestart} disabled={restarting} className={BTN.primary}>{restarting ? "Restarting…" : "Yes, restart"}</button>
+                        <HoldButton tone="danger" hint="Hold to restart" busy={restarting} busyLabel="Restarting…" onConfirm={handleRestart}>Yes, restart</HoldButton>
                       </div>
                     </div>
                   )}
@@ -581,8 +582,8 @@ function MotionPreferences() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-5 py-5 sm:px-6">
         <div className="min-w-0 max-w-md"><b className="text-[14px] font-semibold text-text">Motion</b><p className="text-[12.5px] text-text-2">Page transitions and interface animation. Your device&apos;s reduced-motion setting is always respected.</p></div>
-        <Segmented value={motion} options={[["full", "Full"], ["reduce", "Reduced"]]} onChange={(value) => {
-          const next = value === "reduce" ? "reduce" : "full";
+        <Switch hideLabel label="Motion" checked={motion !== "reduce"} onChange={(on) => {
+          const next = on ? "full" : "reduce";
           save(MOTION_STORAGE_KEY, next === "reduce" ? "reduce" : null);
           applyMotionPreference();
         }} />
@@ -596,8 +597,8 @@ function MotionPreferences() {
               : "This browser doesn't support vibration (for example Safari on iPhone), so there is nothing to feel here."}
           </p>
         </div>
-        <Segmented value={haptics} options={[["on", "On"], ["off", "Off"]]} onChange={(value) => {
-          const next = value === "off" ? "off" : "on";
+        <Switch hideLabel label="Haptic feedback" checked={haptics !== "off"} onChange={(on) => {
+          const next = on ? "on" : "off";
           save(HAPTICS_STORAGE_KEY, next === "off" ? "off" : null);
         }} />
       </div>
@@ -606,8 +607,8 @@ function MotionPreferences() {
           <b className="text-[14px] font-semibold text-text">Confirmation chime</b>
           <p className="text-[12.5px] text-text-2">A short original tone when a save, approval or schedule succeeds. Off by default; nothing plays unless you turn it on.</p>
         </div>
-        <Segmented value={sound} options={[["on", "On"], ["off", "Off"]]} onChange={(value) => {
-          const next = value === "on" ? "on" : "off";
+        <Switch hideLabel label="Confirmation chime" checked={sound === "on"} onChange={(on) => {
+          const next = on ? "on" : "off";
           save(SOUND_STORAGE_KEY, next === "on" ? "on" : null);
           // Preview the cue with the new preference already stored.
           if (next === "on") successChime();

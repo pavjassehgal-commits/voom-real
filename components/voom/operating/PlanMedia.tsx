@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import { Icon } from "@/components/voom/icons";
 import { cx } from "@/lib/voom/cx";
+import { GlassVideo } from "@/components/voom/interaction";
 import { isVideoPost } from "@/lib/voom/plan-view";
 import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 
@@ -94,8 +95,8 @@ export function PlanMedia({ draftId, title, url, video, className }: {
   return (
     <div className={cx("relative mx-auto aspect-[9/16] w-full max-w-[min(100%,calc(52dvh*9/16))] overflow-hidden rounded-[18px] bg-[#15131c]", className)}>
       <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-white/50"><Icon name="video" size={28} /></span>
-      <video data-plan-video="" src={link + FIRST_FRAME} controls playsInline preload="metadata" aria-label={`Video for ${title}`}
-        className="absolute inset-0 h-full w-full object-contain"
+      <GlassVideo data-plan-video="" src={link + FIRST_FRAME} preload="metadata" aria-label={`Video for ${title}`}
+        wrapperClassName="!absolute inset-0" className="h-full w-full object-contain"
         onLoadedData={(event) => {
           loaded();
           const was = resume.current; resume.current = null;

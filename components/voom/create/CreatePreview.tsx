@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { GlassVideo } from "@/components/voom/interaction";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/voom/icons";
 import { BTN, ChannelGlyph, CreateStepper, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
@@ -140,7 +141,7 @@ export function PhoneFrame({ draft }: { draft: CreateDraft }) {
           <div className={cx("relative mx-auto mt-6 w-full overflow-hidden bg-white/25", horizontal ? "aspect-video" : square ? "aspect-square" : "flex-1")}>
             {draft.previewUrl ? (
               isVideo
-                ? <video src={draft.previewUrl} className="absolute inset-0 h-full w-full object-cover" muted playsInline controls aria-label="Stored video preview" />
+                ? <GlassVideo src={draft.previewUrl} wrapperClassName="!absolute inset-0" className="h-full w-full object-cover" muted aria-label="Stored video preview" />
                 // eslint-disable-next-line @next/next/no-img-element -- short-lived signed preview URL
                 : <img src={draft.previewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
             ) : (

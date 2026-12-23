@@ -328,7 +328,7 @@ function liEditor({ draft = liDraft(), queue = [], connection = liConnection(), 
   return { ui, requests };
 }
 const consent = (ui) => { ui.render(); return ui.all().find((n) => n.type === 'input' && n.props.type === 'checkbox'); };
-const approveButton = (ui) => ui.button('Approve and post now') ?? ui.button('Approve and schedule');
+const approveButton = (ui) => ui.button('Slide to approve and post now') ?? ui.button('Approve and schedule');
 
 test('LinkedIn: loads only this draft, owner-scoped by the LinkedIn routes', async () => {
   const { ui, requests } = liEditor();
@@ -374,7 +374,7 @@ test('LinkedIn: Approve sends version, consent and the connected identity', asyn
   const { ui, requests } = liEditor({ patch: () => ({ res: response({ message: 'Approved in Voom.' }), next: liDraft({ status: 'approved' }) }) });
   await ui.settle(); await ui.settle();
   consent(ui).props.onChange({ target: { checked: true } });
-  await ui.click('Approve and post now'); await ui.settle();
+  await ui.click('Slide to approve and post now'); await ui.settle();
   const [write] = requests.filter((r) => r.method === 'PATCH');
   assert.deepEqual(write.body, { action: 'approve', version: 4, confirmed: true, connectionId: 'conn-1', memberSub: 'member-1', scheduledAt: null });
   assert.match(ui.text(), /Approved in Voom/);
@@ -404,7 +404,7 @@ test('LinkedIn: a refused approval is shown and nothing else is sent', async () 
   const { ui, requests } = liEditor({ patch: () => ({ res: response({ error: 'This draft changed. Refresh before approving.' }, 409) }) });
   await ui.settle(); await ui.settle();
   consent(ui).props.onChange({ target: { checked: true } });
-  await ui.click('Approve and post now'); await ui.settle();
+  await ui.click('Slide to approve and post now'); await ui.settle();
   assert.match(ui.text(), /This draft changed/);
   assert.equal(requests.filter((r) => r.method === 'PATCH').length, 1);
   ui.unmount();

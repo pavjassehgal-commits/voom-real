@@ -10,6 +10,7 @@
  * Screenshots land in `artifacts/phase4b/` for the review record.
  * Skips cleanly when no Chromium binary is available.
  */
+import { HOLD_JS } from './helpers/hold.mjs';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdirSync } from "node:fs";
@@ -157,7 +158,8 @@ const OPEN_AND_TRIGGER = `
   const dialog = document.querySelector('[role="dialog"]');
   const generate = [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Generate image with MARA"));
   if (!generate) throw new Error("generate button not found");
-  generate.click();
+  ${HOLD_JS}
+  await __hold(generate);
   await __waitFor(() => dialog.innerText.includes("MARA is working…"), 3000, "busy label never appeared");
   await __waitFor(() => dialog.querySelector('[aria-busy="true"]'), 3000, "veil never appeared");
   await __waitFor(() => dialog.innerText.includes("MARA is painting your picture"), 3000, "waiting line never appeared");

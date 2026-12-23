@@ -411,7 +411,7 @@ test("the editor shows a 9:16 Story preview and validates Story uploads client-s
   // A Story without a visual offers the MARA image generation (9:16, priced
   // in credits) — the same primary action as a Post, shown for Stories too.
   assert.match(editor, /\(isPost \|\| isStory\) && !post\.visualReady \?/);
-  assert.match(editor, /`Generate image with MARA · \$\{CREDIT_COSTS\.image\} credits`/);
+  assert.match(editor, /<HoldButton[^>]*cost=\{CREDIT_COSTS\.image\}[\s\S]{0,260}Generate image with MARA\s*<\/HoldButton>/);
   assert.match(editor, /checkStoryFile/);
   assert.match(editor, /STORY_MAX_VIDEO_SECONDS = 60/);
   assert.match(editor, /STORY_ASPECT = 9 \/ 16/);

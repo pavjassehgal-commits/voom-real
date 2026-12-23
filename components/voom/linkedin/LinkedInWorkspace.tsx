@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionGlyph, HoldButton, SlideToConfirm } from "@/components/voom/interaction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BTN, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
 import type { LinkedInConnectionView } from "@/lib/linkedin/data";
@@ -93,6 +94,13 @@ export function LinkedInWorkspace() {
     :!connection.connected?"Connect or reconnect LinkedIn before approving a post.":locked?"This post is already claimed, submitted, published or awaiting verification. It cannot safely be resent."
     :!saved?"Save your text, then review and approve the saved version.":!confirmed?"Confirm the account, text and send time below.":"";
 
+  const approve=()=>act(async()=>{
+    if(!selected||!connection?.id||!connection.memberSub)return;
+    const result=await request(`drafts/${selected.id}`,"PATCH",{action:"approve",version:Number(selected.content_version),confirmed:true,
+      connectionId:connection.id,memberSub:connection.memberSub,scheduledAt:editorScheduleInstant(schedule, timeZone, selected.proposed_publish_at)});
+    setNotice(result.message);setConfirmed(false);const updated=await load();setSelected(updated?.find(d=>d.id===selected.id)??null);
+  });
+
   return <div className="min-w-0">
     <PageHeader title="LinkedIn" subtitle="Connect your personal profile, review your text, and explicitly approve each post. Approved posts are picked up every five minutes, not necessarily at the exact selected minute. Company Pages and media posts are not available yet." />
     {error&&<p role="alert" className="mb-4 rounded-xl border border-red-400 bg-red-50 p-4 text-red-950">{error}</p>}
@@ -101,17 +109,17 @@ export function LinkedInWorkspace() {
       <h2 className="text-lg font-semibold">{connection?.displayName??"Your LinkedIn profile"}</h2>
       <p className="my-2 text-sm text-text-2">{connection?.connected?"Connected · text posts publish publicly on this personal profile."
         :connection?.status==="expired"?"Authorization expired. Reconnect to continue.":connection?.configured?"Not connected. Nothing will publish until you connect and approve a post.":"LinkedIn is not configured on this server yet."}</p>
-      <div className="flex flex-wrap gap-2">
+      {connection?.id&&connection.status!=="disconnected"&&<p className="mb-3 text-[13px] text-text-3">Disconnecting stops posts that have not been sent. Posts already sent or published are not changed.</p>}
+      <div className="flex flex-wrap items-center gap-2">
         <button className={BTN.primary} disabled={busy||loading||!connection?.configured} onClick={()=>act(async()=>{
           const result=await request("connect","POST");
           const url=new URL(result.authorizationUrl);
           if(url.origin!=="https://www.linkedin.com"||url.pathname!=="/oauth/v2/authorization")throw new Error("Authorization could not be started safely.");
           window.location.assign(url.toString());
         })}>{connection?.connected||connection?.status==="expired"?"Reconnect LinkedIn":"Connect LinkedIn"}</button>
-        {connection?.id&&connection.status!=="disconnected"&&<button className={BTN.outline} disabled={busy} onClick={()=>act(async()=>{
-          if(!window.confirm("Disconnect LinkedIn? Unsubmitted jobs will stop. Already submitted and published posts will not be changed."))return;
+        {connection?.id&&connection.status!=="disconnected"&&<HoldButton tone="danger" busyLabel="Disconnecting…" hint="Hold to disconnect" disabled={busy} onConfirm={()=>act(async()=>{
           const result=await request("disconnect","DELETE");setNotice(result.message);setConfirmed(false);await load();
-        })}>Disconnect</button>}
+        })}>Disconnect</HoldButton>}
         <button className={BTN.outline} disabled={busy} onClick={()=>act(async()=>{await load();setNotice("Status refreshed.");})}>Refresh status</button>
       </div>
     </section>
@@ -145,12 +153,9 @@ export function LinkedInWorkspace() {
           <span>I approve this exact saved text for public posting to {connection?.displayName??"my connected profile"},
             {schedule?" at the selected time":" now"}. Saving a draft alone does not publish it.</span>
         </label>
-        <button className={BTN.primary} disabled={busy||Boolean(unavailable)||selected?.status==="rejected"} onClick={()=>act(async()=>{
-          if(!selected||!connection?.id||!connection.memberSub)return;
-          const result=await request(`drafts/${selected.id}`,"PATCH",{action:"approve",version:Number(selected.content_version),confirmed:true,
-            connectionId:connection.id,memberSub:connection.memberSub,scheduledAt:editorScheduleInstant(schedule, timeZone, selected.proposed_publish_at)});
-          setNotice(result.message);setConfirmed(false);const updated=await load();setSelected(updated?.find(d=>d.id===selected.id)??null);
-        })}>{busy?"Working…":schedule?"Approve and schedule":"Approve and post now"}</button>
+        {schedule
+          ? <button className={BTN.primary} disabled={busy||Boolean(unavailable)||selected?.status==="rejected"} onClick={()=>void approve()}><ActionGlyph phase={busy?"busy":"idle"}/>{busy?"Working…":"Approve and schedule"}</button>
+          : <SlideToConfirm className="sm:max-w-[360px]" busy={busy&&confirmed} busyLabel="Working…" disabled={busy||Boolean(unavailable)||selected?.status==="rejected"} onConfirm={approve}>Slide to approve and post now</SlideToConfirm>}
         {unavailable&&<p className="mt-2 text-sm text-text-2" role="status">{unavailable}</p>}
         {selected?.status==="rejected"&&<p className="mt-2 text-sm text-text-2">Save a revised draft before approving again.</p>}
       </section>

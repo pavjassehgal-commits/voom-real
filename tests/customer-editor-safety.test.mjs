@@ -211,7 +211,7 @@ async function tiktokSheet(instant,timeZone='Asia/Dubai',settings=tiktokSettings
   const input=()=>{ui.render();return ui.all().find(n=>n.props['aria-label']==='Scheduled time');};
   const check=()=>{ui.render();return ui.all().find(n=>String(n.props.label).startsWith("I've reviewed this video"));};
   function setPrivacy(value){ui.render();ui.all().find(n=>n.type==='select').props.onChange({target:{value}});ui.render();}
-  function ready(){ui.render();ui.all().find(n=>n.type==='video').props.onCanPlay({currentTarget:{duration:18}});ui.render();}
+  function ready(){ui.render();ui.all().find(n=>n.props.onCanPlay).props.onCanPlay({currentTarget:{duration:18}});ui.render();}
   function confirm(){check().props.onChange(true);ui.render();}
   return {ui,requests,posted,input,check,setPrivacy,ready,confirm,
     changeTime(value){input().props.onChange({target:{value}});ui.render();},
@@ -258,8 +258,8 @@ test('image generation response preserves caption typing while refreshing the sa
     return response({post:initial});
   });
   await ui.settle();await ui.settle();
-  const button=ui.all().find(n=>ui.text(n).trim().startsWith('Generate image with MARA') && n.props.onClick);
-  assert.ok(button);const pending=button.props.onClick();
+  const button=ui.all().find(n=>ui.text(n).trim().startsWith('Generate image with MARA') && n.props.onConfirm);
+  assert.ok(button);assert.equal(button.props.cost,5,'the exact price is on the control');const pending=button.props.onConfirm();
   ui.change('Caption','Typed while image was running');
   release(response({post:{...initial,contentVersion:2,visualReady:true,visual:{mimeType:'image/png',displayName:'New',previewUrl:null}},message:'Visual generated'}));
   await pending; await ui.settle();

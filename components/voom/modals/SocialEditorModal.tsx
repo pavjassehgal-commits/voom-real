@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
+import { ErrorNote, GlassVideo } from "@/components/voom/interaction";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { Icon } from "@/components/voom/icons";
 import { TikTokPostSheet } from "@/components/voom/modals/TikTokPostSheet";
@@ -340,7 +341,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
           </div>
         ) : null}
 
-        {error ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div> : null}
+        {error ? <ErrorNote className="mb-3.5">{error}</ErrorNote> : null}
         {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-green">{notice}</div> : null}
         {celebration ? (
           <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-green">
@@ -372,7 +373,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
             setDraft(updated); setError(""); setNotice("Video saved privately. Review and confirm separately.");
             onChanged?.(); window.dispatchEvent(new Event("voom:data-changed"));
           }} />
-          {draft.asset?.previewUrl && <video key={draft.asset.previewUrl} src={draft.asset.previewUrl} controls playsInline preload="metadata"
+          {draft.asset?.previewUrl && <GlassVideo key={draft.asset.previewUrl} src={draft.asset.previewUrl} preload="metadata"
             aria-label="TikTok video preview" className="mt-3 max-h-72 w-full rounded-xl bg-black"
             onError={() => setError("Preview could not play. Refresh the private link or export H.264 MP4. Your stored video is unchanged.")} />}
           {draft.asset && <button type="button" disabled={busy || uploading} onClick={() => void refreshVideoPreview()} className="mt-2 text-sm underline">Refresh private preview</button>}
@@ -386,7 +387,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
             setDraft(updated);setSynthetic(typeof updated.containsSyntheticMedia==="boolean"?String(updated.containsSyntheticMedia):"");
             setError("");setNotice("Video stored privately. Review and approve separately.");onChanged?.();window.dispatchEvent(new Event("voom:data-changed"));
           }}/>
-          {draft.asset?.previewUrl && <video key={draft.asset.previewUrl} src={draft.asset.previewUrl} controls playsInline preload="metadata"
+          {draft.asset?.previewUrl && <GlassVideo key={draft.asset.previewUrl} src={draft.asset.previewUrl} preload="metadata"
             onError={()=>setError("Preview could not play. Refresh the private link; if needed, export the original as H.264 MP4. Your stored video is unchanged.")}
             aria-label="YouTube video preview" className="mt-3 max-h-72 w-full rounded-xl bg-black" />}
           {draft.asset && <button type="button" disabled={busy || uploading} onClick={()=>void refreshVideoPreview()} className="mt-2 text-sm underline">Refresh private preview</button>}
@@ -472,7 +473,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       <ModalFoot className="justify-between sm:flex-row">
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Btn variant="ghost" disabled={busy || uploading} onClick={requestClose}>Close</Btn>
-          <Btn variant="outline" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
+          <Btn variant="outline" disabled={busy || uploading || locked || Boolean(youtubeScheduleError)} phase={busy ? "busy" : celebration ? "done" : "idle"} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</Btn>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           {draft.status === "approved" && !locked

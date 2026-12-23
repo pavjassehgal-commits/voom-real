@@ -6,6 +6,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ModalFoot } from "@/components/voom/ui/Modal";
+import { ActionGlyph, type ActionPhase } from "@/components/voom/interaction";
+import { useGrowFromCard } from "@/components/voom/interaction/origin";
 import { Icon } from "@/components/voom/icons";
 import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
@@ -425,6 +427,8 @@ function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}:
 }) {
   const titleId=useId();
   const dialogRef=useRef<HTMLDivElement>(null);
+  const panelRef=useRef<HTMLDivElement>(null);
+  useGrowFromCard(panelRef);
   const keepEditingRef=useRef<HTMLButtonElement>(null);
   const [dirty,setDirty]=useState(false);
   const [confirmClose,setConfirmClose]=useState(false);
@@ -438,6 +442,7 @@ function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}:
   // The sticky footer exists only while it holds a decision, so a short screen
   // keeps its room for the post itself. The close button is always in the header.
   const footer=confirmClose||dirty||primaryAction!==null;
+  const primaryPhase:ActionPhase=primaryAction?.label==="Approved"?"done":primaryAction?.label.endsWith("…")?"busy":"idle";
   const sideBySide=item.format!=="text"&&(item.mediaPreviewUrl!==null||isActiveMediaStatus(item.mediaStatus));
   useEffect(()=>{if(confirmClose)keepEditingRef.current?.focus({preventScroll:true});},[confirmClose]);
 
@@ -449,7 +454,7 @@ function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}:
     onRequestClose={requestClose}
     className="voom-portal fixed inset-0 z-[95] grid items-end justify-items-center bg-[rgba(26,31,48,0.35)] pt-6 backdrop-blur-[3px] sm:place-items-center sm:p-4"
   >
-    <div tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-1.5rem-env(safe-area-inset-top))] w-full min-w-0 max-w-[720px] overflow-y-auto overflow-x-hidden overscroll-contain rounded-t-[22px] border border-line bg-[var(--surface-solid)] text-text shadow-[var(--shadow-lg)] outline-none sm:max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem)] sm:rounded-[22px] lg:max-w-[880px]">
+    <div ref={panelRef} tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-1.5rem-env(safe-area-inset-top))] w-full min-w-0 max-w-[720px] overflow-y-auto overflow-x-hidden overscroll-contain rounded-t-[22px] border border-line bg-[var(--surface-solid)] text-text shadow-[var(--shadow-lg)] outline-none sm:max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem)] sm:rounded-[22px] lg:max-w-[880px]">
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 py-3 sm:px-6 sm:py-4">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[12.5px] text-text-2"><ChannelGlyph channel={item.channel} size={16} />{item.contentTypeLabel}</p>
@@ -473,7 +478,7 @@ function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}:
           {confirmClose?<>
             <button ref={keepEditingRef} type="button" className={cx(BTN.quiet,'w-full sm:w-auto')} onClick={()=>setConfirmClose(false)}>Keep editing</button>
             <button type="button" className="voom-plan-item-discard inline-flex min-h-11 w-full items-center justify-center rounded-full border px-5 text-sm font-semibold transition hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:w-auto" onClick={onClose}>Discard changes</button>
-          </>:primaryAction&&<button type="button" className={cx(BTN.primary,'w-full sm:w-auto')} disabled={primaryAction.disabled} onClick={primaryAction.onClick}>{primaryAction.label}</button>}
+          </>:primaryAction&&<button type="button" className={cx(BTN.primary,'w-full sm:w-auto')} disabled={primaryAction.disabled} aria-busy={primaryPhase==="busy"||undefined} onClick={primaryAction.onClick}><ActionGlyph phase={primaryPhase}/>{primaryAction.label}</button>}
         </div>
       </ModalFoot>}
     </div>
