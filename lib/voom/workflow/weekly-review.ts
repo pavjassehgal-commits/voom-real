@@ -17,6 +17,17 @@ export function weeklyUnavailable(row:WeeklyItem,activeBatchId?:string):string|n
   if(row.item.queueStatus==='cancelled')return 'Cancelled publishing requires individual review.';
   return null;
 }
+/**
+ * Whether the weekly review should still show this post. A post that is
+ * approved, scheduled, sent or being made needs nothing further from the
+ * owner, so it is never offered for review again.
+ */
+export function weeklyNeedsReview(row:WeeklyItem):boolean {
+  if(row.error||row.revoked||row.item.queueStatus==='cancelled')return true;
+  if(['scheduled','publishing','published','waiting_for_media','media_delayed'].includes(row.item.status)||row.item.failedStage==='rejected')return false;
+  if(row.item.approvalGranted)return false;
+  return !(row.words?.reviewed&&['queued','generating','processing'].includes(row.item.mediaStatus??''));
+}
 export function finalApprovalUnavailable(row:WeeklyItem, now=Date.now(),activeBatchId?:string):string|null {
   const unavailable=weeklyUnavailable(row,activeBatchId);if(unavailable)return unavailable;
   if(row.item.channel!=='instagram')return 'Use the individual channel editor for account and consent confirmation.';

@@ -42,13 +42,24 @@ import {
  * a native <details> disclosure, which also keeps the mobile layout compact.
  */
 
-export function PlanItemCard(props: {
+type PlanItemCardProps = {
   item: WorkflowView;
   hideImageGeneration?: boolean;
   mode: WorkflowMode;
   timeZone: string;
   onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
-}) {
+  /**
+   * Inside the Plan preview, which already shows the media, title, caption,
+   * time and status: only the next step, every action and the background
+   * detail are rendered here.
+   */
+  preview?: boolean;
+  /** In the preview, the approve button lives in the dialog's fixed footer. */
+  onPrimaryAction?: (action: PlanCardPrimaryAction) => void;
+};
+export type PlanCardPrimaryAction = { label: string; disabled: boolean; onClick: () => void } | null;
+
+export function PlanItemCard(props: PlanItemCardProps) {
   return props.item.channel === "instagram"
     ? <InstagramPlanItemCard {...props} />
     : <NativeSocialPlanItemCard {...props} />;
@@ -82,14 +93,8 @@ export function readinessSteps(item: WorkflowView): { label: string; done: boole
 }
 
 function InstagramPlanItemCard({
-  item, mode, timeZone, onChanged, hideImageGeneration,
-}: {
-  item: WorkflowView;
-  hideImageGeneration?: boolean;
-  mode: WorkflowMode;
-  timeZone: string;
-  onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
-}) {
+  item, mode, timeZone, onChanged, hideImageGeneration, preview = false, onPrimaryAction,
+}: PlanItemCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"ok" | "error">("ok");
@@ -216,16 +221,42 @@ function InstagramPlanItemCard({
     return null;
   }
 
-  const actions = resolved2.actions.filter((action) => action.id !== "choose_production"
+  // The preview lifts the approval into its always-visible footer.
+  const footerApproval = onPrimaryAction ? resolved2.actions.find((action) => action.id === "approve_schedule" && !action.disabled) ?? null : null;
+  const approveLabel = footerApproval ? busy === footerApproval.id ? "Approving…" : footerApproval.label : "";
+  const approve = useRef(() => {});
+  useEffect(() => {
+    approve.current = () => { void run("approve_schedule", () => approvePlanItem(item.draftId, item.contentVersion)); };
+  });
+  useEffect(() => {
+    onPrimaryAction?.(approveLabel ? { label: approveLabel, disabled: busy !== null, onClick: () => approve.current() } : null);
+  }, [approveLabel, busy, onPrimaryAction]);
+  useEffect(() => () => onPrimaryAction?.(null), [onPrimaryAction]);
+
+  const actions = resolved2.actions.filter((action) => action.id !== "choose_production" && action !== footerApproval
     && !(hideImageGeneration && ["produce_with_mara", "regenerate_media", "retry_media"].includes(action.id)));
   const showPrimary = (action: PlanAction) => action.tone === "primary" && !action.disabled;
   const primaryActions = actions.filter(showPrimary);
   const secondaryActions = actions.filter((action) => !showPrimary(action));
+  // Everything the editor can change about a post that is not being made or sent.
+  const editable = preview && !["generating", "publishing", "published"].includes(item.status) && item.failedStage !== "rejected"
+    && !item.mediaSubmissionUncertain && !actions.some((action) => action.id === "change_picture");
+  const editButton = editable && <Btn variant="outline" size="sm" disabled={busy !== null} onClick={() => openModal(
+    <UnifiedEditor draftId={item.draftId} channel="instagram" onChanged={() => void refreshSnapshot()} />,
+  )}>Edit post</Btn>;
+  const explanation = <div className="min-w-0 space-y-1.5 text-[12.5px] leading-relaxed text-text-2">
+    {resolved2.explanation.why && <ExplainLine icon="spark" label="Why" text={resolved2.explanation.why} />}
+    <ExplainLine icon="film" label="Made" text={`${resolved2.explanation.what} · by ${resolved2.explanation.who}`} />
+    <ExplainLine icon="clock" label={item.status === "scheduled" ? "Publishes" : "Proposed time"} text={resolved2.explanation.when ?? "Not scheduled yet"} />
+    <ExplainLine icon="shield" label="Approval" text={resolved2.explanation.approval} />
+    <ExplainLine icon="bolt" label="Automatic" text={resolved2.explanation.autoPublish} />
+    {item.caption && !preview && <p className="line-clamp-4 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2 text-[12px] leading-relaxed text-text-3">{item.caption}</p>}
+  </div>;
 
   return (
-    <li className="ws-row relative min-w-0 border-l-2 py-2.5 pl-3 pr-1 sm:pl-4" style={{ borderColor: workflowAccentFor(item.status) }}>
+    <li className={preview ? "min-w-0 list-none" : "ws-row relative min-w-0 border-l-2 py-2.5 pl-3 pr-1 sm:pl-4"} style={preview ? undefined : { borderColor: workflowAccentFor(item.status) }}>
       <div className="flex min-w-0 flex-col gap-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {!preview && <><div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <ChannelPill channel={item.channel} format={item.format} dense />
           <StatePill status={item.status} label={resolved2.stageLabel} dense />
           <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-text-3">
@@ -248,36 +279,35 @@ function InstagramPlanItemCard({
               </span>
             )}
           </div>
-        </div>
+        </div></>}
 
-        <p className="text-[12.5px] font-semibold leading-relaxed text-text-2">{resolved2.headline}</p>
+        {!(preview && item.status === "generating") && <p className={preview ? "text-[14px] leading-relaxed text-text" : "text-[12.5px] font-semibold leading-relaxed text-text-2"}>{resolved2.headline}</p>}
 
-        {item.status === "waiting_for_media" && <p role="status" className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] text-amber">
+        {!preview && item.status === "waiting_for_media" && <p role="status" className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] text-amber">
           Scheduled, but it cannot publish until the visual is ready. Voom is holding the schedule — nothing is published early.
         </p>}
-        {item.status === "media_delayed" && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
+        {!preview && item.status === "media_delayed" && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
           Media generation is delayed, so the schedule is held — Voom will not publish until a real visual exists.
         </p>}
-        {item.status === "media_timed_out" && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
+        {!preview && item.status === "media_timed_out" && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
           That generation ran past Voom&apos;s {MEDIA_GENERATION_HARD_TIMEOUT_MINUTES}-minute limit, so it cannot finish on its own and the schedule stays held. Nothing was published and nothing new was charged.
         </p>}
-        {item.status === "missed" && <p role="alert" className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] text-amber">
+        {item.status === "missed" && (!preview || item.missedReason) && <p role="alert" className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] text-amber">
           {item.missedReason ?? "Its scheduled time passed without publishing."} Voom never publishes hours late on its own.
         </p>}
-        {item.status === "failed" && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
+        {item.status === "failed" && (!preview || item.failureMessage) && <p role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3 py-2 text-[12px] text-red">
           {item.failureMessage ?? (item.failedStage === "media" ? "Media generation stopped safely. Nothing was published." : "Publishing stopped safely. Nothing was published twice.")}
         </p>}
 
-        <Disclosure summary="Details, options and MARA's reasoning">
+        {preview ? <>
+          {(actions.length > 0 || editButton) && <div data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11">
+            {primaryActions.map((action) => actionButton(action))}
+            {editButton}
+            {secondaryActions.map((action) => actionButton(action, true))}
+          </div>}
+        </> : <Disclosure summary="Details, options and MARA's reasoning">
           <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,220px)]">
-            <div className="min-w-0 space-y-1.5 text-[12.5px] leading-relaxed text-text-2">
-              {resolved2.explanation.why && <ExplainLine icon="spark" label="Why" text={resolved2.explanation.why} />}
-              <ExplainLine icon="film" label="Made" text={`${resolved2.explanation.what} · by ${resolved2.explanation.who}`} />
-              <ExplainLine icon="clock" label={item.status === "scheduled" ? "Publishes" : "Proposed time"} text={resolved2.explanation.when ?? "Not scheduled yet"} />
-              <ExplainLine icon="shield" label="Approval" text={resolved2.explanation.approval} />
-              <ExplainLine icon="bolt" label="Automatic" text={resolved2.explanation.autoPublish} />
-              {item.caption && <p className="line-clamp-4 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2 text-[12px] leading-relaxed text-text-3">{item.caption}</p>}
-            </div>
+            {explanation}
             {item.mediaPreviewUrl && <div className="min-w-0">
               {item.mediaMimeType?.startsWith("video/")
                 ? <video className="w-full rounded-xl border border-line object-cover" style={{ aspectRatio: "9 / 16" }} src={item.mediaPreviewUrl} muted playsInline controls preload="metadata" />
@@ -289,7 +319,7 @@ function InstagramPlanItemCard({
           {secondaryActions.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">
             {secondaryActions.map((action) => actionButton(action, true))}
           </div>}
-        </Disclosure>
+        </Disclosure>}
 
         {rescheduling && <RescheduleForm
           timeZone={timeZone}
@@ -299,7 +329,9 @@ function InstagramPlanItemCard({
           onCancel={() => setRescheduling(false)}
         />}
 
-        {message && <p role="status" className={`text-[12px] ${messageTone === "ok" ? "text-green" : "text-red"}`}>{message}</p>}
+        {message && <p role="status" className={`${preview ? "text-[13.5px]" : "text-[12px]"} ${messageTone === "ok" ? "text-green" : "text-red"}`}>{message}</p>}
+
+        {preview && <Disclosure summary="Why MARA suggested this">{explanation}</Disclosure>}
 
         <input ref={fileRef} type="file" className="sr-only" accept={item.format === "post" ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,video/mp4,video/quicktime"}
           onChange={(event) => {
@@ -328,10 +360,7 @@ function ExplainLine({ icon, label, text }: { icon: string; label: string; text:
   );
 }
 
-function NativeSocialPlanItemCard({ item, onChanged }: {
-  item: WorkflowView;
-  onChanged: (snapshot: WorkflowSnapshot, passive?: boolean) => void;
-}) {
+function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItemCardProps) {
   const { open } = useModal();
   const identity = channelIdentity(item.channel);
   const [busy, setBusy] = useState(false);
@@ -343,20 +372,22 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
   const generating = item.mediaStatus === "queued" || item.mediaStatus === "generating" || item.mediaStatus === "processing";
   // TikTok statuses include PostOnce sends whose outcome is unknown (never editable).
   const providerOwned = item.queueStatus === "uploading" || isTikTokProviderOwnedQueueStatus(item.queueStatus);
+  const awaitingReview = preview && !providerOwned && (["ready_for_review", "needs_approval"].includes(item.status) || (item.channel === "linkedin" && item.status === "planned"));
 
   useEffect(() => {
     if (!eligible || !generating) return;
     let cancelled = false;
     const timer = window.setInterval(async () => {
       try {
-        await fetch(`/api/social-drafts/${item.draftId}/generation`, { cache: "no-store" });
+        // The preview's own progress panel already follows the running job.
+        if (!preview) await fetch(`/api/social-drafts/${item.draftId}/generation`, { cache: "no-store" });
         const response = await fetch("/api/plan", { cache: "no-store" });
         const body = await response.json() as { snapshot?: WorkflowSnapshot };
         if (!cancelled && body.snapshot) onChanged(body.snapshot, true);
       } catch { /* durable media worker continues independently */ }
     }, 8000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [eligible, generating, item.draftId, onChanged]);
+  }, [eligible, generating, item.draftId, onChanged, preview]);
 
   async function generate() {
     if (generationInFlight.current) return;
@@ -387,19 +418,19 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
   }
 
   return (
-    <li className="ws-row min-w-0 border-l-2 py-2.5 pl-3 pr-1 sm:pl-4" style={{ borderColor: workflowAccentFor(item.status) }}>
+    <li className={preview ? "min-w-0 list-none" : "ws-row min-w-0 border-l-2 py-2.5 pl-3 pr-1 sm:pl-4"} style={preview ? undefined : { borderColor: workflowAccentFor(item.status) }}>
       <div className="flex min-w-0 flex-col gap-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {!preview && <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <ChannelPill channel={item.channel} format={item.format} dense />
           <StatePill status={item.status} label={item.mediaSubmissionUncertain ? "Generation needs attention" : item.statusLabel} dense />
           <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-text-3">
             <Icon name="clock" size={11} />
             {item.dayLabel} · {item.localTime}
           </span>
-        </div>
+        </div>}
 
         <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
-          <div className="min-w-0 flex-1">
+          {!preview && <div className="min-w-0 flex-1">
             <p className="text-[14.5px] font-semibold leading-snug tracking-[-0.015em] text-text">{item.concept}</p>
             <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-text-3">
               {item.channel === "linkedin"
@@ -407,14 +438,14 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
                 : <>{item.hasMedia ? "Video attached and ready in Voom" : "No video file attached yet"} · {item.script.length > 0 ? `${item.script.length} script beat${item.script.length === 1 ? "" : "s"}` : "outline not set"}</>}
             </p>
             <ProgressDots className="mt-2" steps={readinessSteps(item)} />
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
-            {eligible && <Btn variant="primary" size="sm" disabled={busy || generating || providerOwned || item.mediaSubmissionUncertain || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
+          </div>}
+          <div className={preview ? "flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11" : "flex min-w-0 flex-wrap items-center gap-2 lg:justify-end"}>
+            {eligible && !(preview && generating) && <Btn variant={preview && item.hasMedia ? "outline" : "primary"} size="sm" disabled={busy || generating || providerOwned || item.mediaSubmissionUncertain || item.failedStage === "rejected" || item.status === "published" || item.canGenerateNativeVideo === false}
               onClick={() => void generate()}><Icon name="spark" size={13} />
               {busy ? "Starting…" : item.mediaSubmissionUncertain ? "Generation needs attention" : generating ? "MARA is generating…" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video · 40 credits" : "Generate with MARA · 40 credits"}
             </Btn>}
-            <Btn variant="outline" size="sm" onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
-              {item.channel === "linkedin" ? "Review LinkedIn draft" : `Open ${identity.label} draft`}
+            <Btn variant={awaitingReview ? "primary" : "outline"} size="sm" className={awaitingReview ? "order-first" : undefined} onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
+              {item.channel === "linkedin" ? "Review LinkedIn draft" : awaitingReview ? "Review and approve" : preview && !providerOwned && item.status !== "published" ? "Edit post" : `Open ${identity.label} draft`}
             </Btn>
           </div>
         </div>
@@ -426,14 +457,14 @@ function NativeSocialPlanItemCard({ item, onChanged }: {
         {eligible && <p className="text-[12px] text-text-3">Pro/Max · 40 credits per new generation. Replacing a video withdraws old approval. Review the generated clip and platform disclosures before publishing.</p>}
         {eligible && item.canGenerateNativeVideo === false && <p className="text-[12px] text-amber">Upgrade to Pro or Max to generate videos with MARA.</p>}
         {eligible && providerOwned && <p className="text-[12px] text-amber">This post is already with the platform or published; its media cannot be replaced.</p>}
-        {eligible && item.mediaPreviewUrl && <video controls playsInline preload="metadata" src={item.mediaPreviewUrl}
+        {!preview && eligible && item.mediaPreviewUrl && <video controls playsInline preload="metadata" src={item.mediaPreviewUrl}
           className="max-h-64 w-full rounded-xl bg-surface-2" aria-label={`${identity.label} video preview`} />}
 
         <Disclosure summary="Details and draft content">
           <div className="space-y-1.5 text-[12.5px] leading-relaxed text-text-2">
             <span className="block">Source: {item.sourceLabel} · {item.contentTypeLabel}</span>
             {item.description && <span className="line-clamp-3 block">Description: {item.description}</span>}
-            {item.caption && <p className="line-clamp-4 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-text-3">{item.caption}</p>}
+            {item.caption && !preview && <p className="line-clamp-4 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2 text-[12px] text-text-3">{item.caption}</p>}
             <Link href={LIBRARY_CALENDAR_HREF} className="inline-flex items-center gap-1 pt-1 text-[12px] font-semibold text-brand hover:underline">
               See it on the Content Calendar <Icon name="arrow" size={12} />
             </Link>

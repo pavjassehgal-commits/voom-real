@@ -41,7 +41,9 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
     const button=text=>[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text);
     const primary=()=>document.querySelector('[data-plan-primary]');
     const type=text=>{const el=field();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,text);el.dispatchEvent(new Event('input',{bubbles:true}));};
-    await wait(()=>field()&&!field().disabled&&button('Build plan')&&!button('Build plan').disabled);
+    // The optional note starts collapsed and never holds up the plan.
+    await wait(()=>button('Add a note')&&button('Build plan')&&!button('Build plan').disabled);
+    const collapsed=!field();button('Add a note').click();await wait(()=>field()&&!field().disabled);
     const optional=field().maxLength===800&&document.querySelector('label[for="plan-weekly-note"]').textContent.includes('Anything happening this week?');
     type('Terrace opens Saturday. 20% off beans till Sunday.');
     await wait(()=>button('Save weekly note')&&!button('Save weekly note').disabled);
@@ -55,7 +57,7 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
     const reloaded=field().value;
     button('Done').click();await wait(()=>button('Edit note'));
     const ownerBRevision=window.__renderedRevision+1;window.__render('account-b');
-    await wait(()=>window.__renderedRevision===ownerBRevision&&field()&&!field().disabled&&field().value==='');
+    await wait(()=>window.__renderedRevision===ownerBRevision&&button('Add a note'));button('Add a note').click();await wait(()=>field()&&!field().disabled&&field().value==='');
     type('Account B offer');await wait(()=>!button('Save weekly note').disabled);button('Save weekly note').click();
     await wait(()=>document.getElementById('root').textContent.includes('Weekly note saved.'));
     const returnARevision=window.__renderedRevision+1;window.__render('account-a');
@@ -65,9 +67,9 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
     const build=window.__calls.find(c=>c.method==='POST');
     await wait(()=>!document.getElementById('root').textContent.includes('Building…'));
     type('   ');await wait(()=>!button('Save weekly note').disabled);button('Save weekly note').click();
-    await wait(()=>button('Edit note')&&document.getElementById('root').textContent.includes('Weekly note saved.'));
-    button('Edit note').click();await wait(()=>field()&&field().value==='');
-    return {optional,dirtyBlocksBuild,noGenerationOnEdit,saveOnly,reloaded,build,empty:field().value,overflow:document.documentElement.scrollWidth>innerWidth,errors:[...document.querySelectorAll('[role="alert"]')].map(el=>el.textContent)};
+    await wait(()=>button('Add a note')&&document.getElementById('root').textContent.includes('Weekly note saved.'));
+    button('Add a note').click();await wait(()=>field()&&field().value==='');
+    return {collapsed,optional,dirtyBlocksBuild,noGenerationOnEdit,saveOnly,reloaded,build,empty:field().value,overflow:document.documentElement.scrollWidth>innerWidth,errors:[...document.querySelectorAll('[role="alert"]')].map(el=>el.textContent)};
   })()`}));
   if(process.env.VOOM_WEEKLY_NOTE_BROWSER_FIXTURE){
     const pages=scenarios.map(scenario=>({...scenario, html:scenario.html.replace('</body>', `<script>${scenario.evaluate}.then(value=>parent.postMessage({width:innerWidth,value},'*')).catch(error=>parent.postMessage({width:innerWidth,error:String(error)},'*'));</script></body>`)}));
@@ -79,7 +81,7 @@ test('Plan weekly note saves, remounts and switches accounts on desktop and 375p
   for(const result of results){
     assert.equal(result.evaluateError,null,JSON.stringify(result));
     const value=result.evaluate;
-    assert.equal(value.optional,true);assert.equal(value.dirtyBlocksBuild,true);assert.equal(value.noGenerationOnEdit,true);assert.equal(value.saveOnly,true);
+    assert.equal(value.collapsed,true);assert.equal(value.optional,true);assert.equal(value.dirtyBlocksBuild,true);assert.equal(value.noGenerationOnEdit,true);assert.equal(value.saveOnly,true);
     assert.equal(value.reloaded,'Terrace opens Saturday. 20% off beans till Sunday.');assert.equal(value.build.account,'account-a');
     assert.deepEqual(value.build.body,{cadence:'3x_week',stage:'planning_only',weeklyNoteWeek:'2026-11-30'});
     assert.equal(value.empty,'');assert.equal(value.overflow,false);assert.deepEqual(value.errors,[]);

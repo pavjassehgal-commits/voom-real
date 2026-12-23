@@ -21,7 +21,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
   const [busy, setBusy] = useState(!firstRead);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [expanded, setExpanded] = useState(Boolean(firstRead && firstRead.note.length === 0));
+  const [expanded, setExpanded] = useState(false);
   const alive = useRef(false);
   const dirty = saved !== null && note !== saved.note;
   const load = useCallback(async () => {
@@ -31,7 +31,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
       const body = await response.json();
       if (!alive.current) return;
       if (!response.ok || body.ownerId !== ownerId) throw new Error(body.error ?? 'The weekly note could not load.');
-      setSaved(body); setNote(body.note); setExpanded(body.note.length === 0);
+      setSaved(body); setNote(body.note); setExpanded(false);
     } catch (reason) {
       if (alive.current) { setError(reason instanceof Error ? reason.message : 'The weekly note could not load.'); setExpanded(true); }
     } finally { if (alive.current) setBusy(false); }
@@ -62,17 +62,20 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
   }
 
   const showSavedNote = Boolean(saved && !expanded && !error);
-  return <section aria-label="Week in words" className="voom-card mb-4 min-w-0 p-4 sm:p-5">
-    <div className="flex min-w-0 items-start justify-between gap-3">
+  // Optional, so it stays one line until it is opened or something needs fixing.
+  const compact = !expanded && !error;
+  return <section aria-label="Week in words" className="mt-3 min-w-0 rounded-[16px] border border-line bg-surface px-4 py-3">
+    <div className="flex min-h-11 min-w-0 items-center justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-text-2">This week’s context</h2>
-        <p className="mt-1 text-xs text-text-2">Optional note for new ideas{saved ? ` · ${formatLocalDate(saved.week)} – ${formatLocalDate(saved.until)}` : ''}</p>
+        <h2 className="text-sm font-semibold text-text">Note for this week <span className="font-normal text-text-2">(optional)</span></h2>
+        {compact
+          ? <p className="mt-0.5 line-clamp-2 break-words text-[13px] text-text-2">{saved ? saved.note || 'Tell MARA about a launch, event or offer.' : 'Checking for a saved note…'}</p>
+          : <p className="mt-0.5 text-xs text-text-2">{saved ? `${formatLocalDate(saved.week)} – ${formatLocalDate(saved.until)}` : 'For new ideas only'}</p>}
       </div>
-      {showSavedNote && <button type="button" className={BTN.outline} onClick={() => {setMessage(''); setExpanded(true);}}>Edit note</button>}
+      {showSavedNote && <button type="button" className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-[13.5px] font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" onClick={() => {setMessage(''); setExpanded(true);}}>{saved?.note ? 'Edit note' : 'Add a note'}</button>}
     </div>
-    {showSavedNote ? <>
-      <p className="mt-3 line-clamp-2 break-words text-sm text-text-2">{saved?.note || 'No extra context saved for this week.'}</p>
-      <p className="mt-1 text-xs text-text-3">New ideas only; existing posts and credits stay unchanged.</p>
+    {compact ? <>
+      {saved && <p className="mt-0.5 text-xs text-text-3">New ideas only; existing posts and credits stay unchanged.</p>}
       {message && <p role="status" className="mt-2 text-sm text-text-2">{message}</p>}
     </> : <>
       <label htmlFor="plan-weekly-note" className="mt-3 block text-sm font-semibold">Anything happening this week? <span className="font-normal text-text-2">(optional)</span></label>

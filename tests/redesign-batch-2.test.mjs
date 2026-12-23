@@ -94,11 +94,12 @@ test("Content and Create screens read through existing owner-scoped readers and 
   assert.match(sources[1], /^import "server-only";/m);
 });
 
-test("Marketing Plan keeps every existing control inside the redesigned Week and List views", async () => {
+test("Marketing Plan keeps every existing control in the mobile-first agenda", async () => {
   const workspace = await read("components/voom/operating/PlanWorkspace.tsx");
-  assert.match(workspace, /"week" \| "list"/);
+  assert.match(workspace, /<PlanAgenda /, "one agenda replaces the Week grid and List table");
   assert.doesNotMatch(workspace, />Month</, "Month view is a Review design and is not implemented");
   assert.match(workspace, /fetch\("\/api\/plan"/, "build/replenish still uses the existing planner route");
-  assert.match(workspace, /<PlanItemCard item=\{selected\}/, "item actions are the existing PlanItemCard");
+  assert.match(workspace, /<PlanWordsReview /);
+  assert.match(await read("components/voom/operating/PlanWordsReview.tsx"), /<PlanItemCard preview /, "item actions are the existing PlanItemCard");
   assert.doesNotMatch(workspace, /Best time to post|Optimi[sz]e with MARA|% vs last week/, "no invented statistics");
 });

@@ -234,10 +234,10 @@ test("Phase 4B rendered journey — plan CTA, naturalized connection card, hones
           await __sleep(80);
           const buildButtons = [...document.querySelectorAll("button")]
             .filter((b) => /^(Replenish plan|Build plan|Building|Plan up to date)/.test(b.textContent.trim())).length;
-          const note = (document.body.innerText.match(/uncovered date/g) || []).length;
+          const note = (document.body.innerText.match(/open days?:/g) || []).length;
           const noteHasButton = (() => {
-            const el = [...document.querySelectorAll("p")].find((p) => p.textContent.includes("uncovered date"));
-            const box = el && el.parentElement && el.parentElement.parentElement;
+            const el = [...document.querySelectorAll("p")].find((p) => p.textContent.includes("open day"));
+            const box = el;
             return box ? box.querySelectorAll("button").length : -1;
           })();
           return { buildButtons, note, noteHasButton, blocked: window.__blockedRequests.slice() };

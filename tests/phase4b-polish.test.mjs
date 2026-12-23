@@ -64,8 +64,8 @@ test("onboarding automation choices carry no emoji", () => {
 // ── B6: one Plan CTA per state, glossary matches the nav label ────────────────
 test("the plan screen keeps a single replenish action and the gap note explains without a second button", () => {
   const uncovered = slice(plan, "uncoveredInHorizon.length > 0", "</section>");
-  assert.ok(uncovered.length > 0, "the uncovered-dates note exists");
-  assert.match(uncovered, /Voom has no executable item on these dates/);
+  assert.ok(uncovered.length > 0, "the open-days note exists");
+  assert.match(uncovered, /open day/);
   assert.doesNotMatch(uncovered, /<button/, "the note explains; the header owns the action");
   assert.match(plan, /Replenish plan/, "the header CTA still carries the label");
   // Build/replenish is routed through the single progress-derived primary

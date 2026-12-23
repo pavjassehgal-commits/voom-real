@@ -20,14 +20,19 @@ import { planNoteWeek, type PlanWeeklyNote as WeeklyNote } from "@/lib/voom/work
 // lib/voom/planning-only-preview.ts when the experiment ends.
 import { PlanningOnlyPreviewCard } from "@/components/voom/operating/PlanningOnlyPreview";
 import type { PlanReplenishOutcome } from "@/lib/voom/workflow/marketing-plan";
-import { ChannelPill, QuietState } from "@/components/voom/workspace/ui";
-import { BTN, ChannelGlyph, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
+import { QuietState } from "@/components/voom/workspace/ui";
+import { PlanAgenda, PlanSummary } from "@/components/voom/operating/PlanAgenda";
+import { PlanPostFacts, PlanPostVisual } from "@/components/voom/operating/PlanPostPreview";
+import { createPortal } from "react-dom";
+import { BTN, ChannelGlyph, PageHeader } from "@/components/voom/redesign/ui";
 import { oneOffCreateHref } from "@/lib/voom/create/one-off";
-import { channelIdentity, stateGroup, STATE_GROUP_LABELS } from "@/lib/voom/workflow/presentation";
+import { channelIdentity } from "@/lib/voom/workflow/presentation";
+import { PLAN_GROUPS, planPostGroup, planSummary, zoneName, zoneNameWithOffset, type PlanPostGroup } from "@/lib/voom/plan-view";
 import { cx } from "@/lib/voom/cx";
 import { createPlanAttentionReader, type PlanAttention } from "@/lib/voom/plan-attention-read";
 import { buildAttention, type AttentionDecision, type AttentionPlanItem } from "@/lib/voom/attention";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
+import { isActiveMediaStatus } from "@/lib/voom/workflow/state";
 import { DialogBoundary } from "@/lib/voom/dialog-boundary";
 
 /**
@@ -185,15 +190,19 @@ export function PlanWorkspace({
   const horizonLabel = `${shortDate(snapshot.today)} – ${shortDate(addDays(snapshot.today, DEFAULT_HORIZON_DAYS - 1))}`;
   const uncoveredInHorizon = horizon.filter((day) => day.uncovered && day.date >= snapshot.today);
 
-  const [view, setView] = useState<"week" | "list">("week");
   const [channelFilter, setChannelFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [groupFilter, setGroupFilter] = useState<PlanPostGroup | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const router = useRouter();
-  const visible = (items: WorkflowView[]) => items.filter((item) =>
+  // Whether a post needs the owner comes only from the shared attention model.
+  const needsYou = useMemo(() => new Set([...attentionModel.approvals, ...attentionModel.problems].flatMap((entry) => entry.draftId ? [entry.draftId] : [])), [attentionModel]);
+  const summary = useMemo(() => planSummary(snapshot.items, needsYou), [snapshot.items, needsYou]);
+  // A filter whose posts have all moved on stops applying by itself.
+  const activeGroup = groupFilter && summary[groupFilter] > 0 ? groupFilter : null;
+  const filtered = channelFilter !== "all" || activeGroup !== null;
+  const visiblePerDay = new Map([...itemsPerDay].map(([day, items]) => [day, items.filter((item) =>
     (channelFilter === "all" || item.channel === channelFilter)
-    && (statusFilter === "all" || stateGroup(item.status) === statusFilter));
-  const statusOptions = [...new Set(snapshot.items.map((item) => stateGroup(item.status)))];
+    && (activeGroup === null || planPostGroup(item, needsYou) === activeGroup))] as const));
   const selected = openId ? snapshot.items.find((item) => item.draftId === openId) ?? null : null;
   const closePlanItem = useCallback(() => setOpenId(null), [setOpenId]);
   const planProgress = derivePlanProgress({
@@ -206,6 +215,7 @@ export function PlanWorkspace({
   });
   // After a run reports dates that used every attempt, the one primary action
   // becomes the owner's explicit retry of exactly those dates.
+  const planChannels = [...new Set([...snapshot.selectedChannels, ...snapshot.items.map((item) => item.channel)])];
   const progress = retryExhaustedAvailable && planProgress.action !== "settings"
     ? { state: "retry", action: "replenish" as const, description: "Some dates could not be planned after several attempts. Retry them when you're ready." }
     : planProgress;
@@ -249,6 +259,7 @@ export function PlanWorkspace({
     target?.focus({ preventScroll: true });
   }
   // Track A8a: "Create post" leads to the one Create screen (a post outside the plan).
+  const openPost = useCallback((id: string) => setOpenId(id), [setOpenId]);
   const addContent = () => router.push(oneOffCreateHref());
 
   return (
@@ -261,22 +272,20 @@ export function PlanWorkspace({
       </div>}
       {busy ? <WaitingMessage set="plan" className="mt-1 mb-1" /> : null}
       <PageHeader
-        title="Your marketing plan"
-        subtitle={progress.description}
-        actions={<div className="flex w-full min-w-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
-          <span className="voom-card flex w-full min-w-0 items-center gap-3 px-4 py-2.5 sm:w-auto">
-            <Icon name="cal" size={18} className="shrink-0 text-text-2" />
-            <span className="min-w-0"><span className="block break-words text-[14px] font-semibold text-text">Rolling 7-day · {horizonLabel}</span><span className="block text-[12.5px] text-text-2">{snapshot.items.length} planned post{snapshot.items.length === 1 ? "" : "s"}</span></span>
-          </span>
-          {progress.action === "settings"
-            ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "w-full whitespace-nowrap sm:w-auto sm:shrink-0")}><Icon name="settings" size={14} />Choose channels</Link>
-            : <button type="button" data-plan-primary="" className={cx(BTN.primary, "w-full whitespace-nowrap sm:w-auto sm:shrink-0")} disabled={busy || (needsSavedNote && noteReady !== noteWeek)} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
-          {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 sm:max-w-[19rem]">{noteBlockedHint}</p>}
+        title="Plan"
+        subtitle={<><span data-plan-range="" className="block">{horizonLabel} · {zoneName(snapshot.timeZone)}</span><span className="block text-[14px]">{progress.description}</span></>}
+        actions={<div className="flex w-full min-w-0 flex-col gap-2 lg:w-auto">
+          <div className="flex w-full min-w-0 flex-wrap gap-2 lg:justify-end">
+            {progress.action === "settings"
+              ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "flex-1 whitespace-nowrap sm:flex-none")}><Icon name="settings" size={14} />Choose channels</Link>
+              : <button type="button" data-plan-primary="" className={cx(BTN.primary, "flex-1 whitespace-nowrap sm:flex-none")} disabled={busy || (needsSavedNote && noteReady !== noteWeek)} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
+            <button type="button" data-plan-add="" onClick={addContent} className={cx(BTN.outline, "shrink-0 whitespace-nowrap !px-4")}><Icon name="plus" size={14} />Add post</button>
+          </div>
+          {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 lg:text-right">{noteBlockedHint}</p>}
         </div>}
       />
 
       {snapshot.channelReadinessUnavailable && <p role="alert" className="mb-4 rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is still here; new planning will wait until connections can be checked.</p>}
-      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
 
       {/* TEMPORARY: planning-only preview control — dev-flag gated. */}
       {snapshot.selectedChannels.includes("linkedin") && channelReadiness.find((entry) => entry.channel === "linkedin")?.connected === false && (
@@ -296,110 +305,36 @@ export function PlanWorkspace({
           were created, and only the media waits for the owner's decision. */}
       {spendNotice && <p role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">{spendNotice}</p>}
 
-      {snapshot.items.length > 0 && <div className="mb-4 flex min-w-0 flex-wrap items-center gap-2.5">
-        <div className="flex rounded-full border border-line bg-surface p-1" role="group" aria-label="Plan layout">
-          {(["week", "list"] as const).map((mode) => (
-            <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)}
-              className={cx("rounded-full px-4 py-1.5 text-[14px] font-medium transition", view === mode ? "bg-[var(--brand-soft)] font-semibold text-[var(--brand-ink)]" : "text-text-2 hover:text-text")}>
-              {mode === "week" ? "Week" : "List"}
-            </button>
-          ))}
-        </div>
-        <label className="sr-only" htmlFor="plan-channel">Channels</label>
-        <select id="plan-channel" value={channelFilter} onChange={(event) => setChannelFilter(event.target.value)} className={cx(BTN.field, "rounded-full")}>
-          <option value="all">Channels: All</option>
-          {snapshot.selectedChannels.map((channel) => <option key={channel} value={channel}>{channelIdentity(channel).label}</option>)}
-        </select>
-        <label className="sr-only" htmlFor="plan-status">Status</label>
-        <select id="plan-status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={cx(BTN.field, "rounded-full")}>
-          <option value="all">Status: All</option>
-          {statusOptions.map((group) => <option key={group} value={group}>{STATE_GROUP_LABELS[group]}</option>)}
-        </select>
-      </div>}
+      {snapshot.items.length > 0 && <PlanSummary counts={summary} selected={activeGroup} onSelect={setGroupFilter} />}
 
-      <section id="plan-week" tabIndex={-1} className="voom-card min-w-0 scroll-mt-20 p-4 sm:p-5" aria-labelledby="plan-title">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="plan-title" className="text-[17px] font-semibold text-text">Seven-day plan · {horizonLabel}</h2>
-          {mix.length > 0 && <div className="flex flex-wrap gap-1.5">{mix.map((entry) => <ChannelPill key={entry.key} channel={entry.channel} format={entry.format} dense />)}</div>}
+      <section id="plan-week" tabIndex={-1} className="voom-card min-w-0 scroll-mt-20 p-3.5 outline-none sm:p-5" aria-labelledby="plan-title">
+        <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
+          <h2 id="plan-title" className="min-w-0 text-[16px] font-semibold text-text">{activeGroup ? PLAN_GROUPS.find((group) => group.id === activeGroup)!.label : "Next 7 days"}</h2>
+          {planChannels.length > 1 && <>
+            <label className="sr-only" htmlFor="plan-channel">Channels</label>
+            <select id="plan-channel" value={channelFilter} onChange={(event) => setChannelFilter(event.target.value)} className={cx(BTN.field, "min-w-0 max-w-[60%] rounded-full")}>
+              <option value="all">All channels</option>
+              {planChannels.map((channel) => <option key={channel} value={channel}>{channelIdentity(channel).label}</option>)}
+            </select>
+          </>}
         </div>
         {!snapshot.items.length ? (
           <QuietState icon="spark" title="Your week will appear here">
             <p>Build your plan to see each day’s posts.</p>
           </QuietState>
-        ) : view === "week" ? (
-          <div className="min-w-0">
-            <ol className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7" aria-label="Seven-day plan by day">
-              {horizon.map((day) => {
-                const dayItems = visible(itemsPerDay.get(day.date) ?? []);
-                return (
-                  <li key={day.date} className="flex min-w-0 flex-col rounded-[16px] border border-line">
-                    <div className="border-b border-line px-2 py-3 text-center">
-                      <div className="text-[14px] font-semibold text-text">{day.weekday}</div>
-                      <div className="text-[12.5px] text-text-2">{shortDate(day.date)}</div>
-                      <span className={cx("mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold",
-                        day.isToday ? "voom-create-btn text-white" : day.uncovered ? "bg-[var(--coral-soft)] text-[var(--coral)]" : dayItems.length ? "bg-[var(--brand-soft)] text-[var(--brand-ink)]" : "bg-surface-3 text-text-3")}>
-                        {dayItems.length ? `${dayItems.length} post${dayItems.length === 1 ? "" : "s"}` : day.uncovered ? "No content" : "Free"}{day.isToday ? " · Today" : ""}
-                      </span>
-                    </div>
-                    <div className="flex flex-1 flex-col gap-2.5 p-2">
-                      {dayItems.map((item) => <WeekCard key={item.draftId} item={item} onOpen={() => setOpenId(item.draftId)} />)}
-                      {day.uncovered && dayItems.length === 0 ? (
-                        <div className="rounded-[14px] border border-dashed border-[var(--coral)]/40 bg-[var(--coral-soft)] p-3 text-center">
-                          <Icon name="warn" size={18} className="mx-auto text-[var(--coral)]" />
-                          <p className="mt-1.5 text-[12.5px] font-medium text-[var(--coral)]">No content planned</p>
-                          <button type="button" onClick={addContent} className="mt-2 w-full rounded-[10px] border border-[var(--brand-line)] bg-surface px-2 py-1.5 text-[12.5px] font-semibold text-[var(--brand-ink)]">Create post</button>
-                        </div>
-                      ) : (
-                        <button type="button" onClick={addContent} className="grid min-h-[96px] place-items-center rounded-[14px] border border-dashed border-line-2 text-[12.5px] text-text-2 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]">
-                          <span className="flex flex-col items-center gap-1.5"><span className="grid h-7 w-7 place-items-center rounded-full border border-line-2"><Icon name="plus" size={13} /></span>Add content</span>
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[14px]">
-              <thead className="text-[11.5px] uppercase tracking-[0.12em] text-text-3">
-                <tr className="border-b border-line"><th className="py-3 pr-3 font-semibold">Content</th><th className="py-3 pr-3 font-semibold">Channel</th><th className="py-3 pr-3 font-semibold">Date and time</th><th className="py-3 pr-3 font-semibold">Status</th><th className="py-3 font-semibold"><span className="sr-only">Open</span></th></tr>
-              </thead>
-              <tbody>
-                {visible(snapshot.items).map((item) => (
-                  <tr key={item.draftId} className="border-b border-line last:border-b-0">
-                    <td className="py-3 pr-3">
-                      <span className="flex min-w-0 items-center gap-3">
-                        <Thumb item={item} />
-                        <span className="min-w-0"><span className="block max-w-[280px] truncate font-semibold text-text">{item.concept}</span><span className="block text-[12.5px] text-text-2">{item.contentTypeLabel}</span></span>
-                      </span>
-                    </td>
-                    <td className="py-3 pr-3"><ChannelGlyph channel={item.channel} size={22} /></td>
-                    <td className="py-3 pr-3 text-text-2">{item.dayLabel}, {formatLocalDate(item.localDate)}<span className="block text-[12.5px] text-text-3">{item.localTime || "No time set"}</span></td>
-                    <td className="py-3 pr-3"><StatusChip status={item.status} label={item.statusLabel} small /></td>
-                    <td className="py-3 text-right"><button type="button" onClick={() => setOpenId(item.draftId)} className="rounded-full border border-[var(--brand-line)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--brand-ink)] hover:bg-[var(--brand-soft-2)]">Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-3 text-[13.5px] text-text-2">Showing {visible(snapshot.items).length} of {snapshot.items.length} posts in this plan</p>
-          </div>
-        )}
-        {uncoveredInHorizon.length > 0 && (
-          <div className="mt-4 flex min-w-0 flex-wrap items-start justify-between gap-3 rounded-[16px] bg-[var(--coral-soft)] p-4">
-            <div className="min-w-0">
-              <p className="text-[14px] font-semibold text-[var(--coral)]">{uncoveredInHorizon.length} uncovered date{uncoveredInHorizon.length === 1 ? "" : "s"} in this horizon</p>
-              <p className="mt-1 text-[13.5px] leading-relaxed text-text-2">{uncoveredInHorizon.map((day) => day.label).join(" · ")} — Voom has no executable item on these dates. Replenish asks the existing rolling planner to fill them.</p>
-            </div>
-          </div>
+        ) : <PlanAgenda days={horizon} itemsPerDay={visiblePerDay} needsYou={needsYou} timeZone={snapshot.timeZone} filtered={filtered} onOpen={openPost} onAdd={addContent} />}
+        {uncoveredInHorizon.length > 0 && !filtered && (
+          <p className="mt-3 border-t border-line pt-3 text-[13px] leading-relaxed text-text-2">
+            {uncoveredInHorizon.length} open day{uncoveredInHorizon.length === 1 ? "" : "s"}: {uncoveredInHorizon.map((day) => day.label).join(", ")}. Replenish lets MARA fill {uncoveredInHorizon.length === 1 ? "it" : "them"}, or add your own post.
+          </p>
         )}
       </section>
 
-      <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={setOpenId} onChanged={() => refresh()} />
+      {snapshot.selectedChannels.length > 0 && <PlanWeeklyNote key={`${ownerId}:${noteWeek}`} ownerId={ownerId} week={noteWeek} initial={initialWeeklyNote} onReady={setNoteReady} onStatusChange={setNoteStatus} />}
+      <WeeklyReview key={ownerId} ownerId={ownerId} snapshot={snapshot} onOpen={openPost} onChanged={() => refresh()} />
 
-      <details className="mt-4 rounded-[16px] border border-line bg-surface px-4 py-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><span>Plan details and settings</span><Icon name="chevD" size={14} /></summary>
+      <details className="mt-3 rounded-[16px] border border-line bg-surface px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg"><span>Channels, frequency and plan details</span><Icon name="chevD" size={14} /></summary>
         <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
         <section className="voom-card p-5 sm:p-6" aria-labelledby="plan-mix">
           <h2 id="plan-mix" className="text-[16px] font-semibold text-text">This week’s mix</h2>
@@ -435,12 +370,12 @@ export function PlanWorkspace({
               </button>
             ))}
           </div>
-          <p className="mt-3 text-[12.5px] leading-relaxed text-text-3">Choose a rhythm, then use the main action above to apply it. It sets how many items Voom keeps ready in the next seven days; existing items for a date are reused, never duplicated.</p>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-text-3">Choose a rhythm, then use the main action above to apply it. It sets how many posts Voom keeps ready for the next seven days; posts already planned for a date are kept, never duplicated.</p>
           {snapshot.planGoal && <p className="mt-3 text-[13px] text-text-2"><b className="font-semibold text-text">Goal:</b> {snapshot.planGoal}</p>}
         </section>
         </div>
         <p className="mt-4 text-sm leading-relaxed text-text-2">
-          Times use {snapshot.timeZone.replaceAll("_", " ")}. Plan posts also appear in{" "}
+          Times use {zoneNameWithOffset(snapshot.timeZone, null)} ({snapshot.timeZone.replaceAll("_", " ")}). Plan posts also appear in{" "}
           <Link href="/app/today" className="font-semibold underline">Today</Link>,{" "}
           <Link href="/app/approvals" className="font-semibold underline">Approvals</Link> and the{" "}
           <Link href={LIBRARY_CALENDAR_HREF} className="font-semibold underline">Content Calendar</Link>.
@@ -453,7 +388,7 @@ export function PlanWorkspace({
 
       <OneOffPlanPosts key={`one-off:${ownerId}`} ownerId={ownerId} timeZone={snapshot.timeZone} />
 
-      {selected && <PlanItemDialog key={`${ownerId}:${selected.draftId}`} item={selected} ownerId={ownerId} mode={snapshot.mode} timeZone={snapshot.timeZone} onClose={closePlanItem} onChanged={refresh} />}
+      {selected && <PlanItemDialog key={`${ownerId}:${selected.draftId}`} item={selected} needsYou={needsYou} ownerId={ownerId} mode={snapshot.mode} timeZone={snapshot.timeZone} onClose={closePlanItem} onChanged={refresh} />}
     </div>
   );
 }
@@ -470,46 +405,15 @@ function derivePlanProgress(input: {
 }): { state: string; action: PlanProgressAction; description: string } {
   if (!input.selectedChannels) return { state: "setup", action: "settings", description: "Choose where you want to post to get started." };
   if (!input.plannedItems) return { state: "start", action: "build", description: "Add optional context for this week, then build your first plan." };
-  if (input.attention) return { state: "attention", action: "attention", description: `${input.attention} item${input.attention === 1 ? " needs" : "s need"} your attention. Review one to decide what to do next.` };
+  if (input.attention) return { state: "attention", action: "attention", description: `${input.attention} post${input.attention === 1 ? "" : "s"} hit a problem. Open ${input.attention === 1 ? "it" : "one"} to choose what to do next.` };
   if (input.review) return { state: "review", action: "review", description: `${input.review} post${input.review === 1 ? " is" : "s are"} ready for your review.` };
   if (input.openDays) return { state: "gaps", action: "replenish", description: `${input.openDays} day${input.openDays === 1 ? " is" : "s are"} open in your plan. Replenish to fill your week.` };
   if (input.mediaWaits) return { state: "media", action: "view", description: `MARA is preparing ${input.mediaWaits === 1 ? "a visual" : `${input.mediaWaits} visuals`}. Your plan stays safe while it works.` };
   return { state: "ready", action: "replenish", description: "Your next seven days are planned. Replenish when you want to add more." };
 }
 
-/** One plan item in the week grid; opening it shows the full item actions. */
-function WeekCard({ item, onOpen }: { item: WorkflowView; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} className="min-w-0 overflow-hidden rounded-[14px] border border-line bg-surface text-left transition hover:border-[var(--brand-line)] hover:shadow-[var(--shadow)]">
-      <span className="relative block h-[72px] bg-surface-3">
-        {item.mediaPreviewUrl && !item.mediaMimeType?.startsWith("video")
-          // eslint-disable-next-line @next/next/no-img-element -- short-lived signed preview URL
-          ? <img src={item.mediaPreviewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          : null}
-        <span className="absolute bottom-1.5 left-1.5"><ChannelGlyph channel={item.channel} size={18} /></span>
-      </span>
-      <span className="block px-2.5 py-2">
-        <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-text">{item.concept}</span>
-        <span className="mt-0.5 block text-[11.5px] text-text-3">{item.localTime || "No time set"}</span>
-        <span className="mt-1.5 block"><StatusChip status={item.status} label={item.statusLabel} small /></span>
-      </span>
-    </button>
-  );
-}
-
-function Thumb({ item }: { item: WorkflowView }) {
-  return (
-    <span className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand-ink)]">
-      {item.mediaPreviewUrl && !item.mediaMimeType?.startsWith("video")
-        // eslint-disable-next-line @next/next/no-img-element -- short-lived signed preview URL
-        ? <img src={item.mediaPreviewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        : <Icon name={item.format === "text" ? "file" : item.format === "post" ? "img" : "video"} size={16} />}
-    </span>
-  );
-}
-
-function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
-  item:WorkflowView; ownerId:string; mode:WorkflowSnapshot['mode']; timeZone:string;
+function PlanItemDialog({item,needsYou,ownerId,mode,timeZone,onClose,onChanged}: {
+  item:WorkflowView; needsYou:ReadonlySet<string>; ownerId:string; mode:WorkflowSnapshot['mode']; timeZone:string;
   onClose:()=>void; onChanged:(snapshot:WorkflowSnapshot,passive?:boolean)=>void;
 }) {
   const titleId=useId();
@@ -524,39 +428,49 @@ function PlanItemDialog({item,ownerId,mode,timeZone,onClose,onChanged}: {
     if(dirty){setConfirmClose(true);return;}
     onClose();
   },[dirty,onClose]);
+  // The sticky footer exists only while it holds a decision, so a short screen
+  // keeps its room for the post itself. The close button is always in the header.
+  const footer=confirmClose||dirty||primaryAction!==null;
+  const sideBySide=item.format!=="text"&&(item.mediaPreviewUrl!==null||isActiveMediaStatus(item.mediaStatus));
   useEffect(()=>{if(confirmClose)keepEditingRef.current?.focus({preventScroll:true});},[confirmClose]);
 
-  return <DialogBoundary
+  // Portalled to the page root: inside the workspace column the dialog sat
+  // underneath the phone's bottom navigation, which covered its buttons.
+  return createPortal(<DialogBoundary
     rootRef={dialogRef}
     ariaLabelledBy={titleId}
     onRequestClose={requestClose}
-    className="fixed inset-0 z-[95] grid place-items-center bg-[rgba(26,31,48,0.35)] p-3 backdrop-blur-[3px] sm:p-4"
+    className="voom-portal fixed inset-0 z-[95] grid items-end justify-items-center bg-[rgba(26,31,48,0.35)] pt-6 backdrop-blur-[3px] sm:place-items-center sm:p-4"
   >
-    <div tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-[var(--surface-solid)] shadow-[var(--shadow-lg)]">
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-line/60 bg-[var(--surface-solid)] px-4 pb-3 pt-4 sm:px-6 sm:pt-6">
-        <h2 id={titleId} tabIndex={-1} className="min-w-0 break-words font-display text-[18px] font-semibold tracking-tight text-text">{item.concept}</h2>
-        <button type="button" onClick={requestClose} aria-label="Close plan item" data-plan-dialog-close="" className="grid h-11 w-11 shrink-0 place-items-center rounded-[9px] border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:h-9 sm:w-9"><Icon name="x" size={14} /></button>
+    <div tabIndex={-1} data-page-scroll-lock-scrollable="" className="max-h-[calc(var(--voom-visual-viewport-height,100dvh)-1.5rem-env(safe-area-inset-top))] w-full min-w-0 max-w-[720px] overflow-y-auto overflow-x-hidden overscroll-contain rounded-t-[22px] border border-line bg-[var(--surface-solid)] text-text shadow-[var(--shadow-lg)] outline-none sm:max-h-[calc(var(--voom-visual-viewport-height,100dvh)-2rem)] sm:rounded-[22px] lg:max-w-[880px]">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line/60 bg-[var(--surface-solid)] px-4 py-3 sm:px-6 sm:py-4">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-[12.5px] text-text-2"><ChannelGlyph channel={item.channel} size={16} />{item.contentTypeLabel}</p>
+          <h2 id={titleId} tabIndex={-1} className="mt-0.5 line-clamp-2 min-w-0 break-words font-display text-[17px] font-semibold leading-snug tracking-tight text-text">{item.concept}</h2>
+        </div>
+        <button type="button" onClick={requestClose} aria-label="Close post" data-plan-dialog-close="" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-surface-2 text-text-2 transition hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><Icon name="x" size={14} /></button>
       </div>
-      <div className="min-w-0 px-4 py-3 sm:px-6 sm:py-4">
+      <div className={cx("min-w-0 px-4 pt-4 sm:px-6", footer ? "pb-5" : "pb-[calc(1.25rem+env(safe-area-inset-bottom))]")}>
         {confirmClose&&<p role="alert" className="mb-3 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] px-3.5 py-2.5 text-sm text-text">Unsaved word changes will be discarded if you close this item. Save them first, or keep editing.</p>}
-        <ul className="min-w-0 divide-y divide-line">
-          <PlanWordsReview key={`${ownerId}:${item.draftId}`} ownerId={ownerId} item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onDirtyChange={setDirtyState} onPrimaryAction={setPrimaryActionState} />
-        </ul>
+        <div className={cx("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4", sideBySide && "lg:grid-cols-[300px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-6")}>
+          <div className={cx("min-w-0", sideBySide && "lg:row-span-2")}><PlanPostVisual item={item} onChanged={onChanged} /></div>
+          <div className={cx("min-w-0", !sideBySide && "order-first")}><PlanPostFacts item={item} needsYou={needsYou} timeZone={timeZone} /></div>
+          <ul className="min-w-0">
+            <PlanWordsReview key={`${ownerId}:${item.draftId}`} ownerId={ownerId} item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onDirtyChange={setDirtyState} onPrimaryAction={setPrimaryActionState} />
+          </ul>
+        </div>
       </div>
-      <ModalFoot className="flex-col items-stretch px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <p className="text-sm leading-relaxed text-text-2">{dirty?'Unsaved changes · final approval stays separate.':primaryAction?.label==='Confirm words only'?'Review this exact version; final approval stays separate.':'Final approval always stays separate.'}</p>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+      {footer && <ModalFoot className="gap-2 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:justify-between sm:px-6 sm:pb-3">
+        <p className="text-[13px] leading-snug text-text-2">{dirty?'You have unsaved changes.':primaryAction?.label==='Confirm words only'?'This confirms the words. You approve the post later.':item.approvalGranted?'Approved. It still needs to go on the schedule.':'Nothing is posted until you approve it.'}</p>
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row">
           {confirmClose?<>
             <button ref={keepEditingRef} type="button" className={cx(BTN.quiet,'w-full sm:w-auto')} onClick={()=>setConfirmClose(false)}>Keep editing</button>
             <button type="button" className="voom-plan-item-discard inline-flex min-h-11 w-full items-center justify-center rounded-full border px-5 text-sm font-semibold transition hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:w-auto" onClick={onClose}>Discard changes</button>
-          </>:<>
-            <button type="button" className={cx(BTN.outline,'w-full sm:w-auto')} onClick={requestClose}>Close</button>
-            {primaryAction&&<button type="button" className={cx(BTN.primary,'w-full sm:w-auto')} disabled={primaryAction.disabled} onClick={primaryAction.onClick}>{primaryAction.label}</button>}
-          </>}
+          </>:primaryAction&&<button type="button" className={cx(BTN.primary,'w-full sm:w-auto')} disabled={primaryAction.disabled} onClick={primaryAction.onClick}>{primaryAction.label}</button>}
         </div>
-      </ModalFoot>
+      </ModalFoot>}
     </div>
-  </DialogBoundary>;
+  </DialogBoundary>, document.body);
 }
 
 function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {
@@ -614,17 +528,14 @@ export function PlanOutcomeNotice({ outcome, error, readiness = [] }: { outcome:
 
 /** The real dates of the rolling horizon, annotated from authoritative reads only. */
 function horizonDates(today: string, uncovered: Set<string>, itemsPerDay: Map<string, WorkflowView[]>) {
-  return Array.from({ length: DEFAULT_HORIZON_DAYS }, (_, index) => {
-    const date = addDays(today, index);
-    const items = itemsPerDay.get(date) ?? [];
-    const channels = [...new Set(items.map((item) => item.channel))];
+  const horizon = Array.from({ length: DEFAULT_HORIZON_DAYS }, (_, index) => addDays(today, index));
+  // A post rescheduled outside the seven days stays visible under its own date.
+  return [...new Set([...horizon, ...itemsPerDay.keys()])].filter(Boolean).sort().map((date) => {
     return {
       date,
-      label: formatLocalDate(date),
+      label: shortDate(date),
       weekday: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T12:00:00Z`)),
-      dayNumber: String(Number(date.slice(-2))),
-      channels,
-      isToday: index === 0,
+      isToday: date === today,
       uncovered: uncovered.has(date),
     };
   });

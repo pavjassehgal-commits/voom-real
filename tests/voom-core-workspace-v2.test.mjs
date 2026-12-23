@@ -79,7 +79,7 @@ const withoutComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, " ").rep
 
 /** Real content each surface must actually show once it has rendered. */
 const LOADED_MARKER = {
-  plan: "Seven-day plan",
+  plan: "Next 7 days",
   // Fetch-driven surfaces: this text exists only once the real payload rendered.
   calendar: "A 12-second counter tour",
   studio: "What is it about?",
@@ -390,7 +390,7 @@ test("Marketing Plan shows the real horizon, the real mix and the connection tru
 
   const text = result.bodyText;
   // The rolling horizon, annotated from the authoritative reads.
-  assert.match(text, /Rolling 7-day/, "the current rolling horizon is stated");
+  assert.match(text, /Next 7 days/, "the current rolling horizon is stated");
   // Each planned day, its channel and its native format.
   assert.match(text, /Instagram/, "channel identity is present");
   assert.match(text, /TikTok/, "native social channels are present");
@@ -400,7 +400,7 @@ test("Marketing Plan shows the real horizon, the real mix and the connection tru
   assert.match(text, /Waiting for media/);
   assert.match(text, /Missed/);
   // Uncovered dates come from the coordinator, and connection limits are stated.
-  assert.match(text, /uncovered date/, "the coordinator's uncovered dates are surfaced");
+  assert.match(text, /open day/, "the coordinator's uncovered dates are surfaced");
   assert.match(text, /not connected/, "an unconnected channel is never implied to be publishable");
   // Email keeps its own cadence and never fills a social slot (shown to owners who use Campaigns).
   assert.match(text, /Email keeps its own cadence/);

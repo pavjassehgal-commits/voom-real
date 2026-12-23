@@ -149,10 +149,10 @@ const ON_START = `
     opener.click();
     await __waitFor(() => {
       const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
-      return dialog && dialog.innerText.includes("1. Review the words")
+      return dialog && dialog.innerText.includes("Review the words")
         && [...dialog.querySelectorAll("textarea")].some(field => field.value === "Original caption");
     }, 5000, "Plan item dialog did not load");
-    await __waitFor(() => document.querySelector('[role="dialog"] button')?.getAttribute("aria-label") === "Close plan item", 3000, "Plan dialog close control missing");
+    await __waitFor(() => document.querySelector('[role="dialog"] button')?.getAttribute("aria-label") === "Close post", 3000, "Plan dialog close control missing");
   };
 `;
 
@@ -202,7 +202,7 @@ test("Phase 4B corrective — Plan primary action is usable at 320, 390 and desk
       const oneOff=document.querySelector('#one-off-posts')?.closest('details');
       const settings=document.querySelector('details:not(:has(#one-off-posts))');
       const note=document.querySelector('[aria-label="Week in words"]');
-      return {enabled:!button.disabled,label:button.textContent.trim(),buttonWidth:Math.round(rect.width),actionRowWidth:Math.round(parent.width),fullWidth:rect.width>=parent.width-1,hasOverflow:document.documentElement.scrollWidth>innerWidth,buildHint:document.getElementById('plan-build-hint')?.textContent.trim()||null,primaryCount:document.querySelectorAll('[data-plan-primary]').length,oneOffCollapsed:oneOff?.open===false,settingsCollapsed:settings?.open===false,notePreservesExisting:note?.textContent.includes('existing posts and credits stay unchanged')};
+      return {enabled:!button.disabled,label:button.textContent.trim(),buttonWidth:Math.round(rect.width),actionRowWidth:Math.round(parent.width),fullWidth:rect.width+document.querySelector("[data-plan-add]").getBoundingClientRect().width+8>=parent.width-1||rect.width>=parent.width-1,hasOverflow:document.documentElement.scrollWidth>innerWidth,buildHint:document.getElementById('plan-build-hint')?.textContent.trim()||null,primaryCount:document.querySelectorAll('[data-plan-primary]').length,oneOffCollapsed:oneOff?.open===false,settingsCollapsed:settings?.open===false,notePreservesExisting:note?.textContent.includes('existing posts and credits stay unchanged')};
     })()`,
   })));
   if (!results) return;
@@ -217,7 +217,7 @@ test("Phase 4B corrective — Plan primary action is usable at 320, 390 and desk
     assert.equal(result.evaluate.notePreservesExisting, true, `${result.name}: the note remains confined to new ideas and credits are unchanged`);
   }
   for (const result of results.filter((entry) => entry.innerWidth < 640)) {
-    assert.equal(result.evaluate.fullWidth, true, `${result.name}: primary action fills the mobile action row (${JSON.stringify(result.evaluate)})`);
+    assert.equal(result.evaluate.fullWidth, true, `${result.name}: primary action and Add post fill the mobile action row (${JSON.stringify(result.evaluate)})`);
   }
 });
 
@@ -384,7 +384,7 @@ test("Plan words-only journey saves a reviewed version; discard and Escape never
       await __waitFor(()=>!document.querySelector('[role="dialog"][aria-modal="true"]'),2000,'discard did not close the Plan dialog');
       const focusReturned=document.activeElement===opener,bodyRestored=document.body.style.overflow===''&&document.documentElement.style.overflow==='',overscrollRestored=document.body.style.overscrollBehavior===''&&document.documentElement.style.overscrollBehavior==='';
       opener.click();
-      await __waitFor(()=>document.querySelector('[role="dialog"]')?.innerText.includes('1. Review the words'),3000,'reopen after discard failed');
+      await __waitFor(()=>document.querySelector('[role="dialog"]')?.innerText.includes('Review the words'),3000,'reopen after discard failed');
       const second=document.querySelector('[role="dialog"]');
       const reviewedCaption=[...second.querySelectorAll('textarea')].find(field=>field.value==='Original caption');
       __setText(reviewedCaption,'Reviewed caption');

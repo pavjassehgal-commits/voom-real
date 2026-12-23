@@ -47,6 +47,7 @@ export function GenerationPanel({
   initial,
   preparing,
   onSettled,
+  watch,
 }: {
   postId: string;
   kind: "reel" | "story";
@@ -56,7 +57,14 @@ export function GenerationPanel({
   preparing: boolean;
   /** Called once when the panel reaches a terminal state. */
   onSettled: () => void;
+  /**
+   * Follow a job that is already running, from a screen that is not the
+   * editor (the Plan preview). Shows the same real stages and VOOM Flight,
+   * but offers no button that could start, replace or cancel a generation.
+   */
+  watch?: { endpoint: string; label: string };
 }) {
+  const statusUrl = watch?.endpoint ?? `/api/posts/${encodeURIComponent(postId)}/generation`;
   const [generation, setGeneration] = useState<ClientGeneration | null>(initial);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -77,7 +85,7 @@ export function GenerationPanel({
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(`/api/posts/${encodeURIComponent(postId)}/generation`, { cache: "no-store" });
+      const response = await fetch(statusUrl, { cache: "no-store" });
       const body = await response.json() as { generation?: ClientGeneration | null; error?: string };
       if (!response.ok) throw new Error(body.error ?? "That generation could not be loaded.");
       if (body.generation) {
@@ -91,7 +99,7 @@ export function GenerationPanel({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "That generation could not be loaded.");
     }
-  }, [postId, onSettled]);
+  }, [statusUrl, onSettled]);
 
   // The flight is available for the whole real job — including the preparing
   // phase before the provider starts — and the moment the job reaches a
@@ -197,8 +205,8 @@ export function GenerationPanel({
           <Icon name="spark" size={14} />
         </span>
         <div>
-          <b className="text-[13.5px]">MARA {kind === "reel" ? "Reel" : "Story"} video</b>
-          <p className="text-[11px] text-text-3">9:16 · {CREDIT_COSTS.video} credits per video · stored privately in Voom · nothing published</p>
+          <b className="text-[13.5px]">{watch?.label ?? <>MARA {kind === "reel" ? "Reel" : "Story"} video</>}</b>
+          <p className="text-[11px] text-text-3">{watch ? "Already started · opening this costs nothing" : <>9:16 · {CREDIT_COSTS.video} credits per video · stored privately in Voom · nothing published</>}</p>
         </div>
       </div>
 
@@ -252,18 +260,18 @@ export function GenerationPanel({
           <p className="mt-2 text-center text-[11px] text-text-3">
             {generation.durationSeconds ? `${generation.durationSeconds}s · ` : ""}private signed preview · regenerations keep the current video until a new one validates
           </p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {!watch && <div className="mt-3 flex flex-wrap justify-center gap-2">
             <Btn size="sm" variant="primary" disabled={action !== null} onClick={() => void confirmUse()}>
               <Icon name="check" size={13} /> {action === "use" ? "Saving…" : "Use this"}
             </Btn>
             <Btn size="sm" variant="outline" disabled={action !== null} onClick={() => void regenerate()}>
               <Icon name="spark" size={13} /> {action === "regenerate" ? "Starting…" : "Regenerate"}
             </Btn>
-          </div>
+          </div>}
         </div>
       ) : null}
 
-      {failed ? (
+      {failed && !watch ? (
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <Btn size="sm" variant="primary" disabled={action !== null} onClick={() => void regenerate()}>
             <Icon name="spark" size={13} /> {action === "regenerate" ? "Starting…" : "Try again"}
@@ -271,7 +279,7 @@ export function GenerationPanel({
         </div>
       ) : null}
 
-      {generation?.status === "queued" && !preparing ? (
+      {generation?.status === "queued" && !preparing && !watch ? (
         <div className="mt-3 flex justify-center">
           <Btn size="sm" variant="ghost" disabled={action !== null} onClick={() => void cancel()}>
             {action === "cancel" ? "Cancelling…" : "Cancel"}

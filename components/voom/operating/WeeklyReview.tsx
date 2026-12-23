@@ -1,9 +1,11 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- owner-scoped signed previews */
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPeriodLabel,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
+import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPeriodLabel,weeklyNeedsReview,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
 import type {WorkflowSnapshot} from '@/lib/voom/workflow/read';
 import {BTN,ChannelGlyph} from '@/components/voom/redesign/ui';
+import {PlanMedia} from '@/components/voom/operating/PlanMedia';
+import {Icon} from '@/components/voom/icons';
 
 export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string;snapshot:WorkflowSnapshot;onOpen:(id:string)=>void;onChanged:()=>void}){
   const inFlight=useRef(false),readRevision=useRef(0);
@@ -12,6 +14,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
   const [confirm,setConfirm]=useState<'pictures'|'approve'|null>(null),[results,setResults]=useState<WeeklyResult[]>([]);
   const [pending,setPending]=useState<{body:string}|null>(null);
+  const [open,setOpen]=useState(false);
   const [mediaErrors,setMediaErrors]=useState<Record<string,boolean>>({});
   const load=useCallback(async()=>{
     const revision=++readRevision.current;
@@ -32,7 +35,9 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
   const pictures=selection.filter(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return row&&weeklyPictureRequired(row);}).length;
   const affordable=selection.every(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return !row||!weeklyPictureRequired(row)||(row.words!.entitled&&row.words!.remaining>=total);});
   const finalSelection=selection.filter(seen=>{const row=rows.find(row=>row.item.draftId===seen.id);return row&&!mediaErrors[seen.id]&&!finalApprovalUnavailable(row);});
-  if(!loading&&!error&&rows.length===0&&!pending&&!results.length)return null;
+  // Approved, scheduled, sent and in-progress posts need nothing more, so they are not listed.
+  const todo=rows.filter(weeklyNeedsReview);
+  if(!loading&&!error&&todo.length===0&&!pending&&!results.length)return null;
   async function execute(action:WeeklyAction){
     if(inFlight.current||pending)return;
     inFlight.current=true;
@@ -60,14 +65,16 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
     }catch(reason){setError(reason instanceof Error?reason.message:'Status could not be verified.');}
     finally{inFlight.current=false;setBusy(false);}
   }
-  return <section id="weekly-review" tabIndex={-1} aria-label="Weekly review" className="mb-5 min-w-0 scroll-mt-20 rounded-[16px] border border-line bg-surface p-4 sm:p-5">
-    <h2 className="text-lg font-semibold">Review your week</h2>
-    <p className="mt-1 text-xs text-text-2">{weeklyPeriodLabel(period.today,period.until,period.timeZone)}</p>
+  return <section id="weekly-review" tabIndex={-1} aria-label="Weekly review" className="mt-3 min-w-0 scroll-mt-20 rounded-[16px] border border-line bg-surface px-4 [&_button]:max-w-full [&_button]:whitespace-normal">
+    <details open={open||Boolean(pending)} onToggle={event=>{if(event.target===event.currentTarget)setOpen(event.currentTarget.open);}} className="group">
+    <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden"><h2>Review several posts at once{todo.length>0&&<span className="ml-1.5 font-normal text-text-2">{todo.length} to review</span>}</h2><Icon name="chevD" size={14} className="shrink-0 transition group-open:rotate-180"/></summary>
+    <div className="pb-4">
+    <p className="text-xs text-text-2">{weeklyPeriodLabel(period.today,period.until,period.timeZone)}</p>
     <p className="mt-1 text-sm text-text-2">Select the posts you have reviewed. Final approval is always separate.</p>
     {loading&&<p role="status" className="mt-3 text-sm">Refreshing current versions…</p>}
     {error&&<p role="alert" className="mt-3 break-words text-sm text-red">{error}</p>}
     {pending&&<button type="button" disabled={busy} className={BTN.outline} onClick={()=>void verify()}>Check the previous request status</button>}
-    <ul className="mt-4 divide-y divide-line">{rows.map(row=>{
+    <ul className="mt-4 divide-y divide-line">{todo.map(row=>{
       const words=row.words,seen=reviewedItem(row),unavailable=weeklyUnavailable(row),finalReason=finalApprovalUnavailable(row);
       const selected=selection.some(value=>value.id===row.item.draftId&&value.version===words?.version&&value.fingerprint===words.fingerprint);
       return <li key={row.item.draftId} className="min-w-0 py-5">
@@ -77,7 +84,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
         {words?.description&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{words.description}</p>}
         {Boolean(words?.script.length)&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{words!.script.join('\n')}</p>}
         {words?.mediaBrief&&<p className="mt-2 break-words text-sm text-text-2">Picture idea: {words.mediaBrief}</p>}
-        {row.item.mediaPreviewUrl&&(row.item.mediaMimeType?.startsWith('video/')?<video className="mt-3 max-h-72 max-w-full rounded-xl" src={row.item.mediaPreviewUrl} controls preload="metadata"/>:<img className="mt-3 max-h-72 max-w-full rounded-xl" src={row.item.mediaPreviewUrl} alt={`Visual for ${row.item.concept}`} onError={()=>setMediaErrors(current=>({...current,[row.item.draftId]:true}))}/>)}
+        {row.item.mediaPreviewUrl&&(row.item.mediaMimeType?.startsWith('video/')?<div className="mt-3 w-44"><PlanMedia draftId={row.item.draftId} title={row.item.concept} url={row.item.mediaPreviewUrl} video/></div>:<img className="mt-3 max-h-72 max-w-full rounded-xl" src={row.item.mediaPreviewUrl} alt={`Visual for ${row.item.concept}`} onError={()=>setMediaErrors(current=>({...current,[row.item.draftId]:true}))}/>)}
         {mediaErrors[row.item.draftId]&&<p role="alert" className="text-sm">The visual did not load. Open this post to verify it before final approval.</p>}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" disabled={busy||loading||Boolean(pending)||Boolean(unavailable)||!seen||(!selected&&selection.length>=20)} checked={selected} onChange={event=>{setConfirm(null);setSelection(current=>event.target.checked&&seen?[...current,seen]:current.filter(value=>value.id!==row.item.draftId));}}/>{finalReason?'I reviewed these words':'I reviewed this complete post'} (version {words?.version??'unavailable'})</label>
@@ -108,5 +115,6 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       <summary className="cursor-pointer font-semibold">About weekly actions</summary>
       <p className="mt-2">Select up to 20 posts per request. Picture requests are explicit and do not grant final approval. Final bulk approval includes eligible Instagram posts only. Open other channels or excluded posts individually for their version, schedule and consent checks. Cancelled or expired versions require a saved new version and fresh review; weekly actions cannot revive them.</p>
     </details>
+    </div></details>
   </section>;
 }

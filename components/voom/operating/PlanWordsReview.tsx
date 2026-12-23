@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FORM } from '@/components/voom/redesign/ui';
-import { PlanItemCard } from './PlanItemCard';
+import { PlanItemCard, type PlanCardPrimaryAction } from './PlanItemCard';
+import { PlanCaption } from './PlanPostPreview';
+import { Icon } from '@/components/voom/icons';
 import type { WorkflowSnapshot, WorkflowView } from '@/lib/voom/workflow/read';
 import { canMakePlanPicture, wordsChanged, wordsForm, type PlanWords, type WordsForm } from '@/lib/voom/workflow/words';
-import { creditCostForMedia } from '@/lib/billing/credits';
 
 export type PlanWordsPrimaryAction = {label:string; disabled:boolean; onClick:()=>void} | null;
 
@@ -21,6 +22,9 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
   const [instruction,setInstruction]=useState('');
   const [proposal,setProposal]=useState<WordsForm|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const [cardAction,setCardAction]=useState<PlanCardPrimaryAction>(null);
+  // The words open by themselves only when they are the owner's next step.
+  const [wordsOpen,setWordsOpen]=useState(item.wordsReviewPending===true);
   const first=useRef(true);
   const endpoint=`/api/plan/items/${encodeURIComponent(item.draftId)}/words`;
   useEffect(()=>{
@@ -30,7 +34,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       if(!active)return;
       if(!response.ok||body.ownerId!==ownerId||!body.words)throw new Error(body.error??'Words could not load.');
       setSaved(body.words);
-      if(first.current){first.current=false;setForm(wordsForm(body.words));setBaseVersion(body.words.version);}
+      if(first.current){first.current=false;setForm(wordsForm(body.words));setBaseVersion(body.words.version);if(!body.words.reviewed)setWordsOpen(true);}
     }).catch(reason=>{if(active)setError(reason.message??'Words could not load.');});
     return ()=>{active=false;};
   },[endpoint,ownerId,item.contentVersion]);
@@ -59,14 +63,14 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
     finally{setBusy(false);}
   },[baseVersion,endpoint,form,instruction,onChanged,ownerId,saved]);
   useEffect(()=>{
-    if(protectedItem||!saved){onPrimaryAction?.(null);return;}
+    if(protectedItem||!saved){onPrimaryAction?.(protectedItem?cardAction:null);return;}
     const action:PlanWordsPrimaryAction=dirty
       ?{label:busy?'Saving…':'Save words',disabled:busy||stale,onClick:()=>void run('save')}
       :!saved.reviewed
         ?{label:busy?'Checking…':'Confirm words only',disabled:busy||stale,onClick:()=>void run('review')}
-        :null;
+        :cardAction;
     onPrimaryAction?.(action);
-  },[baseVersion,busy,dirty,form,onPrimaryAction,protectedItem,run,saved,stale]);
+  },[baseVersion,busy,cardAction,dirty,form,onPrimaryAction,protectedItem,run,saved,stale]);
   async function reloadSaved() {
     setBusy(true);
     try {
@@ -77,13 +81,27 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
     }catch(reason){setError(reason instanceof Error?reason.message:'Your typing is kept; retry loading the saved words.');}
     finally{setBusy(false);}
   }
-  if(protectedItem)return <PlanItemCard item={item} mode={mode} timeZone={timeZone} onChanged={onChanged}/>;
-  return <li className="min-w-0 py-3">
-    <h2 className="font-semibold">1. Review the words</h2>
-    <p className="mt-2 text-sm text-text-2">{saved?.reviewed&&!dirty&&!stale?'Words confirmed':'Words need your review'} · Final approval is separate.</p>
+  if(protectedItem)return <li className="min-w-0 list-none space-y-4"><PlanCaption text={item.caption}/><ul><PlanItemCard preview item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul></li>;
+  const confirmed=saved?.reviewed===true&&!dirty&&!stale;
+  const picture=confirmed&&saved.imageSupported&&!saved.hasMedia&&!['queued','generating','processing'].includes(item.mediaStatus??'');
+  return <li className="min-w-0 list-none space-y-4">
+    {!wordsOpen&&<PlanCaption text={form.caption}/>}
+    {error&&<p role="alert" className="text-sm text-red">{error}</p>}
+    {message&&<p role="status" className="text-sm text-text-2">{message}</p>}
+    {picture&&<section className="rounded-[16px] border border-line p-4">
+      <h3 className="font-semibold">Make the picture</h3>
+      <p className="mt-1 text-sm text-text-2">One picture: {saved.credits} credits · {saved.remaining} remaining. Your caption stays as it is.</p>
+      {!saved.entitled&&<p className="mt-2 text-sm">Your current plan does not include image generation. You can add your own image instead.</p>}
+      <button type="button" className="voom-create-btn mt-3 min-h-11 rounded-full px-5 text-sm text-white disabled:opacity-60" disabled={busy||!canMakePlanPicture(saved,form,baseVersion??0)} onClick={()=>void run('image')}>Make picture · {saved.credits} credits</button>
+      <p className="mt-2 text-sm text-text-2">Or upload your own below. Neither one approves the post.</p>
+    </section>}
+    {/* Existing platform editors retain approval, upload, scheduling and consent authority. */}
+    {confirmed&&<ul><PlanItemCard preview hideImageGeneration={saved.imageSupported} item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul>}
+    <details open={wordsOpen} onToggle={event=>{if(event.target===event.currentTarget)setWordsOpen(event.currentTarget.open);}} data-plan-words="" className="group min-w-0 rounded-[16px] border border-line px-4">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden"><span>{confirmed?'Change the words':'Review the words'}</span><Icon name="chevD" size={14} className="shrink-0 transition group-open:rotate-180"/></summary>
+    <div className="pb-4">
+    <p className="text-sm text-text-2">{saved?.reviewed&&!dirty&&!stale?'Words confirmed':'Words need your review'} · Final approval is separate.</p>
     {stale&&<p role="alert" className="mt-2 text-sm text-red">A newer version exists. Your typing is kept here; reload saved words before continuing.</p>}
-    {error&&<p role="alert" className="mt-3 text-sm text-red">{error}</p>}
-    {message&&<p role="status" className="mt-3 text-sm text-text-2">{message}</p>}
     <fieldset disabled={busy||!saved} className="mt-4 min-w-0 space-y-4 disabled:opacity-60">
       <label className="block text-sm font-semibold">Idea<input className={FORM.field} maxLength={160} value={form.title} onChange={event=>setForm(current=>({...current,title:event.target.value}))}/></label>
       <label className="block text-sm font-semibold">{item.format==='story'?'Story words':'Caption'}<textarea className={FORM.area} rows={5} maxLength={saved?.channel==='linkedin'?3000:saved?.channel==='youtube'?4000:2200} value={form.caption} onChange={event=>setForm(current=>({...current,caption:event.target.value}))}/></label>
@@ -100,16 +118,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       {proposal&&<div className="rounded-xl border border-line p-4"><h3 className="font-semibold">Suggested words — not saved</h3><p className="mt-2 font-semibold">{proposal.title}</p><p className="mt-2 whitespace-pre-wrap text-sm">{proposal.caption}</p><p className="mt-2 text-sm">{proposal.mediaBrief}</p>
         <button type="button" className="mt-3 min-h-11 px-3 text-sm underline" onClick={()=>{setForm(proposal);setProposal(null);}}>Use suggestion, then review and save</button>
         <button type="button" className="min-h-11 px-3 text-sm underline" onClick={()=>setProposal(null)}>Keep saved words</button></div>}
-      {saved?.reviewed&&!dirty&&!stale&&<section className="rounded-xl border border-line p-4">
-        <h3 className="font-semibold">2. {saved.imageSupported?'Make the picture':'Continue to final review'}</h3>
-        {saved.imageSupported&&!saved.hasMedia?<><p className="mt-2 text-sm">One picture: {saved.credits} credits · {saved.remaining} remaining. Your saved caption will stay unchanged.</p>
-          {!saved.entitled&&<p className="mt-2 text-sm">Your current plan does not include image generation. You can add your own image in the existing editor.</p>}
-          <button type="button" className="voom-create-btn mt-3 min-h-11 rounded-full px-5 text-sm text-white disabled:opacity-60" disabled={!canMakePlanPicture(saved,form,baseVersion??0)} onClick={()=>void run('image')}>Make picture · {saved.credits} credits</button>
-          <p className="mt-2 text-sm text-text-2">Or upload your own image below. Neither option grants final approval.</p>
-        </>:<p className="mt-2 text-sm">{saved.channel==='linkedin'?'LinkedIn text needs no image. Review and approve it separately below.':saved.hasMedia?'The visual is ready for a separate final review.':'This format needs video, not a generated picture. Its existing editor handles video and consent. Video generation uses '+creditCostForMedia({mediaType:'video'})+' credits through the existing checks.'}</p>}
-      </section>}
     </fieldset>
-    {/* Existing platform editors retain approval, upload, scheduling and consent authority. */}
-    {saved?.reviewed&&!dirty&&!stale&&<div className="mt-5"><h3 className="mb-3 font-semibold">3. Final post approval</h3><ul><PlanItemCard hideImageGeneration={saved.imageSupported} item={item} mode={mode} timeZone={timeZone} onChanged={onChanged}/></ul></div>}
+    </div></details>
   </li>;
 }
