@@ -3,6 +3,7 @@ export { HoldButton } from "./HoldButton";
 export { SlideToConfirm } from "./SlideToConfirm";
 export { ActionGlyph, type ActionPhase } from "./ActionGlyph";
 export { useFlash } from "./useFlash";
+export { useReveal } from "./useReveal";
 export { Switch } from "./Switch";
 export { CopyButton } from "./CopyButton";
 export { ErrorNote } from "./ErrorNote";

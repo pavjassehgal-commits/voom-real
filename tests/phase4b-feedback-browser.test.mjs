@@ -222,3 +222,38 @@ test("Phase 4B rendered waiting feedback — MARA image generation at desktop an
     assert.deepEqual(result.evaluate.blocked, [], `${result.name}: no unmocked fetches`);
   }
 });
+
+test("A failed paid hold on a phone brings its message into view, once, with nothing left hidden above", async (t) => {
+  const start = ON_START.replace("setTimeout(resolve, 8000)", "setTimeout(resolve, 60)");
+  const evaluate = `(async () => {
+    document.getElementById("open-btn").click();
+    await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Morning espresso"), 6000, "editor never opened");
+    const dialog = document.querySelector('[role="dialog"]');
+    const generate = [...dialog.querySelectorAll("button")].find((b) => b.textContent.includes("Generate image with MARA"));
+    generate.scrollIntoView({ block: "start" });
+    await __sleep(60);
+    const hiddenAbove = dialog.querySelector(".overflow-y-auto")?.scrollTop ?? -1;
+    ${HOLD_JS}
+    await __hold(generate);
+    const alert = await __waitFor(() => [...dialog.querySelectorAll('[role="alert"]')].find((n) => n.innerText.includes("Not enough credits")), 3000, "no message");
+    const inView = () => { const b = alert.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.top >= 0 && b.bottom <= innerHeight && alert.contains(hit); };
+    await __waitFor(inView, 2500, "the message stayed out of sight");
+    return { hiddenAbove, seen: inView(), sent: window.__fetchLog.filter((r) => r.path.endsWith("/generate")).length, blocked: window.__blockedRequests.slice() };
+  })()`;
+  const results = await runScenarios(t, async () => {
+    const html = await mountPage("feedback-post", POST_ENTRY);
+    const reduced = `${start};document.addEventListener("DOMContentLoaded",()=>{document.documentElement.dataset.motion="reduce"});`;
+    return [
+      { name: "message-iphone", html, width: 390, height: 844, mobile: true, onDocumentStart: start, evaluate },
+      { name: "message-small-reduced", html, width: 320, height: 640, mobile: true, onDocumentStart: reduced, evaluate },
+    ];
+  });
+  if (!results) return;
+  for (const result of results) {
+    assertClean(result, result.name);
+    assert.ok(result.evaluate.hiddenAbove > 60, `${result.name}: the message starts out of sight (${result.evaluate.hiddenAbove})`);
+    assert.equal(result.evaluate.seen, true, result.name);
+    assert.equal(result.evaluate.sent, 1, result.name);
+    assert.deepEqual(result.evaluate.blocked, [], result.name);
+  }
+});

@@ -24,7 +24,7 @@ import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { VersionStrip, type StripVersion } from "@/components/voom/editor/VersionStrip";
 import { ChangeBox } from "@/components/voom/editor/ChangeBox";
 import { BusyVeil, WaitingMessage } from "@/components/voom/feedback/Waiting";
-import { ErrorNote, GlassVideo, HoldButton, useFlash } from "@/components/voom/interaction";
+import { ErrorNote, GlassVideo, HoldButton, useFlash, useReveal } from "@/components/voom/interaction";
 
 interface PostVisual {
   displayName: string;
@@ -92,6 +92,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
   const [notice, setNotice] = useState("");
   /** Milestone confirmation (save/approve): animated check + optional chime. */
   const [celebration, setCelebration] = useState("");
+  const goodNews = useReveal<HTMLDivElement>(celebration || notice);
   /** Schedule validation shown beside the date field, not only in a top banner. */
   const [fieldError, setFieldError] = useState("");
   const dateRef = useRef<HTMLInputElement>(null);
@@ -652,12 +653,12 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
           ) : undefined}>{error}</ErrorNote>
         ) : null}
         {notice ? (
-          <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
+          <div ref={celebration ? undefined : goodNews} role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
             {notice}
           </div>
         ) : null}
         {celebration ? (
-          <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
+          <div ref={goodNews} role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
             <SuccessCheck size={18} className="mt-0.5" />
             <span>{celebration}</span>
           </div>

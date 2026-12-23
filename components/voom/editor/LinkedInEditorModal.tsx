@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Tag, Textarea, Input } from "@/components/voom/ui/primitives";
-import { CopyButton, ErrorNote, SlideToConfirm, useFlash } from "@/components/voom/interaction";
+import { CopyButton, ErrorNote, SlideToConfirm, useFlash, useReveal } from "@/components/voom/interaction";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "@/components/voom/ui/Modal";
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
@@ -60,6 +60,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   const [notice, setNotice] = useState("");
   /** Milestone confirmation (save/approve): animated check + optional chime. */
   const [celebration, setCelebration] = useState("");
+  const goodNews = useReveal<HTMLDivElement>(celebration || notice);
 
   function celebrate(message: string) {
     setCelebration(message);
@@ -208,9 +209,9 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
         ) : null}
         {failureDetail ? <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{failureDetail}</div> : null}
         {error ? <ErrorNote className="mb-3.5">{error}</ErrorNote> : null}
-        {notice ? <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
+        {notice ? <div ref={celebration ? undefined : goodNews} role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{notice}</div> : null}
         {celebration ? (
-          <div role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
+          <div ref={goodNews} role="status" className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">
             <SuccessCheck size={18} className="mt-0.5" />
             <span>{celebration}</span>
           </div>
