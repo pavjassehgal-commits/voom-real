@@ -90,7 +90,7 @@ const journey = `(async()=>{${tools}
   out.native=v.controls;await until(()=>v.readyState>=1,'metadata');named('Play').click();await until(()=>!v.paused&&named('Pause'),'playing');named('Pause').click();await until(()=>v.paused&&named('Play'),'paused');
   const mute=named('Turn sound on');mute.click();await until(()=>named('Mute'));out.unmuted=!v.muted;
   // Touch size and page width.
-  out.small=[...document.querySelectorAll('button,.voom-switch-row')].filter(e=>e.getBoundingClientRect().height<43.5&&!e.textContent.includes('View plans')&&!e.closest('#server [class*=glyph]')&&e.textContent!=='Save').map(e=>e.outerHTML.slice(0,120));
+  out.small=[...document.querySelectorAll('button,.voom-switch-row')].filter(e=>e.offsetHeight<43.5&&!e.textContent.includes('View plans')&&!e.closest('#server [class*=glyph]')&&e.textContent!=='Save').map(e=>e.outerHTML.slice(0,120));
   out.overflow=document.documentElement.scrollWidth>innerWidth;
   return out;
 })()`;
