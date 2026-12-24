@@ -11,6 +11,10 @@
  * Every operation is traced with start/end timestamps while a configurable
  * per-round-trip latency is injected, which turns the request's true fetch
  * waterfall (sequential depth vs parallel waves) into measurable wall time.
+ *
+ * With `simulatedClock`, that time is counted instead of waited for, so a busy
+ * machine cannot make a parallel read look sequential. The budgets use it; the
+ * profiler (profile-navigation.mjs) keeps real time.
  */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -27,14 +31,48 @@ function looseEq(a, b) {
 }
 
 export class Trace {
-  constructor({ rttMs }) {
+  constructor({ rttMs, simulatedClock = false }) {
     this.rttMs = rttMs;
+    this.simulatedClock = simulatedClock;
     this.ops = [];
     this.t0 = performance.now();
+    this.clock = 0;
+    this.waiting = [];
+    this.pumping = false;
+  }
+
+  /**
+   * Simulated time only moves once the code under test has nothing left to do
+   * but wait: after many event-loop turns without a new round trip, the clock
+   * jumps to the earliest one that finishes, and those callers continue.
+   */
+  async pump() {
+    this.pumping = true;
+    while (this.waiting.length) {
+      for (let quiet = 0, seen = this.waiting.length; quiet < 25; quiet += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (this.waiting.length !== seen) { seen = this.waiting.length; quiet = 0; }
+      }
+      this.clock = Math.min(...this.waiting.map((item) => item.end));
+      const done = this.waiting.filter((item) => item.end <= this.clock);
+      this.waiting = this.waiting.filter((item) => item.end > this.clock);
+      for (const item of done) item.resolve();
+    }
+    this.pumping = false;
   }
 
   /** Wraps one simulated network round trip and records its interval. */
   async op(label, detail, run) {
+    if (this.simulatedClock) {
+      const start = this.clock;
+      const end = start + this.rttMs;
+      await new Promise((resolve) => {
+        this.waiting.push({ end, resolve });
+        if (!this.pumping) void this.pump();
+      });
+      this.ops.push({ label, detail, start, end });
+      return run();
+    }
     const start = performance.now() - this.t0;
     await sleep(this.rttMs);
     const end = performance.now() - this.t0;

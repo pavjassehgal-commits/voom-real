@@ -9,8 +9,8 @@ import { seedStore, OWNER_A } from "./seed.mjs";
 
 let current = null;
 
-export function beginScenario({ rttMs = 120, now = new Date(), claims, store } = {}) {
-  const trace = new Trace({ rttMs });
+export function beginScenario({ rttMs = 120, simulatedClock = false, now = new Date(), claims, store } = {}) {
+  const trace = new Trace({ rttMs, simulatedClock });
   const resolvedClaims = claims ?? { sub: OWNER_A, email: "perf@example.com" };
   const resolvedStore = store ?? seedStore(now);
   current = {

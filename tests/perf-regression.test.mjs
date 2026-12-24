@@ -37,7 +37,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 /** Runs one simulated request against a seeded account; returns trace+result. */
 async function measure(fn, { owner = OWNER_A, store } = {}) {
-  beginScenario({ rttMs: RTT, claims: { sub: owner, email: `${owner}@example.com` }, store });
+  beginScenario({ rttMs: RTT, simulatedClock: true, claims: { sub: owner, email: `${owner}@example.com` }, store });
   const result = await runInRequestScope(fn);
   const finished = endScenario();
   return { trace: finished.trace, result };
@@ -54,6 +54,20 @@ const todayRequest = async () => {
 // ──────────────────────────────────────────────────────────────────────────
 // 1. Independent reads stay parallel
 // ──────────────────────────────────────────────────────────────────────────
+
+test("the simulated clock counts a waterfall as a waterfall and a parallel wave as one trip", async () => {
+  const { Trace } = await import("./perf/fake-supabase.mjs");
+  const trip = (trace) => trace.op("rest:x", "", () => null);
+  const sequential = new Trace({ rttMs: RTT, simulatedClock: true });
+  for (let i = 0; i < 13; i += 1) await trip(sequential);
+  assert.equal(sequential.criticalPathRtts, 13, "13 trips in a row break the budget of 12");
+  assert.equal(sequential.maxConcurrency, 1);
+  const mixed = new Trace({ rttMs: RTT, simulatedClock: true });
+  await Promise.all(Array.from({ length: 5 }, () => trip(mixed)));
+  await trip(mixed);
+  assert.equal(mixed.criticalPathRtts, 2);
+  assert.equal(mixed.maxConcurrency, 5);
+});
 
 test("independent navigation reads run concurrently — the waterfall never returns", async () => {
   const { trace } = await measure(todayRequest);
