@@ -63,6 +63,11 @@ const METADATA_KEYS = new Set([
   "provider",
   "count",
   "search_applied",
+  "stage",
+  "plan_before",
+  "plan_after",
+  "credits",
+  "recovery",
 ]);
 const MAX_METADATA_STRING = 64;
 const SAFE_METADATA_STRING = /^[A-Za-z0-9_./:-]*$/;

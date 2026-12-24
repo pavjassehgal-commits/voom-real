@@ -83,6 +83,28 @@ export const PUBLISHING_QUEUES: QueueSpec[] = [
     touchedColumn: "last_attempt_at",
     providerStatusColumn: "provider_upload_status",
   },
+  {
+    key: "tiktok_postonce",
+    label: "TikTok (PostOnce)",
+    table: "postonce_tiktok_publish_queue",
+    statusColumn: "status",
+    codeColumn: "failure_code",
+    attemptsColumn: "attempts",
+    scheduledColumn: "scheduled_at",
+    touchedColumn: "last_attempt_at",
+    providerStatusColumn: null,
+  },
+  {
+    key: "linkedin",
+    label: "LinkedIn",
+    table: "linkedin_publish_queue",
+    statusColumn: "status",
+    codeColumn: "failure_code",
+    attemptsColumn: "attempts",
+    scheduledColumn: "scheduled_at",
+    touchedColumn: "claimed_at",
+    providerStatusColumn: null,
+  },
 ];
 
 export const EMAIL_QUEUES: QueueSpec[] = [
@@ -180,12 +202,12 @@ export async function queueBacklog(source: AdminReportSource, spec: QueueSpec, n
   });
 }
 
-export async function queueRecent(source: AdminReportSource, spec: QueueSpec, limit = 10): Promise<Avail<QueueRow[]>> {
+export async function queueRecent(source: AdminReportSource, spec: QueueSpec, limit = 10, ownerId: string | null = null): Promise<Avail<QueueRow[]>> {
   const rows = await recentRows(
     source,
     spec.table,
     cols("id", spec.statusColumn, spec.providerStatusColumn, spec.attemptsColumn, spec.codeColumn, spec.scheduledColumn, "updated_at"),
-    (query) => restrict(spec)(query).order("updated_at", { ascending: false }),
+    (query) => (ownerId ? restrict(spec)(query).eq("owner_user_id", ownerId) : restrict(spec)(query)).order("updated_at", { ascending: false }),
     limit,
   );
   return mapAvail(

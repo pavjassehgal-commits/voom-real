@@ -60,11 +60,14 @@ import { isUuid, recordAdminAuditEvent, sanitizeAdminAuditEvent, type AdminAudit
  * app/user metadata, query parameter, cookie flag or header.
  */
 
-export const ADMIN_ROLES = ["viewer"] as const;
+/** Both read the console; only `operator` may change anything (migration 0122). */
+export const ADMIN_ROLES = ["viewer", "operator"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 
 /** A second factor must have been verified within this window. */
 export const ADMIN_MFA_MAX_AGE_SECONDS = 12 * 60 * 60;
+/** Changing a customer's account needs a second factor verified this recently. */
+export const ADMIN_OPERATOR_MFA_MAX_AGE_SECONDS = 60 * 60;
 /** Factors must be enrolled within this window after the membership grant. */
 export const ADMIN_ENROLLMENT_WINDOW_SECONDS = 72 * 60 * 60;
 const CLOCK_SKEW_SECONDS = 60;
@@ -86,6 +89,8 @@ export type AdminDenialReason =
   | "membership_lookup_failed"
   | "not_admin"
   | "membership_ambiguous"
+  | "operator_required"
+  | "operator_mfa_stale"
   | "audit_unavailable";
 
 /** Denials an enrolled or enrolling administrator can resolve at /admin/mfa. */
@@ -166,6 +171,8 @@ export type AdminEnrollmentDecision =
 export type AdminAccessRequest = {
   /** Stable audit action code, e.g. `admin.overview.view`. */
   action: string;
+  /** True for anything that changes a customer's account: operators only, with a recent second factor. */
+  operator?: boolean;
   targetType?: string | null;
   targetId?: string | null;
   metadata?: Record<string, unknown>;
@@ -504,6 +511,11 @@ export async function evaluateAdminAccess(request: AdminAccessRequest, deps: Adm
   const trust = factorTrust(factors, membership);
   if (trust.untrusted.length > 0) return run.deny(fail("mfa_factor_untrusted", userId));
   if (!trust.bound) return run.deny(fail("mfa_factor_missing", userId));
+
+  if (request.operator) {
+    if (role !== "operator") return run.deny(fail("operator_required", userId));
+    if (nowSeconds - mfa.at > ADMIN_OPERATOR_MFA_MAX_AGE_SECONDS) return run.deny(fail("operator_mfa_stale", userId));
+  }
 
   try {
     await run.audit(userId, "granted", null, { ...request.metadata, role, aal: "aal2" });

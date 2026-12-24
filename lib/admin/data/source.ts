@@ -18,20 +18,28 @@ import { createAdminClient } from "@/utils/supabase/admin";
  */
 export const ADMIN_REPORT_COLUMNS = {
   businesses: ["id", "owner_user_id", "brand_name", "plan", "automation_level", "onboarding_completed", "created_at"],
-  voom_credit_ledger: ["status", "source", "credits", "media_type", "created_at"],
-  mara_media_generations: ["id", "media_type", "status", "provider", "attempt_count", "error_code", "created_at", "started_at", "completed_at", "updated_at"],
+  voom_credit_ledger: ["owner_user_id", "generation_id", "status", "source", "credits", "media_type", "created_at"],
+  voom_admin_billing_changes: ["target_user_id", "plan_before", "plan_after", "bonus_credits", "reason", "operator_label", "applied_at"],
+  credit_reconciliation_tasks: ["status", "action", "attempt_count", "last_error_code", "created_at", "updated_at"],
+  ai_usage_operations: ["category", "provider", "status", "estimated_cost_usd", "observed_cost_usd", "confirmed_provider_charge_usd", "created_at"],
+  mara_drafts: ["owner_user_id", "status", "created_at"],
+  mara_media_generations: ["id", "owner_user_id", "provider_status", "workflow_atomic_attachment", "media_type", "status", "provider", "attempt_count", "error_code", "created_at", "started_at", "completed_at", "updated_at"],
   mara_tool_runs: ["tool_name", "status", "started_at", "completed_at"],
   voom_coordinator_runs: ["id", "trigger", "automation_mode", "created_at"],
   instagram_connections: ["owner_user_id", "status", "token_expires_at", "last_synced_at"],
   tiktok_connections: ["owner_user_id", "status", "refresh_token_expires_at", "last_synced_at"],
   youtube_connections: ["owner_user_id", "status", "last_synced_at"],
-  instagram_publish_queue: ["id", "status", "media_kind", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "claimed_at", "published_at", "created_at", "updated_at"],
+  linkedin_connections: ["owner_user_id", "status", "token_expires_at"],
+  postonce_tiktok_connections: ["owner_user_id", "status"],
+  linkedin_publish_queue: ["id", "owner_user_id", "status", "attempts", "failure_code", "scheduled_at", "claimed_at", "published_at", "created_at", "updated_at"],
+  postonce_tiktok_publish_queue: ["id", "owner_user_id", "status", "attempts", "failure_code", "scheduled_at", "claimed_at", "last_attempt_at", "last_provider_check_at", "published_at", "created_at", "updated_at"],
+  instagram_publish_queue: ["id", "owner_user_id", "status", "media_kind", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "claimed_at", "published_at", "created_at", "updated_at"],
   instagram_publish_jobs: ["id", "status", "attempt_count", "last_error_code", "publish_at", "started_at", "published_at", "created_at", "updated_at"],
   tiktok_publish_queue: [
-    "id", "status", "provider_status", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "last_provider_check_at", "claimed_at", "published_at", "created_at", "updated_at",
+    "id", "owner_user_id", "status", "provider_status", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "last_provider_check_at", "claimed_at", "published_at", "created_at", "updated_at",
   ],
   youtube_publish_queue: [
-    "id", "status", "provider_upload_status", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "last_provider_check_at", "claimed_at", "published_at", "created_at", "updated_at",
+    "id", "owner_user_id", "status", "provider_upload_status", "attempts", "failure_code", "scheduled_at", "last_attempt_at", "last_provider_check_at", "claimed_at", "published_at", "created_at", "updated_at",
   ],
   voom_email_flows: ["status", "flow_type"],
   voom_email_flow_step_runs: ["id", "status", "attempts", "last_error_code", "scheduled_for", "claimed_at", "accepted_at", "delivered_at", "created_at", "updated_at"],
@@ -67,7 +75,21 @@ export type AuthDirectory = {
   totalUsers(): Promise<number | null>;
   /** Account creation time for each id (ISO), for a bounded page of ids. */
   createdAt(userIds: readonly string[]): Promise<Map<string, string>>;
+  /** One account's email with most of it hidden, to tell similar businesses apart. Null when unavailable. */
+  maskedEmail(userId: string): Promise<string | null>;
 };
+
+/** The only database functions a report may call. Both are read-only and return a fixed shape. */
+export type ReportFunctions = {
+  creditBalance(ownerId: string): Promise<ReadResult["data"] | Record<string, unknown> | null>;
+  workerHistory(hours: number): Promise<{ data: ReportRow[] | null; error: { code?: string } | null }>;
+};
+
+/** "ada.lovelace@example.com" → "a•••@e•••.com". */
+export function maskEmail(value: unknown): string | null {
+  const match = typeof value === "string" ? /^([^@\s])[^@\s]*@([^@\s.])[^@\s]*(\.[A-Za-z]{2,24})$/.exec(value) : null;
+  return match ? `${match[1]}•••@${match[2]}•••${match[3]}` : null;
+}
 
 export class AdminReportPolicyError extends Error {
   constructor(message: string) {
@@ -79,10 +101,11 @@ export class AdminReportPolicyError extends Error {
 export type AdminReportSource = {
   select<T extends ReportTable>(table: T, columns: readonly ReportColumn<T>[], options?: { count?: "exact"; head?: boolean }): ReadQuery;
   auth: AuthDirectory;
+  functions?: ReportFunctions;
 };
 
 /** Wraps a client so only allowlisted tables and columns can ever be selected. */
-export function createReportSource(client: ReadClient, auth: AuthDirectory): AdminReportSource {
+export function createReportSource(client: ReadClient, auth: AuthDirectory, functions?: ReportFunctions): AdminReportSource {
   return {
     select(table, columns, options) {
       const allowed = ADMIN_REPORT_COLUMNS[table] as readonly string[] | undefined;
@@ -94,6 +117,7 @@ export function createReportSource(client: ReadClient, auth: AuthDirectory): Adm
       return client.from(table).select(columns.join(","), options);
     },
     auth,
+    functions,
   };
 }
 
@@ -128,6 +152,19 @@ export function defaultReportSource(): AdminReportSource {
         );
       }
       return out;
+    },
+    async maskedEmail(id) {
+      const { data, error } = await client.auth.admin.getUserById(id);
+      return error ? null : maskEmail(data?.user?.email);
+    },
+  }, {
+    async creditBalance(ownerId) {
+      const { data, error } = await client.rpc("media_credit_balance", { p_owner_user_id: ownerId });
+      return error ? null : data as Record<string, unknown>;
+    },
+    async workerHistory(hours) {
+      const { data, error } = await client.rpc("admin_worker_history", { p_hours: hours });
+      return { data: Array.isArray(data) ? data as ReportRow[] : null, error };
     },
   });
 }
