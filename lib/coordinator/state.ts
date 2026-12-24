@@ -149,9 +149,12 @@ export async function buildMarketingState(
     }
   })();
   const recentSendsPromise = admin.from("campaign_sends")
-    .select("sent_at")
+    // A real send is an email the provider accepted (see email-flows/engine.ts).
+    .select("accepted_at")
     .eq("owner_user_id", ownerId)
-    .order("sent_at", { ascending: false })
+    .eq("channel", "email")
+    .in("internal_status", ["accepted", "delivered"])
+    .order("accepted_at", { ascending: false })
     .limit(1);
   const scheduledEmailsPromise = admin.from("voom_campaign_actions")
     .select("id")
@@ -174,7 +177,7 @@ export async function buildMarketingState(
   const { data: drafts } = draftsRes;
   const { data: calendarItems } = calendarItemsRes;
   const { data: queueItems } = queueItemsRes;
-  const { data: recentSends } = recentSendsRes;
+  const { data: recentSends, error: recentSendsError } = recentSendsRes;
   const { data: scheduledEmails } = scheduledEmailsRes;
   const { activeCampaigns, campaignActionCommitments } = campaignState;
   const { flows, scheduledLifecycleEmailCount, lastLifecycleSendAt } = lifecycle;
@@ -345,7 +348,7 @@ export async function buildMarketingState(
 
   // 7. Email Marketing State (eligible count was read in the parallel wave)
 
-  const lastSentAt = recentSends?.[0]?.sent_at ? String(recentSends[0].sent_at) : null;
+  const lastSentAt = recentSends?.[0]?.accepted_at ? String(recentSends[0].accepted_at) : null;
 
   const scheduledEmailCount = scheduledEmails?.length ?? 0;
 
@@ -378,7 +381,9 @@ export async function buildMarketingState(
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
 
   const daysSinceLastSend = effectiveLastSentAt ? (now.getTime() - new Date(effectiveLastSentAt).getTime()) / (1000 * 60 * 60 * 24) : 999;
-  const emailOpportunityAvailable = eligibleCount >= 5
+  // An unreadable send history is unknown, not "never sent": make no claim.
+  const emailOpportunityAvailable = !recentSendsError
+    && eligibleCount >= 5
     && scheduledEmailCount === 0
     && scheduledLifecycleEmailCount === 0
     && daysSinceLastSend >= 7;
@@ -568,11 +573,15 @@ async function readActiveCampaigns(
     // Also check if any actions have failed or have missing media
     const draftIds = (actionRows ?? []).map((a) => a.draft_id).filter((id): id is string => Boolean(id));
     let assetsByDraft = new Set<string>();
+    let assetsKnown = true;
     if (draftIds.length > 0) {
-      const { data: assets } = await admin.from("mara_draft_assets")
+      // The same stored visual Post Studio shows (`visualReady`).
+      const { data: assets, error: assetsError } = await admin.from("post_draft_assets")
         .select("draft_id,storage_path")
         .eq("owner_user_id", ownerId)
+        .eq("status", "uploaded")
         .in("draft_id", draftIds);
+      assetsKnown = !assetsError;
       assetsByDraft = new Set((assets ?? []).filter((a) => Boolean(a.storage_path)).map((a) => String(a.draft_id)));
     }
 
@@ -629,7 +638,8 @@ async function readActiveCampaigns(
           const isInstagram = ch.startsWith("instagram_");
           const hasVisual = act.draft_id ? assetsByDraft.has(String(act.draft_id)) : true;
           const isFailed = act.status === "failed";
-          const needsVisual = isInstagram && !hasVisual && act.status !== "executed";
+          // Unreadable media is unknown, never reported as missing.
+          const needsVisual = isInstagram && assetsKnown && !hasVisual && act.status !== "executed";
           const needsApproval = act.status === "needs_approval";
           const needsAttn = isFailed || needsVisual || needsApproval;
           let reason: string | undefined;

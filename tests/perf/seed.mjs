@@ -356,9 +356,6 @@ export function seedStore(now = new Date()) {
       scheduled_for: now.toISOString(), status: "needs_approval", draft_id: `draft-${today}-tiktok_video`, email_campaign_id: null, safety_blockers: [],
     },
   ]);
-  put("mara_draft_assets", [
-    { draft_id: `draft-${today}-tiktok_video`, owner_user_id: OWNER_A, storage_path: `visuals/tt-${today}.mp4` },
-  ]);
 
   // ── Credits / performance / contacts / email state ─────────────────────
   put("voom_credit_ledger", [
@@ -399,7 +396,7 @@ export function seedStore(now = new Date()) {
   put("contacts", contacts);
 
   put("campaign_sends", [
-    { owner_user_id: OWNER_A, sent_at: new Date(now.getTime() - 2 * DAY_MS).toISOString() },
+    { owner_user_id: OWNER_A, channel: "email", internal_status: "accepted", accepted_at: new Date(now.getTime() - 2 * DAY_MS).toISOString() },
   ]);
 
   put("voom_email_flows", [
