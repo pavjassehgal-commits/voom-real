@@ -171,6 +171,7 @@ function createMemoryAdmin(seed = {}) {
     }
     order(column, options = {}) { this.ordering.push({ column, ascending: options.ascending !== false }); return this; }
     limit(count) { this.limitCount = count; return this; }
+    range(from, to) { this.window = [from, to]; return this; }
     _table() {
       if (!tables.has(this.table)) tables.set(this.table, []);
       return tables.get(this.table);
@@ -185,6 +186,7 @@ function createMemoryAdmin(seed = {}) {
         });
       }
       if (this.limitCount !== null) rows = rows.slice(0, this.limitCount);
+      if (this.window) rows = rows.slice(this.window[0], this.window[1] + 1);
       return rows;
     }
     _execute() {
