@@ -126,8 +126,12 @@ test('F2: exactly the five content editors opt out of Escape; ordinary dialogs d
     assert.ok(shells.length > 0, file);
     for (const shell of shells) assert.match(shell, /escapeToClose=\{false\}/, `${file}: ${shell}`);
   }
-  for (const file of ['components/voom/contacts/Modals.tsx', 'components/voom/modals/BuildCampaignModal.tsx', 'components/voom/modals/NotificationsModal.tsx', 'components/voom/modals/DisconnectInstagramModal.tsx', 'components/voom/modals/DisconnectTikTokModal.tsx', 'components/voom/modals/DisconnectYouTubeModal.tsx', 'components/voom/modals/InstagramConnectModal.tsx', 'components/voom/modals/EmailFlowModal.tsx']) {
+  for (const file of ['components/voom/contacts/Modals.tsx', 'components/voom/modals/NotificationsModal.tsx', 'components/voom/modals/DisconnectInstagramModal.tsx', 'components/voom/modals/DisconnectTikTokModal.tsx', 'components/voom/modals/DisconnectYouTubeModal.tsx', 'components/voom/modals/InstagramConnectModal.tsx']) {
     assert.doesNotMatch(source(file), /escapeToClose/, `${file} keeps Escape`);
+  }
+  // Forms: Escape closes them until something is typed, then only an explicit answer does.
+  for (const [file, rule] of [['BuildCampaignModal', '!unsaved'], ['EmailFlowModal', '!unsaved'], ['AutomatedCampaignModal', '!unsaved.length']]) {
+    assert.deepEqual(source(`components/voom/modals/${file}.tsx`).match(/escapeToClose=\{[^}]*\}/g), [`escapeToClose={${rule}}`], file);
   }
 });
 

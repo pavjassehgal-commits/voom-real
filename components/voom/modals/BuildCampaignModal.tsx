@@ -17,6 +17,7 @@ import {
 import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
+import { useUnsavedClose } from "./UnsavedChanges";
 
 /**
  * The ONE campaign creation flow (Multi-Social Campaigns).
@@ -133,6 +134,11 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
   const [draftActions, setDraftActions] = useState<DraftAction[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Only words somebody typed count: dates and channels are filled in for them.
+  const unsaved = [name, offerDetails, targetAudience, notes, ...draftActions.flatMap((action) =>
+    [action.title, action.subject, action.previewText, action.body, action.cta, action.caption, action.description])].some((words) => words.trim());
+  const { requestClose, notice } = useUnsavedClose({ unsaved, busy, close });
 
   // Canonical stored order: instagram, tiktok, youtube, email.
   const channels = CAMPAIGN_CHANNELS.filter((channel) => selectedChannels.includes(channel));
@@ -302,12 +308,13 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
   }
 
   return (
-    <ModalShell wide>
+    <ModalShell wide escapeToClose={!unsaved}>
       <ModalHead
         title="New campaign"
         sub="One campaign, one timeline · choose your channels, then create it with MARA or write it yourself"
-        onClose={close}
+        onClose={requestClose}
       />
+      {notice}
       <ModalBody>
         {error && <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
 
@@ -561,7 +568,7 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
         )}
       </ModalBody>
       <ModalFoot className="justify-between">
-        <Btn variant="ghost" onClick={close}>Cancel</Btn>
+        <Btn variant="ghost" onClick={requestClose}>Cancel</Btn>
         <Btn variant="primary" disabled={busy || !today} onClick={() => void submit()}>
           <Icon name={path === "mara" ? "spark" : "plus"} size={14} />
           {busy

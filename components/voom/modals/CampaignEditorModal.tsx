@@ -11,6 +11,7 @@ import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
 import { useVoomState } from "@/lib/voom/store";
 import { EditorScheduleError, editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { EmailPreview, type PreviewData } from "./EmailPreview";
+import { useUnsavedClose } from "./UnsavedChanges";
 
 type RecipientMode = "single" | "audience";
 
@@ -153,6 +154,11 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
   } catch {
     // An incomplete/invalid local time is an unsaved change too.
   }
+  // An untouched new draft has nothing to lose; anything typed does.
+  const written = JSON.stringify([name, objective, recipientMode, audience, audienceId, subject, previewText, content, ctaUrl, sendDate, sendTime]);
+  const [openedWith] = useState(written);
+  const unsaved = savedCampaign ? dirty : written !== openedWith;
+  const { requestClose, notice } = useUnsavedClose({ unsaved, busy: busy || sendBusy, close });
   const saveInstruction = "Save your changes → review the saved email → Approve/Send.";
   function requireSavedReview() {
     if (!dirty && !busy && !sendBusy) return true;
@@ -341,9 +347,10 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
     <ModalShell wide escapeToClose={false}>
       <ModalHead
         title="Email campaign"
-        sub={id ? "Saved in Voom · refresh-safe" : "New draft — saved in Voom"}
-        onClose={close}
+        sub={id ? "Saved in Voom · refresh-safe" : "New draft · not saved yet"}
+        onClose={requestClose}
       />
+      {notice}
       <ModalBody>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Tag tone={statusTone(status)}>{statusLabel(status)}</Tag>
@@ -562,7 +569,7 @@ export function CampaignEditorModal({ campaign }: { campaign?: CampaignRecord | 
         </Card>
       </ModalBody>
       <ModalFoot className="justify-between">
-        <Btn variant="ghost" onClick={close}>
+        <Btn variant="ghost" onClick={requestClose}>
           Cancel
         </Btn>
         <div className="flex flex-wrap gap-2.5">

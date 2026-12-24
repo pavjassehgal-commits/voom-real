@@ -77,8 +77,19 @@ test('email: edits made during an in-flight save stay dirty after its response',
   assert.equal(ui.button('Approve for send').props.disabled,true);ui.unmount();
 });
 
+test('email: a new draft never says it is saved before it is, and asks before losing what was typed',async()=>{
+  const open=()=>editor('components/voom/modals/CampaignEditorModal.tsx',{},emailFixture().fetch);
+  let ui=open();await ui.settle();const sub=ui.all().map(n=>n.props?.sub).find(Boolean);assert.match(sub,/not saved yet/);assert.doesNotMatch(sub,/saved in Voom/i);
+  ui.close();assert.equal(ui.closes,1,'an untouched new draft just closes');ui.unmount();
+  ui=open();await ui.settle();ui.change('Body / content','A whole newsletter');ui.close();ui.render();assert.equal(ui.closes,0);
+  assert.match(ui.text(),/unsaved changes/);await ui.click('Discard changes');assert.equal(ui.closes,1);ui.unmount();
+});
+
 test('email: closing/reopening discards only unsaved typing; saved edits reopen clean',async()=>{
-  const f=emailFixture();let ui=f.open();await ui.settle();ui.change('Body / content','Unsaved body');ui.close();assert.equal(ui.closes,1);ui.unmount();
+  const f=emailFixture();let ui=f.open();await ui.settle();ui.change('Body / content','Unsaved body');
+  ui.close();ui.render();assert.equal(ui.closes,0,'unsaved typing is never thrown away without asking');assert.match(ui.text(),/You have unsaved changes. Close and discard them\?/);
+  await ui.click('Keep editing');assert.equal(ui.closes,0);assert.equal(ui.field('Body / content').props.value,'Unsaved body');assert.doesNotMatch(ui.text(),/Close and discard/);
+  await ui.click('Cancel');assert.equal(ui.closes,0);await ui.click('Discard changes');assert.equal(ui.closes,1);ui.unmount();
   ui=f.open();await ui.settle();assert.equal(ui.field('Body / content').props.value,'Saved body');
   ui.change('Body / content','Saved replacement');await ui.click('Save draft');ui.close();ui.unmount();
   ui=f.open();await ui.settle();assert.equal(ui.field('Body / content').props.value,'Saved replacement');assert.equal(Boolean(ui.button('Approve for send').props.disabled),false);ui.unmount();

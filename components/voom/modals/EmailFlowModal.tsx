@@ -9,6 +9,7 @@ import { Icon } from "../icons";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Input, Tag, Textarea, cx } from "../ui/primitives";
 import { EmailPreview, type PreviewData } from "./EmailPreview";
+import { useUnsavedClose } from "./UnsavedChanges";
 
 const STATUS_TONE: Record<string, string> = {
   active: "t-green",
@@ -132,6 +133,9 @@ export function EmailFlowModal({
     setBusy(false);
   }
 
+  const unsaved = Boolean(editing && flow && JSON.stringify(drafts) !== JSON.stringify(flow.steps));
+  const { requestClose, notice: unsavedNotice } = useUnsavedClose({ unsaved, busy, close });
+
   if (!flow) {
     return (
       <ModalShell wide maxWidth={680}>
@@ -147,12 +151,13 @@ export function EmailFlowModal({
   const canActivate = flow.status === "draft" || flow.status === "paused";
 
   return (
-    <ModalShell wide maxWidth={720}>
+    <ModalShell wide maxWidth={720} escapeToClose={!unsaved}>
       <ModalHead
         title={flow.name}
         sub={`${flow.trigger.label} · revision ${flow.revision} · ${flow.generationSource === "mara" ? "written by MARA" : "Voom's own copy"}`}
-        onClose={close}
+        onClose={requestClose}
       />
+      {unsavedNotice}
       <ModalBody>
         <div className="flex flex-wrap items-center gap-2">
           <Tag tone={STATUS_TONE[flow.status] ?? "t-grey"}>{flow.statusLabel}</Tag>
@@ -361,7 +366,7 @@ export function EmailFlowModal({
             {flow.status === "paused" ? "Resume flow" : "Activate flow"}
           </Btn>
         )}
-        <Btn variant="ghost" onClick={close}>Close</Btn>
+        <Btn variant="ghost" onClick={requestClose}>Close</Btn>
       </ModalFoot>
     </ModalShell>
   );

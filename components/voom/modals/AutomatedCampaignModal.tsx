@@ -23,6 +23,7 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { AddCampaignActionForm } from "@/components/voom/campaigns/AddCampaignActionForm";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
+import { useUnsavedClose } from "./UnsavedChanges";
 
 /**
  * The campaign workspace: MARA's approach, then ONE timeline containing every
@@ -43,6 +44,11 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  // Items open for editing whose words aren't saved yet.
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  const onUnsaved = useCallback((actionId: string, isUnsaved: boolean) => setUnsaved((current) => (
+    current.includes(actionId) === isUnsaved ? current : isUnsaved ? [...current, actionId] : current.filter((id) => id !== actionId))), []);
+  const { requestClose, notice: unsavedNotice } = useUnsavedClose({ unsaved: unsaved.length > 0, close });
 
   const load = useCallback(async () => {
     try {
@@ -163,12 +169,13 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
   const { campaign } = view;
 
   return (
-    <ModalShell wide>
+    <ModalShell wide escapeToClose={!unsaved.length}>
       <ModalHead
         title={campaign.name}
         sub={`${campaign.goal ? CAMPAIGN_GOAL_LABELS[campaign.goal] : "Campaign"} · ${dateRange(campaign.start_at, campaign.end_at, view.timeZone)} · ${view.timeZone.replace("_", " ")}`}
-        onClose={close}
+        onClose={requestClose}
       />
+      {unsavedNotice}
       <ModalBody>
         {error && <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
         {note && <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{note}</div>}
@@ -204,6 +211,7 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
               onRegenerate={regenerate}
               onOpenEditor={openEditor}
               onChanged={() => void load()}
+              onUnsaved={onUnsaved}
             />
           ))}
         </ol>
@@ -241,7 +249,7 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
         )}
       </ModalBody>
       <ModalFoot>
-        <Btn variant="ghost" onClick={close}>Close</Btn>
+        <Btn variant="ghost" onClick={requestClose}>Close</Btn>
       </ModalFoot>
     </ModalShell>
   );
@@ -297,7 +305,7 @@ function StrategyBlock({ view }: { view: AutomatedCampaignView }) {
   );
 }
 
-function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerate, onOpenEditor, onChanged }: {
+function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerate, onOpenEditor, onChanged, onUnsaved }: {
   campaignId: string;
   action: CampaignActionView;
   timeZone: string;
@@ -306,6 +314,7 @@ function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerat
   onRegenerate: (action: CampaignActionView) => void;
   onOpenEditor: (action: CampaignActionView) => void;
   onChanged: () => void;
+  onUnsaved: (actionId: string, unsaved: boolean) => void;
 }) {
   const when = new Date(action.scheduled_for);
   const isEmail = action.channel === "email";
@@ -399,7 +408,7 @@ function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerat
         )}
         {panel === "edit" && (
           <div className="mt-3">
-            <ActionEditor key={`${action.id}:${action.updated_at}:${action.instagram?.format ?? ""}`} campaignId={campaignId} action={action} timeZone={timeZone} onSaved={onChanged} />
+            <ActionEditor key={`${action.id}:${action.updated_at}:${action.instagram?.format ?? ""}`} campaignId={campaignId} action={action} timeZone={timeZone} onSaved={onChanged} onUnsaved={onUnsaved} />
           </div>
         )}
       </Card>
@@ -425,11 +434,12 @@ function productionLabel(status: string) {
  * Instagram concept/hook/caption/time. The campaign is never rebuilt and no
  * other action changes. Saving never sends or publishes.
  */
-function ActionEditor({ campaignId, action, timeZone, onSaved }: {
+function ActionEditor({ campaignId, action, timeZone, onSaved, onUnsaved }: {
   campaignId: string;
   action: CampaignActionView;
   timeZone: string;
   onSaved: () => void;
+  onUnsaved: (actionId: string, unsaved: boolean) => void;
 }) {
   const isEmail = action.channel === "email";
   const isSocial = action.channel === "tiktok_video" || action.channel === "youtube_short" || action.channel === "youtube_video";
@@ -451,6 +461,9 @@ function ActionEditor({ campaignId, action, timeZone, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const written = JSON.stringify([subject, previewText, body, purpose, cta, caption, concept, hook, visualDirection, description, script, format, date, time]);
+  const [kept, setKept] = useState(written);
+  useEffect(() => { onUnsaved(action.id, written !== kept); return () => onUnsaved(action.id, false); }, [action.id, kept, onUnsaved, written]);
 
   async function save() {
     setBusy(true); setErr(""); setNote("");
@@ -483,7 +496,7 @@ function ActionEditor({ campaignId, action, timeZone, onSaved }: {
       });
       const data = await response.json() as { error?: string; message?: string };
       if (!response.ok) setErr(data.error ?? "That draft couldn't be saved.");
-      else { setNote(data.message ?? "Draft saved."); onSaved(); window.dispatchEvent(new Event("voom:data-changed")); }
+      else { setKept(written); setNote(data.message ?? "Draft saved."); onSaved(); window.dispatchEvent(new Event("voom:data-changed")); }
     } catch {
       setErr("That draft couldn't be saved.");
     } finally {

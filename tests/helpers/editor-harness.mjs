@@ -27,6 +27,7 @@ const presentation = await importApp('lib/voom/workflow/presentation.ts');
 const automation = await importApp('lib/voom/automation.ts');
 const cx = await importApp('lib/voom/cx.ts');
 const weeklyNote = await importApp('lib/voom/workflow/weekly-note.ts');
+const campaignTypes = await importApp('lib/campaign/types.ts');
 const failureText = await importApp('lib/voom/failure-text.ts');
 export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
   const slots = [], effects = [], cleanups = [];
@@ -64,14 +65,22 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
     return components.get(name);
   }
   const generic = new Proxy({}, {get: (_,name) => stub(name)});
-  const exports = {};
-  const source = ts.transpileModule(readFileSync(new URL('../../' + file, import.meta.url),'utf8'), {
-    fileName: file, compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  const page = {setTimeout,clearTimeout,dispatchEvent:event=>events.dispatchEvent(event),addEventListener:(...args)=>events.addEventListener(...args),removeEventListener:(...args)=>events.removeEventListener(...args),history:{back(){backs++;}},location:{search:""}};
+  const compile = (path) => ts.transpileModule(readFileSync(new URL('../../' + path, import.meta.url),'utf8'), {
+    fileName: path, compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
   }).outputText;
+  const exports = {}, unsavedExports = {};
+  const source = compile(file);
   vm.runInNewContext(source, {
     exports, require(name) {
       if (name === 'react') return hooks;
       if (name === 'react/jsx-runtime') return jsx;
+      // The real "discard unsaved changes?" question, on this harness's hooks.
+      if (name.endsWith('/UnsavedChanges')) {
+        vm.runInNewContext(compile('components/voom/modals/UnsavedChanges.tsx'), { exports: unsavedExports, window: page,
+          require: (id) => (id === 'react' ? hooks : id === 'react/jsx-runtime' ? jsx : generic) });
+        return unsavedExports;
+      }
       if (name.endsWith('/modal')) return {useModal:()=>({close:()=>closes++,open:node=>opened.push(node)})};
       if (name.endsWith('/store')) return {useVoomState:()=>({timeZone,ownerId:"A"}),useIgConnectedOptional:()=>null};
       if (name.endsWith('/plan-attention-read')) return planReader;
@@ -82,6 +91,7 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name.endsWith('/cx')) return cx;
       if (name.endsWith('/workflow/weekly-note')) return weeklyNote;
       if (name.endsWith('/failure-text')) return failureText;
+      if (name.endsWith('/campaign/types')) return campaignTypes;
       // Confirmed-state flashes are visual only; the controls stay named stubs.
       if (name.endsWith('/voom/interaction')) return new Proxy({}, {get:(_,key)=>key==='useFlash'?()=>[null,()=>{}]:stub(key)});
       if (name.endsWith('/editor-schedule')) return schedule;
@@ -97,7 +107,7 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name.endsWith('/schedule-guard')) return {...scheduleGuard,isPastInstant:()=>false};
       return generic;
     }, fetch, Date, Intl, console, AbortController, Event, FormData, File, URL, URLSearchParams, setTimeout, clearTimeout, crypto:{randomUUID:()=>"11111111-1111-4111-8111-111111111111"},
-    process:{env:{}}, window:{setTimeout,clearTimeout,dispatchEvent:event=>events.dispatchEvent(event),addEventListener:(...args)=>events.addEventListener(...args),removeEventListener:(...args)=>events.removeEventListener(...args),history:{back(){backs++;}},location:{search:""}},
+    process:{env:{}}, window: page,
   });
   const Component = exports[file.split("/").at(-1).replace(/\.tsx$/, "")] ?? Object.values(exports).find(value => typeof value === "function");
   let tree;
