@@ -1,3 +1,4 @@
+import { Suspense, use } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { AutomationMode } from "@/components/voom/operating/AutomationMode";
@@ -95,8 +96,11 @@ export function TodayDashboard({
    * "caught up".
    */
   needsYou?: HomeNeedsYou | null;
-  /** Campaigns with posts or emails waiting for review; null when that could not be read. */
-  campaignReviews?: CampaignReview[] | null;
+  /**
+   * Campaigns with posts or emails waiting for review; null when that could not
+   * be read. As a promise, Home shows first and the campaigns join the list.
+   */
+  campaignReviews?: CampaignReview[] | null | Promise<CampaignReview[] | null>;
   channelReadinessUnavailable?: boolean;
   performance: PerformanceReport;
   metrics: TodayMetrics;
@@ -138,7 +142,9 @@ export function TodayDashboard({
       </header>
 
       {channelReadinessUnavailable && <p role="alert" className="rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is unchanged; new automated planning will wait until connections can be checked.</p>}
-      {needsYou && <NeedsYouList needsYou={needsYou} campaigns={campaignReviews} />}
+      {needsYou && (campaignReviews instanceof Promise
+        ? <Suspense fallback={<NeedsYouList needsYou={needsYou} />}><NeedsYouWithCampaigns needsYou={needsYou} campaigns={campaignReviews} /></Suspense>
+        : <NeedsYouList needsYou={needsYou} campaigns={campaignReviews} />)}
       <TodayOwnerProvider ownerId={ownerId}><Notices view={view} /></TodayOwnerProvider>
       {teachMara && <TeachMaraCard checklist={teachMara} />}
 
@@ -222,7 +228,10 @@ function TeachMaraCard({ checklist }: { checklist: TeachMaraChecklist }) {
   );
 }
 
-function NeedsYouList({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaigns: CampaignReview[] | null }) {
+function NeedsYouList({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaigns?: CampaignReview[] | null }) {
+  // Undefined: still being read. "Caught up" is only ever said once campaigns were checked too.
+  const quiet = campaigns ? "You’re all caught up. Nothing needs your yes right now."
+    : `Nothing in your plan needs your yes right now.${campaigns === null ? " Voom couldn’t check your campaigns." : ""}`;
   const more = needsYou.count - needsYou.entries.length;
   return (
     <section className="voom-card min-w-0 p-5" aria-labelledby="home-needs-you">
@@ -232,7 +241,7 @@ function NeedsYouList({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaig
       </div>
       {needsYou.count === 0 && !(campaigns && campaigns.length) ? (
         <p className="mt-2 text-[14px] leading-relaxed text-text-2">
-          {campaigns ? "You’re all caught up. Nothing needs your yes right now." : "Nothing in your plan needs your yes right now. Voom couldn’t check your campaigns."}
+          {quiet}
           {needsYou.mediaWaits > 0 && ` ${needsYou.mediaWaits} ${needsYou.mediaWaits === 1 ? "post is" : "posts are"} still being prepared; nothing is needed from you.`}
         </p>
       ) : (
@@ -279,6 +288,10 @@ function NeedsYouList({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaig
       )}
     </section>
   );
+}
+
+function NeedsYouWithCampaigns({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaigns: Promise<CampaignReview[] | null> }) {
+  return <NeedsYouList needsYou={needsYou} campaigns={use(campaigns)} />;
 }
 
 /**

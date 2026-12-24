@@ -182,7 +182,14 @@ test('phone navigation keeps the five blueprint tabs', () => {
   assert.deepEqual(PRIMARY_NAV.map((item) => item.n), ['Home', 'Plan', 'Create', 'Library', 'Results', 'Brand']);
 });
 
-async function renderHome(needsYou, campaignReviews) {
+/** The page as a browser receives it, after every late part has arrived. */
+async function streamHome(needsYou, campaignReviews) {
+  const { renderToReadableStream } = await import('react-dom/server.edge');
+  const stream = await renderToReadableStream(await renderHome(needsYou, campaignReviews, (element) => element)); await stream.allReady;
+  return new Response(stream).text();
+}
+
+async function renderHome(needsYou, campaignReviews, render = renderToStaticMarkup) {
   const component = await importApp('components/voom/today/TodayDashboard.tsx');
   const { Providers } = await importApp('app/app/Providers.tsx');
   const { businessRecord } = await importApp('tests/helpers/shell-surface.tsx');
@@ -194,7 +201,7 @@ async function renderHome(needsYou, campaignReviews) {
     metrics: buildTodayMetrics([], NOW, 'UTC'),
     ideas: [], ideaCount: 0, channels: [], automationMode: 'assisted', recent: [],
   };
-  return renderToStaticMarkup(h(Providers, { initialDisplayName: 'Priya', initialEmail: 'priya@example.com', initialBusiness: businessRecord() },
+  return render(h(Providers, { initialDisplayName: 'Priya', initialEmail: 'priya@example.com', initialBusiness: businessRecord() },
     h('div', { className: 'voom-shell min-h-screen bg-bg p-3 text-text' }, h(component.TodayDashboard, props))));
 }
 
@@ -216,6 +223,15 @@ test('Home renders actionable rows, a full count and caught-up only when nothing
   const waiting = await renderHome(none, [{ id: 'c1', name: 'Winter menu', waiting: 4 }]);
   assert.match(waiting, /Winter menu/); assert.match(waiting, /4 items are waiting for your review/); assert.doesNotMatch(waiting, /all caught up/);
   assert.doesNotMatch(await renderHome(none, null), /all caught up/);
+  // Home never waits for campaigns: until they are read it shows the plan's list and claims nothing about them.
+  const early = await renderHome(none, new Promise(() => {}));
+  assert.match(early, /Nothing in your plan needs your yes right now\./); assert.doesNotMatch(early, /all caught up|couldn’t check/);
+  assert.match(await renderHome(busy, new Promise(() => {})), /Terrace opening day/);
+  assert.match(await streamHome(none, Promise.resolve([{ id: 'c1', name: 'Winter menu', waiting: 4 }])), /Winter menu/);
+  assert.match(await streamHome(none, Promise.resolve([])), /all caught up/);
+  const page = source('app/app/(shell)/today/page.tsx');
+  assert.match(page, /const campaignReviews = campaignsToReview\(\);/); assert.doesNotMatch(page, /await campaignsToReview|await campaignReviews/);
+  assert.ok(page.indexOf('campaignReviews = campaignsToReview()') > page.indexOf('await Promise.all('), 'read only after Home has its own data');
   const unknown = await renderHome(undefined);
   assert.doesNotMatch(unknown, /all caught up|home-needs-you/);
 });

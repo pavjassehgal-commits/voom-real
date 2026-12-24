@@ -40,21 +40,20 @@ async function campaignsToReview() {
  * scheduling, performance or connection data.
  */
 export default async function TodayPage() {
-  // Started with Home's first reads, so showing campaigns adds no waiting.
-  const campaignReviewsRead = campaignsToReview();
   const data = await getOperatingData();
   if (!data) return null;
 
   // The performance report was read once by the shared operating-data read and
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
-  const [performance, channels, scheduledItems, teachMara, profile, campaignReviews] = await Promise.all([
+  const [performance, channels, scheduledItems, teachMara, profile] = await Promise.all([
     data.performance, readChannels(data.user.id, data.channelReadiness, data.business.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
     getProfileRecord().catch(() => null),
-    campaignReviewsRead,
   ]);
+  // Started after Home's own reads and never awaited here: Home neither waits for it nor shares the database with it.
+  const campaignReviews = campaignsToReview();
   const view = buildTodayView(data.snapshot, data.summary, data.coordinator, scheduledItems);
   const displayName = greetingName(profile?.display_name, data.user.email);
   const now = new Date();
