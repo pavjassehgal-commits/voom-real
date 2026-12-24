@@ -145,6 +145,17 @@ test("an account that has published to TikTok can be deleted, while its history 
   await run(); assert.deepEqual(await files(owner.id), []);
 });
 
+test("the auth server's own restricted role can delete an account, published posts included", async () => {
+  const owner = await account(), draft = await s.post(owner);
+  await s.db.exec("set session_replication_role=replica");
+  await s.q(`insert into tiktok_publish_queue(owner_user_id,draft_id,title,scheduled_at,idempotency_key,status,tiktok_publish_id,provider_status,published_at)
+    values($1,$2,'t',now(),$3,'published',$4,'PUBLISH_COMPLETE',now())`, [owner.id, draft, `key-${draft}`, `pub-${draft.slice(0, 8)}`]);
+  await s.db.exec("set session_replication_role=origin");
+  await s.db.exec("create role auth_server_like nologin; grant usage on schema auth to auth_server_like; grant select,delete on auth.users to auth_server_like; set role auth_server_like");
+  try { await remove(owner.id); } finally { await s.db.exec("reset role"); }
+  assert.equal((await job(owner.id)).status, "pending"); await run(); assert.deepEqual(await files(owner.id), []);
+});
+
 test("customers cannot read, start or finish a cleanup", async () => {
   const id = randomUUID();
   for (const role of ["anon", "authenticated"]) for (const sql of ["select * from account_storage_erasures", "select * from claim_account_storage_erasures(1)",
