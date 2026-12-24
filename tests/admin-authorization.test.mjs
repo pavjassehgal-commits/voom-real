@@ -1019,7 +1019,7 @@ function adminRouteFiles() {
 test("every admin page and layout authorizes before rendering anything", () => {
   const files = adminRouteFiles().filter((file) => /\/(page|layout)\.tsx$/.test(file));
   const consoleFiles = files.filter((file) => file.includes("(console)"));
-  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 6, "six console sections");
+  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 7, "six console sections and the account page");
   for (const file of files) {
     const src = readFileSync(path.join(ROOT, file), "utf8");
     const body = src.slice(src.indexOf("export default async function"));
@@ -1035,8 +1035,8 @@ test("every admin page and layout authorizes before rendering anything", () => {
     }
   }
   const sectionPages = consoleFiles.filter((file) => file.endsWith("page.tsx"));
-  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action/)?.[1]);
-  assert.deepEqual(actions.sort(), ["health", "mara", "overview", "plans", "publishing", "users"], "each page audits its own section action");
+  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action|action: "admin\.(account)\.view"/)?.slice(1).find(Boolean));
+  assert.deepEqual(actions.sort(), ["account", "health", "mara", "overview", "plans", "publishing", "users"], "each page audits its own section action");
 });
 
 test("every admin Server Action re-authorizes as its first step", () => {
@@ -1049,15 +1049,23 @@ test("every admin Server Action re-authorizes as its first step", () => {
     assert.ok(fns.length >= 2);
     for (const fn of fns) {
       const firstAwait = fn.match(/await\s+([A-Za-z]+)\(/);
-      assert.equal(firstAwait?.[1], "requireAdminEnrollmentAction", `${file}: ${fn.slice(0, 40)} must authorize first`);
+      const guard = file.includes("(console)") ? "requireAdminAction" : "requireAdminEnrollmentAction";
+      assert.equal(firstAwait?.[1], guard, `${file}: ${fn.slice(0, 40)} must authorize first`);
+      if (!file.includes("(console)")) continue;
+      const [call] = fn.match(/requireAdminAction\(\{[^;]*\}\);/) ?? [""];
+      assert.match(call, /operator: true/, `${file}: a change needs the operator role, not just console access`);
+      assert.match(call, /metadata: \{ stage: "requested" \}/, `${file}: the attempt is recorded before anything changes`);
+      assert.ok(fn.indexOf("requireAdminAction(") < fn.indexOf("defaultOperationDeps("), `${file}: no database access before authorization`);
     }
   }
 });
 
-test("there are no admin route handlers or mutation entry points beyond MFA in Phase 1", () => {
+test("there are no admin route handlers, and the only actions are MFA and the operator's account changes", () => {
   const files = adminRouteFiles();
   assert.deepEqual(files.filter((file) => /route\.ts$/.test(file)), [], "no /admin route handlers yet");
-  assert.deepEqual(files.filter((file) => /actions\.ts$/.test(file)), ["app/admin/mfa/actions.ts"], "MFA is the only action surface");
+  assert.deepEqual(files.filter((file) => /actions\.ts$/.test(file)), ["app/admin/(console)/users/[businessId]/actions.ts", "app/admin/mfa/actions.ts"], "no other action surface");
+  const changes = readFileSync(path.join(ROOT, "app/admin/(console)/users/[businessId]/actions.ts"), "utf8");
+  assert.deepEqual([...changes.matchAll(/export (?:async function|const) (\w+)/g)].map((match) => match[1]), ["changeAccountBilling", "recoverAccountJob"]);
   for (const file of sourceFiles(path.join(ROOT, "components/admin"))) {
     const src = readFileSync(file, "utf8");
     assert.doesNotMatch(src, /\b(insert|update|upsert|delete)\(/, `${path.relative(ROOT, file)} contains no data mutation`);

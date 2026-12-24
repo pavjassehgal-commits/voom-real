@@ -84,7 +84,7 @@ export async function rowsWithin<T extends ReportTable>(
     const rows: ReportRow[] = [];
     for (let from = 0; from <= cap; from += SERVICE_PAGE) {
       const { data, error } = await apply(source.select(table, columns))
-        .order("created_at", { ascending: true }).order("owner_user_id", { ascending: true }).range(from, from + SERVICE_PAGE - 1);
+        .order(table === "mara_tool_runs" ? "started_at" : "created_at", { ascending: true }).order("owner_user_id", { ascending: true }).range(from, from + SERVICE_PAGE - 1);
       if (error || !Array.isArray(data)) return unavailableFrom(error);
       rows.push(...data);
       if (data.length < SERVICE_PAGE) break;

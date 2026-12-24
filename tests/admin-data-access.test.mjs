@@ -101,7 +101,11 @@ test("the allowlist contains no content, secret, token or free-text message colu
   const forbidden = /secret|token(?!_expires)|caption|title|description|prompt|content|message|summary|arguments|url|path|username|handle|email|display_name|scopes|idempotency|needs|actions_taken|diagnostic|snapshot|reason|note/;
   for (const [table, columns] of Object.entries(ADMIN_REPORT_COLUMNS)) {
     assert.doesNotMatch(table, /secret|oauth/, table);
-    for (const column of columns) assert.doesNotMatch(column, forbidden, `${table}.${column}`);
+    for (const column of columns) {
+      // The one free-text exception: an operator's own note on a billing change, never written by a customer.
+      if (table === "voom_admin_billing_changes" && column === "reason") continue;
+      assert.doesNotMatch(column, forbidden, `${table}.${column}`);
+    }
   }
 });
 
@@ -110,7 +114,10 @@ test("the data layer is read-only and server-only", () => {
   for (const name of readdirSync(dir)) {
     const src = readFileSync(path.join(dir, name), "utf8");
     assert.match(src, /^import "server-only";/, name);
-    assert.doesNotMatch(src, /\.(insert|update|upsert|delete|rpc)\(/, `${name} must not write`);
+    assert.doesNotMatch(src, /\.(insert|update|upsert|delete)\(/, `${name} must not write`);
+    // Exactly two database functions may be called from the data layer, and both only read.
+    const called = [...src.matchAll(/\.rpc\(\s*([^,)]*)/g)].map((match) => match[1]).sort();
+    assert.deepEqual(called, name === "source.ts" ? ['"admin_worker_history"', '"media_credit_balance"'] : [], `${name}: database functions`);
     assert.doesNotMatch(src, /utils\/supabase\/server|NEXT_PUBLIC_|SUPABASE_SECRET_KEY/, name);
     assert.doesNotMatch(src, /_secrets|oauth_states/, name);
   }
@@ -132,6 +139,8 @@ test("overview: exact platform figures from the real schema", async () => {
       ["instagram", 1],
       ["tiktok", 1],
       ["youtube", 0],
+      ["tiktok_postonce", 0],
+      ["linkedin", 0],
     ],
   );
   assert.deepEqual(report.media.value.totals, { pending: 2, completed: 1, failed: 1, cancelled: 0 });
