@@ -8,6 +8,7 @@ import type { AutomationModeValue } from "@/lib/voom/automation";
 import { cx } from "@/lib/voom/cx";
 import { LIBRARY_CALENDAR_HREF, LIBRARY_PATH, contentDetailHref } from "@/lib/voom/library-view";
 import { compactNumber, type TodayMetrics } from "@/lib/voom/today-metrics";
+import { campaignReviewText, type CampaignReview } from "@/lib/voom/updates";
 import type { TodayCoverageDay, TodayItem } from "@/lib/voom/today-view";
 import type { HomeNeedsYou } from "@/lib/voom/home-attention";
 import type { TeachMaraChecklist } from "@/lib/voom/teach-mara";
@@ -67,6 +68,7 @@ export function TodayDashboard({
   weekNumber,
   view,
   needsYou,
+  campaignReviews = [],
   channelReadinessUnavailable = false,
   performance,
   metrics,
@@ -93,6 +95,8 @@ export function TodayDashboard({
    * "caught up".
    */
   needsYou?: HomeNeedsYou | null;
+  /** Campaigns with posts or emails waiting for review; null when that could not be read. */
+  campaignReviews?: CampaignReview[] | null;
   channelReadinessUnavailable?: boolean;
   performance: PerformanceReport;
   metrics: TodayMetrics;
@@ -134,7 +138,7 @@ export function TodayDashboard({
       </header>
 
       {channelReadinessUnavailable && <p role="alert" className="rounded-xl border border-amber/35 bg-amber/10 p-4 text-sm">Channel readiness is temporarily unavailable. Your existing plan is unchanged; new automated planning will wait until connections can be checked.</p>}
-      {needsYou && <NeedsYouList needsYou={needsYou} />}
+      {needsYou && <NeedsYouList needsYou={needsYou} campaigns={campaignReviews} />}
       <TodayOwnerProvider ownerId={ownerId}><Notices view={view} /></TodayOwnerProvider>
       {teachMara && <TeachMaraCard checklist={teachMara} />}
 
@@ -218,7 +222,7 @@ function TeachMaraCard({ checklist }: { checklist: TeachMaraChecklist }) {
   );
 }
 
-function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
+function NeedsYouList({ needsYou, campaigns }: { needsYou: HomeNeedsYou; campaigns: CampaignReview[] | null }) {
   const more = needsYou.count - needsYou.entries.length;
   return (
     <section className="voom-card min-w-0 p-5" aria-labelledby="home-needs-you">
@@ -226,9 +230,9 @@ function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
         <h2 id="home-needs-you" className="text-[15px] font-semibold tracking-[-0.01em] text-text">Needs you</h2>
         {needsYou.count > 0 && <span className="rounded-full bg-[var(--coral-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--coral)]">{needsYou.count}</span>}
       </div>
-      {needsYou.count === 0 ? (
+      {needsYou.count === 0 && !(campaigns && campaigns.length) ? (
         <p className="mt-2 text-[14px] leading-relaxed text-text-2">
-          You’re all caught up. Nothing needs your yes right now.
+          {campaigns ? "You’re all caught up. Nothing needs your yes right now." : "Nothing in your plan needs your yes right now. Voom couldn’t check your campaigns."}
           {needsYou.mediaWaits > 0 && ` ${needsYou.mediaWaits} ${needsYou.mediaWaits === 1 ? "post is" : "posts are"} still being prepared; nothing is needed from you.`}
         </p>
       ) : (
@@ -253,6 +257,18 @@ function NeedsYouList({ needsYou }: { needsYou: HomeNeedsYou }) {
                 </li>
               );
             })}
+            {campaigns?.map((campaign) => (
+              <li key={campaign.id} className="flex min-w-0 flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold text-text">{campaign.name}</p>
+                  <p className="mt-0.5 text-[12.5px] font-semibold text-[var(--brand-ink)]">Campaign</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-text-2">{campaignReviewText(campaign.waiting)}</p>
+                </div>
+                <Link href="/app/campaigns" className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-[11px] border border-[var(--brand-line)] bg-surface px-4 text-[13px] font-semibold text-[var(--brand-ink)] transition hover:bg-[var(--brand-soft-2)] sm:self-auto">
+                  Review<span className="sr-only">: {campaign.name}</span> <Icon name="arrow" size={15} />
+                </Link>
+              </li>
+            ))}
           </ul>
           {more > 0 && (
             <Link href="/app/plan" className="mt-3 inline-flex text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">

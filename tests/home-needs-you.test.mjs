@@ -182,7 +182,7 @@ test('phone navigation keeps the five blueprint tabs', () => {
   assert.deepEqual(PRIMARY_NAV.map((item) => item.n), ['Home', 'Plan', 'Create', 'Library', 'Results', 'Brand']);
 });
 
-async function renderHome(needsYou) {
+async function renderHome(needsYou, campaignReviews) {
   const component = await importApp('components/voom/today/TodayDashboard.tsx');
   const { Providers } = await importApp('app/app/Providers.tsx');
   const { businessRecord } = await importApp('tests/helpers/shell-surface.tsx');
@@ -190,7 +190,7 @@ async function renderHome(needsYou) {
   const props = {
     firstName: 'Priya', greeting: 'Good morning', dateLabel: 'Saturday, 10 Mar 2035', weekNumber: 10,
     view: buildTodayView({ today: '2035-03-10', planValidUntil: '2035-03-16', items: [] }, summary, { gaps: [], needs: [] }),
-    needsYou, performance: { headline: null, measuredItems: 0, trend: null },
+    needsYou, campaignReviews, performance: { headline: null, measuredItems: 0, trend: null },
     metrics: buildTodayMetrics([], NOW, 'UTC'),
     ideas: [], ideaCount: 0, channels: [], automationMode: 'assisted', recent: [],
   };
@@ -211,6 +211,11 @@ test('Home renders actionable rows, a full count and caught-up only when nothing
   assert.doesNotMatch(html, /all caught up/);
   const calm = await renderHome(homeNeedsYou(model([idea('w1', { wordsReviewPending: false })])));
   assert.match(calm, /You’re all caught up/);
+  // A campaign waiting for review is never "caught up", and an unread one is not guessed.
+  const none = homeNeedsYou(model([]));
+  const waiting = await renderHome(none, [{ id: 'c1', name: 'Winter menu', waiting: 4 }]);
+  assert.match(waiting, /Winter menu/); assert.match(waiting, /4 items are waiting for your review/); assert.doesNotMatch(waiting, /all caught up/);
+  assert.doesNotMatch(await renderHome(none, null), /all caught up/);
   const unknown = await renderHome(undefined);
   assert.doesNotMatch(unknown, /all caught up|home-needs-you/);
 });

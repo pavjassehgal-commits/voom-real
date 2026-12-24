@@ -113,6 +113,17 @@ test("editing an approved post asks for approval again instead of calling it ski
   assert.equal((await c.find("instagram_post")).executionState, "skipped");
 });
 
+test("approving a campaign post while Instagram is disconnected says so", async () => {
+  const c = await campaign();
+  const post = await c.find("instagram_post");
+  await c.media(post);
+  await s.q("delete from instagram_connections where owner_user_id=$1", [c.owner.id]);
+  const approved = await c.decide(post, { action: "approve", contentVersion: (await c.find("instagram_post")).contentVersion });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.match(approved.body.message, /publishing is blocked/);
+  assert.doesNotMatch(approved.body.message, /Approved and scheduled/);
+});
+
 test("an added action appears once, even when the answer is lost and the form retries", async () => {
   const c = await campaign([]);
   const body = { channel: "instagram_post", title: "Added", caption: "c", scheduledFor: at(3), idempotencyKey: crypto.randomUUID() };

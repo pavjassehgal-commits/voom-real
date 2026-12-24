@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { approvalConflictMessage } from "@/lib/post/approval-safety";
 import { getCurrentUser } from "@/lib/voom/server-data";
+import { getPostDraft } from "@/lib/post/server-data";
+import { postApprovalMessage } from "@/lib/post/approval-message";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
 import {
@@ -98,9 +100,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const automated = await readAutomatedCampaign(db, user.id, id);
     const action = automated?.actions.find((item) => item.id === actionId);
+    // The same words as the post editor, which also say when Instagram isn't connected.
+    const post = parsed.data.action === "approve" && action?.instagram && action.draft_id
+      ? await getPostDraft(admin, user.id, action.draft_id).catch(() => null) : null;
     const message = parsed.data.action === "reject" ? "Action rejected. Nothing was sent or published."
       : action?.email ? "Email approved. Nothing is sent until you press send."
-      : action?.executionState === "scheduled" ? "Approved and scheduled. Published appears only after Instagram confirms it."
+      : post ? await postApprovalMessage(admin, user.id, post)
       : `Approved. Current status: ${action?.executionLabel ?? "check the timeline"}.`;
     return Response.json({ message, automated });
   } catch (reason) {

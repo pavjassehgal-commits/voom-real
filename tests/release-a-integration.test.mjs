@@ -13,6 +13,7 @@ import * as jsx from 'react/jsx-runtime';
 const state = { user: { id: 'owner-a' }, snapshot: null, actions: [], calls: [], failStandalone: false };
 globalThis.__p1b = state;
 const doubles = {
+  'lib/campaign/server.ts': 'export async function readAutomatedCampaign(){return null}',
   'lib/voom/server-data.ts': 'export async function getCurrentUser(){return globalThis.__p1b.user}',
   'utils/supabase/admin.ts': 'export function createAdminClient(){return {admin:true}}',
   'lib/voom/workflow/read.ts': `export async function loadWorkflowSnapshot(admin,owner){globalThis.__p1b.calls.push(['snapshot',owner]);return globalThis.__p1b.snapshot}
@@ -58,6 +59,7 @@ test('badges: one attention model; compatibility count equals deduplicated appro
   assert.equal(response.status, 200);
   assert.deepEqual(body.attention.counts, { approvals: 2, mediaWaits: 1, problems: 2, needsYou: 4, scheduledNext7: null });
   assert.equal(body.pendingApprovalCount, body.attention.counts.approvals);
+  assert.deepEqual([body.updates, body.campaignReviews], [null, null], 'unreadable news is reported as missing and never blocks the counts');
   assert.ok(!kinds().includes('scheduled') && !kinds().includes('standalone') && !kinds().includes('social'));
   assert.deepEqual(state.calls.find(([kind]) => kind === 'feed'), ['feed', 'owner-a', false], 'pending and failed cards, signed-in owner only');
   assert.ok(state.calls.every(([, owner]) => owner === 'owner-a'));

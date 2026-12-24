@@ -8,6 +8,8 @@ import { getOperatingData } from "@/lib/voom/operating-data";
 import { buildTodayMetrics } from "@/lib/voom/today-metrics";
 import { buildTodayView } from "@/lib/voom/today-view";
 import { homeNeedsYou } from "@/lib/voom/home-attention";
+import { loadCampaignReviews } from "@/lib/voom/updates";
+import { readAutomatedCampaign } from "@/lib/campaign/server";
 import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
@@ -35,11 +37,12 @@ export default async function TodayPage() {
   // The performance report was read once by the shared operating-data read and
   // is shared with the coordinator; awaiting it here fails exactly as this
   // page's own load did if the read is unavailable.
-  const [performance, channels, scheduledItems, teachMara, profile] = await Promise.all([
+  const [performance, channels, scheduledItems, teachMara, profile, campaignReviews] = await Promise.all([
     data.performance, readChannels(data.user.id, data.channelReadiness, data.business.id),
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
     getProfileRecord().catch(() => null),
+    loadCampaignReviews(createAdminClient(), data.user.id, (id) => readAutomatedCampaign(createAdminClient(), data.user.id, id)).catch(() => null),
   ]);
   const view = buildTodayView(data.snapshot, data.summary, data.coordinator, scheduledItems);
   const displayName = greetingName(profile?.display_name, data.user.email);
@@ -55,6 +58,7 @@ export default async function TodayPage() {
     weekNumber={isoWeek(data.snapshot.today)}
     view={view}
     needsYou={homeNeedsYou(data.attention)}
+    campaignReviews={campaignReviews}
     channelReadinessUnavailable={data.snapshot.channelReadinessUnavailable}
     performance={performance}
     metrics={metrics}
