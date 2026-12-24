@@ -211,6 +211,9 @@ export async function reschedulePlanItem(draftId: string, date: string, time: st
     return { ok: false, error: "The time was saved, but the schedule mirror could not be updated. Please retry." };
   }
   revalidate();
+  if (draft.status === "approved" && !await publishJobReady(ctx.admin, ctx.userId, draftId)) {
+    return { ok: false, error: "The new time was saved, but this post is not queued to publish yet. Choose the time again to retry. Nothing was published." };
+  }
   return { ok: true, message: "Rescheduled." };
 }
 
@@ -248,7 +251,25 @@ export async function postPlanItemNow(draftId: string, contentVersion?: number):
       : "This item could not be queued safely. Review its current version and schedule before trying again." };
   }
   revalidate();
+  if (!await publishJobReady(ctx.admin, ctx.userId, draftId)) {
+    return { ok: false, error: "This post is not queued yet, so nothing was published. Please try Post now again; it can't post twice." };
+  }
   return { ok: true, message: "Queued to post now through the normal publishing worker. It cannot post twice." };
+}
+
+/**
+ * True once the saved time is backed by a live publishing job. A brief outage
+ * can leave the job parked after the time was saved, so the idempotent sync is
+ * repeated once before the owner is told the truth.
+ */
+async function publishJobReady(admin: AdminClient, ownerId: string, draftId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data, error } = await admin.from("instagram_publish_queue").select("status")
+      .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+    if (!error && data && ["scheduled", "waiting_for_media", "publishing", "published"].includes(String(data.status))) return true;
+    if (attempt === 0) await syncPostToCalendar(admin, ownerId, draftId).catch(() => null);
+  }
+  return false;
 }
 
 /**
@@ -262,18 +283,22 @@ export async function cancelPlanItemSchedule(draftId: string): Promise<ActionRes
   if (!ctx) return { ok: false, error: "Your session has expired. Please log in again." };
   const draft = await loadOwnedDraft(ctx.admin, ctx.userId, draftId);
   if (!draft) return { ok: false, error: "That plan item was not found." };
+  // Publishing is stopped before anything else changes, so a post Instagram
+  // already has keeps its approval and calendar record.
+  let heldSubmission = false;
+  try { heldSubmission = Boolean((await cancelPostSchedule(ctx.admin, ctx.userId, draftId))?.heldSubmission); } catch (reason) {
+    return { ok: false, error: (reason instanceof Error && approvalConflictMessage(reason.message)) || "Voom couldn't confirm that cancellation. Refresh to check this post before trying again." };
+  }
   if (String(draft.status) === "approved") {
     const { error } = await ctx.admin.from("mara_drafts").update({ status: "draft" }).eq("owner_user_id", ctx.userId).eq("id", draftId);
-    if (error) return { ok: false, error: "Voom couldn't cancel that safely. Please retry." };
-  }
-  try { await cancelPostSchedule(ctx.admin, ctx.userId, draftId); } catch {
-    return { ok: false, error: "The item was reset, but its schedule mirror could not be cleaned up. Please retry." };
+    if (error) return { ok: false, error: "Publishing was stopped, but the item could not be reset to a draft. Please retry." };
   }
   await ctx.admin.from("mara_pending_actions")
     .update({ status: "cancelled", result_summary: "Cancelled from the Marketing Plan card. Nothing changed.", executed_at: new Date().toISOString() })
     .eq("owner_user_id", ctx.userId).eq("tool_name", "propose_calendar_item")
     .in("status", ["pending", "failed"]).contains("sanitized_arguments", { sourceDraftId: draftId });
   revalidate();
+  if (heldSubmission) return { ok: true, message: "Voom stopped publishing this. Instagram may already have it, so check your account. Voom won't send it again." };
   return { ok: true, message: "Schedule cancelled. The item stays in your plan as a draft. Nothing was published." };
 }
 

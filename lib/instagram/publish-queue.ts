@@ -73,8 +73,29 @@ export async function enqueuePublishItem(
   return normalizeRow(data);
 }
 
+/**
+ * True when Instagram may already have this post although no media id was
+ * recorded: a container exists and nothing proves it was never published.
+ * `container_error` is that proof (Instagram rejected or expired it).
+ */
+export function mayAlreadyBeOnInstagram(row: { container_id?: string | null; failure_code?: string | null } | null | undefined): boolean {
+  return Boolean(row?.container_id) && row?.failure_code !== "container_error";
+}
+
 /** Cancels a queued item. Published or in-flight items are never cancelled. */
 export async function cancelPublishItem(db: SupabaseClient, ownerId: string, draftId: string): Promise<boolean> {
+  const row = await getQueueItemForDraft(db, ownerId, draftId);
+  if (mayAlreadyBeOnInstagram(row)) {
+    // The cancel function clears the container id, which is the only thing that
+    // stops a later approval from sending the same post to Instagram again.
+    const { data: held, error: heldError } = await db.from(PUBLISH_QUEUE_TABLE)
+      .update({ status: "cancelled", claimed_at: null })
+      .eq("owner_user_id", ownerId).eq("draft_id", draftId)
+      .in("status", ["scheduled", "waiting_for_media", "permission_required", "failed", "cancelled"])
+      .select("id");
+    if (heldError) throw new Error("instagram_publish_cancel_failed");
+    return Array.isArray(held) && held.length > 0;
+  }
   const { data, error } = await db.rpc("cancel_instagram_publish_queue_item", {
     p_owner_user_id: ownerId,
     p_draft_id: draftId,
@@ -224,8 +245,10 @@ export async function listPublishQueue(db: SupabaseClient, ownerId: string, limi
 }
 
 export async function getQueueItemForDraft(db: SupabaseClient, ownerId: string, draftId: string) {
-  const { data } = await db.from(PUBLISH_QUEUE_TABLE).select(PUBLISH_QUEUE_COLUMNS)
+  const { data, error } = await db.from(PUBLISH_QUEUE_TABLE).select(PUBLISH_QUEUE_COLUMNS)
     .eq("owner_user_id", ownerId).eq("draft_id", draftId).maybeSingle();
+  // An unreadable queue is not an empty one: never treat a live post as unsent.
+  if (error) throw new Error("instagram_publish_queue_read_failed");
   return normalizeRow(data);
 }
 

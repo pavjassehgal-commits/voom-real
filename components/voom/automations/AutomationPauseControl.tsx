@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useReducer, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { automationPauseUiReducer, type AutomationPauseSnapshot, type AutomationPauseUiAction, type AutomationPauseUiState } from "@/lib/voom/automation-pause-ui";
@@ -94,7 +95,7 @@ export function AutomationPauseControl() {
     } catch (reason) {
       dispatch({ type: "server", snapshot: null });
       router.refresh();
-      setError(reason instanceof Error ? reason.message : "Voom couldn't complete that safely. Please retry.");
+      setError(failureText(reason, "Voom couldn't complete that safely. Please retry."));
     } finally {
       submitting.current = false;
       setBusy(false);

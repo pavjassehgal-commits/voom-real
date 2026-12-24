@@ -1,4 +1,5 @@
-import { approvalConflictMessage } from "@/lib/post/approval-safety";
+import { approvalConflictMessage, POST_ALREADY_SUBMITTED } from "@/lib/post/approval-safety";
+import { assertPostNotOnInstagram } from "@/lib/post/instagram-lock";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { isSocialVideoDraftKind, normalizePostFormat, normalizeSchedule, postApprovalBlockers } from "@/lib/post/core";
 import { approvePostDraft, deletePostDraft, getPostDraft, normalizeMediaBrief, rejectPostDraft, savePostDraft, setPostAssetOrigin } from "@/lib/post/server-data";
@@ -41,6 +42,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     if (result.ok) return Response.json({ deleted: true, message: "Post deleted." });
     if (result.reason === "not_found") return Response.json({ error: "That post was not found." }, { status: 404 });
     if (result.reason === "publishing") return Response.json({ error: "Instagram is publishing this post right now. Wait for it to finish, then try again." }, { status: 409 });
+    if (result.reason === "instagram_unconfirmed") return Response.json({ error: "Instagram may already have this post, and Voom is still confirming it. Cancel it first, or wait for the result." }, { status: 409 });
     if (result.reason === "tiktok_in_flight") return Response.json({ error: "TikTok may already have this post, and Voom is still confirming it. It can't be deleted until that's settled." }, { status: 409 });
     if (result.reason === "tiktok_published") return Response.json({ error: "This post was published to TikTok, so Voom keeps its record. Remove it on TikTok if needed." }, { status: 409 });
     return Response.json({ error: "This post was published to Instagram, so Voom keeps its record. Remove it on Instagram if needed." }, { status: 409 });
@@ -73,7 +75,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const action = typeof body.action === "string" ? body.action : "save";
 
   if (action === "approve") {
-    const existing = await getPostDraft(admin, user.id, id);
+    const existing = await getPostDraft(admin, user.id, id).catch(() => undefined);
+    if (existing === undefined) return Response.json({ error: "Voom couldn't load that post. Nothing was approved. Please retry." }, { status: 503 });
     if (!existing) return Response.json({ error: "That post was not found." }, { status: 404 });
     const blockers = postApprovalBlockers({ caption: existing.caption, hasVisual: existing.visualReady, kind: existing.kind });
     if (blockers.length) return Response.json({ error: blockers.join(" ") }, { status: 409 });
@@ -106,6 +109,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!post) return Response.json({ error: "That post was not found." }, { status: 404 });
       return Response.json({ post, message: "Cancelled. Voom will not publish this to Instagram." });
     } catch {
+      // The refusal is a fact about the post, not an outage: say which one.
+      const reason = await assertPostNotOnInstagram(admin, user.id, id).then(() => null, (cause: unknown) => cause);
+      const conflict = reason instanceof Error ? approvalConflictMessage(reason.message) : null;
+      if (reason instanceof Error && reason.message === POST_ALREADY_SUBMITTED) {
+        // Still being confirmed: stop publishing and keep the submission id.
+        const { cancelPlanItemSchedule } = await import("@/lib/voom/workflow/actions-server");
+        const stopped = await cancelPlanItemSchedule(id);
+        const post = await getPostDraft(admin, user.id, id).catch(() => null);
+        return stopped.ok ? Response.json({ post, message: stopped.message }) : Response.json({ post, error: stopped.error }, { status: 409 });
+      }
+      if (conflict) return Response.json({ error: conflict }, { status: 409 });
       return Response.json({ error: "Voom couldn't cancel that post. Please retry." }, { status: 503 });
     }
   }

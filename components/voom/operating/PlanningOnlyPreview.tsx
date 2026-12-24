@@ -14,6 +14,7 @@
  * PlanWorkspace.tsx that renders it, and its test.
  */
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useState } from "react";
 import { Icon } from "@/components/voom/icons";
 import { Btn, Card, StatMini, Tag } from "@/components/voom/ui/primitives";
@@ -45,7 +46,7 @@ export function PlanningOnlyPreviewCard({ className }: { className?: string }) {
     try {
       setRun(await request);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't preview your plan right now.");
+      setError(failureText(reason, "Voom couldn't preview your plan right now."));
     } finally {
       setBusy(false);
     }

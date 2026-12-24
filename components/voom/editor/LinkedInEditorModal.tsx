@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Tag, Textarea, Input } from "@/components/voom/ui/primitives";
 import { CopyButton, ErrorNote, SlideToConfirm, useFlash, useReveal } from "@/components/voom/interaction";
@@ -92,7 +93,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      load().catch((reason) => setError(reason instanceof Error ? reason.message : "LinkedIn could not be loaded."));
+      load().catch((reason) => setError(failureText(reason, "LinkedIn could not be loaded.")));
     }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
@@ -107,7 +108,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The action did not complete.");
+      setError(failureText(reason, "The action did not complete."));
     } finally {
       setBusy(null);
     }
@@ -120,7 +121,7 @@ export function LinkedInEditorModal({ draftId, onChanged }: { draftId: string; o
   let scheduleError = "";
   if (draft && scheduleTouched) {
     try { saveSchedule = editorScheduleInstant(schedule, timeZone, draft.proposed_publish_at); }
-    catch (reason) { scheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time."; }
+    catch (reason) { scheduleError = failureText(reason, "Choose a valid date and time."); }
   }
   const scheduleDirty = Boolean(draft) && scheduleTouched && (Boolean(scheduleError) || saveSchedule !== draft!.proposed_publish_at);
   const isDirty = Boolean(draft) && (!saved || scheduleDirty);

@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { ActionGlyph, HoldButton, SlideToConfirm } from "@/components/voom/interaction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BTN, PageHeader, StatusChip } from "@/components/voom/redesign/ui";
@@ -73,7 +74,7 @@ export function LinkedInWorkspace() {
   async function act(action:()=>Promise<void>) {
     if(busy)return;
     setBusy(true);setError("");setNotice("");
-    try {await action();} catch(reason) {setError(reason instanceof Error ? reason.message : "The action did not complete.");}
+    try {await action();} catch(reason) {setError(failureText(reason, "The action did not complete."));}
     finally {setBusy(false);}
   }
   async function request(path:string,method:string,body?:unknown) {

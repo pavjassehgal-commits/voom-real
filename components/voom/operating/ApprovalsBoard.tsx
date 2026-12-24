@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- private signed URLs expire and must bypass the public image optimizer */
 
+import { failureText } from "@/lib/voom/failure-text";
 import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
@@ -66,6 +67,7 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
     const gesture = beginHapticGesture(); // synchronous: the click that made this decision
     setBusy(id); setError("");
     const payload = decision === "production" ? { decision, method: changes?.method } : { decision, changes, reviewedAt: items.find((item) => item.id === id)?.updated_at, contentVersion: items.find((item) => item.id === id)?.new_value?.contentVersion };
+    try {
     const response = await fetch(`/api/mara/actions/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const body = await response.json() as { action?: ApprovalItem; error?: string };
     if (body.action) { const action = body.action; setItems((current) => current.map((item) => item.id === id ? action : item)); window.dispatchEvent(new Event("voom:data-changed")); }
@@ -73,26 +75,32 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
     else if (!response.ok || !body.action) setError(body.error ?? "Voom couldn't safely update that action.");
     else setNotices((current) => { const next = { ...current }; delete next[id]; return next; });
     haptic(response.status === 409 ? "warning" : response.ok && body.action ? "success" : "error", gesture);
-    setBusy(null);
     if (response.ok && body.action) onDecision();
     return response.ok && Boolean(body.action);
+    } catch (reason) {
+      setError(failureText(reason, "Voom couldn't safely update that action."));
+      haptic("error", gesture);
+      return false;
+    } finally { setBusy(null); }
   }
   async function produce(id: string) {
     setBusy(id); setError("");
+    try {
     const response = await fetch(`/api/reels/produce/${id}`, { method: "POST" });
     const body = await response.json() as { action?: ApprovalItem; error?: string };
     if (response.ok && body.action) { setItems((current) => current.map((item) => item.id === id ? body.action! : item)); window.dispatchEvent(new Event("voom:data-changed")); }
     else setError(body.error ?? "Voom couldn't produce that Reel safely.");
-    setBusy(null);
+    } catch (reason) { setError(failureText(reason, "Voom couldn't produce that Reel safely.")); } finally { setBusy(null); }
   }
   /** New video job with a fresh idempotency key (regenerate / retry). */
   async function produceVideo(id: string) {
     setBusy(id); setError("");
+    try {
     const response = await fetch(`/api/reels/produce/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: crypto.randomUUID() }) });
     const body = await response.json() as { action?: ApprovalItem; error?: string };
     if (response.ok && body.action) { setItems((current) => current.map((item) => item.id === id ? body.action! : item)); window.dispatchEvent(new Event("voom:data-changed")); }
     else setError(body.error ?? "Voom couldn't start that Reel video safely.");
-    setBusy(null);
+    } catch (reason) { setError(failureText(reason, "Voom couldn't start that Reel video safely.")); } finally { setBusy(null); }
   }
   // Stable identity (the reel card polls with it in an effect) and no
   // re-render churn when the server returns an unchanged action.

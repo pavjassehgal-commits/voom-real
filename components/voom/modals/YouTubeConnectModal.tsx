@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useState } from "react";
 import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
@@ -39,7 +40,7 @@ export function YouTubeConnectModal() {
       if (!response.ok || !value.authorizationUrl) throw new Error(value.error ?? "YouTube connection could not be started.");
       window.location.assign(value.authorizationUrl);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "YouTube connection could not be started.";
+      const message = failureText(cause, "YouTube connection could not be started.");
       setError(message); toast(message, "err"); setBusy(false);
     }
   }

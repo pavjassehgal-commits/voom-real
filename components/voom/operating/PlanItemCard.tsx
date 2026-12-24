@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- private signed URLs expire and must bypass the public image optimizer */
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useEffect, useRef, useState } from "react";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { ExplainedAction, GlassVideo, HoldButton, SlideToConfirm } from "@/components/voom/interaction";
@@ -160,14 +161,13 @@ function InstagramPlanItemCard({
       setMessageTone(result.ok ? "ok" : "error");
       setMessage(result.ok ? result.message ?? "Done." : result.error ?? "Voom couldn't complete that safely.");
       if (result.ok) {
-        const response = await fetch("/api/plan", { cache: "no-store" });
-        const body = await response.json() as { snapshot?: WorkflowSnapshot };
-        if (body.snapshot) onChanged(body.snapshot);
+        // The action is confirmed; failing to redraw the list must not undo that message.
+        await refreshSnapshot();
         window.dispatchEvent(new Event("voom:data-changed"));
       }
-    } catch {
+    } catch (reason) {
       setMessageTone("error");
-      setMessage("Voom couldn't reach the server. Please retry.");
+      setMessage(failureText(reason, "Voom couldn't reach the server. Please retry."));
     }
     setBusy(null);
   }
@@ -426,7 +426,7 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
       requestToken.current = null;
       setNotice(body.message ?? "Video generation started. Nothing was approved or queued.");
       await refresh();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Voom couldn't confirm generation. Retry the same request."); }
+    } catch (reason) { setError(failureText(reason, "Voom couldn't confirm generation. Retry the same request.")); }
     finally { generationInFlight.current = false; setBusy(false); }
   }
 

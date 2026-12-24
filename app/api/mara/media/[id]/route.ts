@@ -13,6 +13,8 @@ import { guardAndReserveMedia, releaseReservationOnFailure, confirmReservation }
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+/** After this long with no answer, a pending video is failed and refunded. */
+const PENDING_VIDEO_LIMIT_MS = 60 * 60_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -31,6 +33,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try { const body = await request.json() as { action?: unknown; prompt?: unknown }; if (typeof body.action === "string") action = body.action; if (typeof body.prompt === "string") prompt = body.prompt.trim(); } catch { /* default */ }
   const admin = createAdminClient();
   const row = owned.row;
+  if (action === "edit" || action === "regenerate") {
+    // One generation is one charge. A generation that already has a credit
+    // record is never reset: that would lose its picture, or buy a second
+    // provider run under the first charge.
+    const funding = await admin.from("voom_credit_ledger").select("status")
+      .eq("owner_user_id", owned.userId).eq("generation_id", String(row.id)).maybeSingle();
+    if (funding.error) return Response.json({ error: "Credit provenance could not be verified." }, { status: 503 });
+    if (funding.data) return Response.json({ error: "Use a new picture or video attempt in Create or Plan. This one was already generated under its own charge, and nothing was changed." }, { status: 409 });
+  }
   if (action === "edit") {
     if (!prompt || prompt.length > 4000) return Response.json({ error: "The media description must be between 1 and 4,000 characters." }, { status: 400 });
     if (row.status === "processing") return Response.json({ error: "Wait for the current generation to finish before editing." }, { status: 409 });
@@ -52,10 +63,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return Response.json({ media: await toMediaView(admin, data) });
   }
   if (action === "regenerate") {
-    const funding=await admin.from('voom_credit_ledger').select('starter_credits_used')
-      .eq('owner_user_id',owned.userId).eq('generation_id',String(row.id)).maybeSingle();
-    if(funding.error) return Response.json({error:'Credit provenance could not be verified.'},{status:503});
-    if(funding.data?.starter_credits_used>0) return Response.json({error:'Use a new picture attempt in Create or Plan. This starter-funded attempt cannot be regenerated under the same charge.'},{status:409});
     const nextStatus = row.media_type === "video" ? "pending_confirmation" : "queued";
     const { data, error } = await admin.from("mara_media_generations").update({ status: nextStatus, provider_job_id: null, storage_path: null, mime_type: null, byte_size: null, completed_at: null, error_code: null }).eq("id", row.id).eq("owner_user_id", owned.userId).select(MEDIA_SELECT).single();
     if (error) return mediaDatabaseError();
@@ -120,6 +127,12 @@ async function runGeneration(admin: ReturnType<typeof createAdminClient>, row: R
     return Response.json({ error: guard.message, code: guard.code, creditsNeeded: guard.credits }, { status });
   }
 
+  // Another request holds this reservation. It owns the provider call and the
+  // credits, so this one neither starts a second run nor releases them.
+  if (guard.reservation.already) {
+    return Response.json({ error: "This is already being created. Wait a moment, then refresh. You won't be charged twice." }, { status: 409 });
+  }
+
   const { data: processing, error } = await admin.from("mara_media_generations").update({ status: "processing", error_code: null }).eq("id", row.id).eq("owner_user_id", ownerId).in("status", ["queued", "pending_confirmation", "failed"]).select(MEDIA_SELECT).maybeSingle();
   if (error) {
     await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
@@ -145,8 +158,11 @@ async function runGeneration(admin: ReturnType<typeof createAdminClient>, row: R
       // Pending video: reservation stays, will settle on completion
       return Response.json({ media: await toMediaView(admin, data) }, { status: 202 });
     }
+    // Stored first, charged second: a picture that is empty or cannot be saved
+    // reaches the catch below and is refunded.
+    const completed = await completeGeneration(admin, processing, ownerId, config.provider, result);
     await confirmReservation(admin, ownerId, generationId).catch(() => null);
-    return completeGeneration(admin, processing, ownerId, config.provider, result);
+    return completed;
   } catch (reason) {
     await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
     const code = reason instanceof MediaError ? reason.code : "unavailable";
@@ -171,11 +187,16 @@ async function pollGeneration(admin: ReturnType<typeof createAdminClient>, row: 
     const config = getMediaConfig(); const result = await createMediaProvider(config).pollVideo(String(row.provider_job_id));
     if (result.kind === "pending") return row;
     const response = await completeGeneration(admin, row, String(row.owner_user_id), config.provider, result);
+    await confirmReservation(admin, String(row.owner_user_id), String(row.id)).catch(() => null);
     const payload = await response.json() as { media: Record<string, unknown> };
     const { data } = await admin.from("mara_media_generations").select(`${MEDIA_SELECT},owner_user_id,provider_job_id`).eq("id", payload.media.id).single();
     return data;
   } catch (reason) {
     const code = reason instanceof MediaError ? reason.code : "unavailable";
+    // A dropped status check says nothing about the video: keep waiting for it.
+    const age = Date.now() - Date.parse(String(row.created_at));
+    if ((code === "unavailable" || code === "rate_limited") && age < PENDING_VIDEO_LIMIT_MS) return row;
+    await releaseReservationOnFailure(admin, String(row.owner_user_id), String(row.id)).catch(() => null);
     const { data } = await admin.from("mara_media_generations").update({ status: "failed", error_code: code }).eq("id", row.id).select(`${MEDIA_SELECT},owner_user_id,provider_job_id`).single();
     return data;
   }

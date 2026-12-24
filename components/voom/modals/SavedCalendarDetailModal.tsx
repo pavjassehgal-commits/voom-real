@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useEffect, useState } from "react";
 import { useModal } from "@/lib/voom/modal";
 import { useVoomState } from "@/lib/voom/store";
@@ -36,7 +37,7 @@ export function SavedCalendarDetailModal({ itemId }: { itemId: string }) {
         if (!response.ok || !body.item) throw new Error(body.error ?? "That calendar item couldn't load.");
         setItem(body.item);
       } catch (reason) {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "That calendar item couldn't load.");
+        if (!controller.signal.aborted) setError(failureText(reason, "That calendar item couldn't load."));
       }
     }
     void load();

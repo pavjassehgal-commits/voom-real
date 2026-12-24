@@ -36,6 +36,7 @@ import { AUTOMATION_MODE_EVENT, storedAutomationMode } from "./automation";
 import { canUseAutomationMode } from "@/lib/billing/plans";
 import { coloursAfterLogo, coloursAfterLogoRemoved, coloursAfterWebsite, withAddedAsset, withAssetText, withoutAsset, type BrandAsset, type BrandAssetText, type BrandPalette } from "@/lib/brand/assets-client";
 import { accountTimezone } from "./timezone";
+import { failureText } from "./failure-text";
 import { LIBRARY_CALENDAR_HREF } from "./library-view";
 import { DEFAULT_FREQ } from "./onboardingData";
 import { applyThemeToDocument, initialTheme, persistTheme, readStoredTheme, subscribeToTheme, themeSnapshot, type ThemeValue } from "./theme";
@@ -262,6 +263,9 @@ interface VoomActions {
   restartOnboarding: () => Promise<void>;
 }
 
+/** A save whose answer never arrived ends like any refused save, so no button waits forever. */
+const lostSave = (reason: unknown) => ({ ok: false as const, error: failureText(reason, "We couldn't save that. Please try again.") });
+
 const StateCtx = createContext<VoomStateValue | null>(null);
 const ActionsCtx = createContext<VoomActions | null>(null);
 
@@ -378,7 +382,7 @@ export function VoomProvider({
   const saveBrandSettings = useCallback<VoomActions["saveBrandSettings"]>(
     async (input) => {
       setState((s) => ({ ...s, settingsSaving: true, settingsError: null }));
-      const result = await saveBrandSettingsAction(input);
+      const result = await saveBrandSettingsAction(input).catch(lostSave);
       if (!result.ok) {
         setState((s) => ({ ...s, settingsSaving: false, settingsError: result.error }));
         return false;
@@ -412,7 +416,7 @@ export function VoomProvider({
   const saveMediaSpend = useCallback<VoomActions["saveMediaSpend"]>(
     async (input) => {
       setState((s) => ({ ...s, settingsSaving: true, settingsError: null }));
-      const result = await saveMediaSpendAction(input);
+      const result = await saveMediaSpendAction(input).catch(lostSave);
       if (!result.ok) {
         setState((s) => ({ ...s, settingsSaving: false, settingsError: result.error }));
         return false;
@@ -631,7 +635,7 @@ export function VoomProvider({
   );
 
   const restartOnboarding = useCallback<VoomActions["restartOnboarding"]>(async () => {
-    const result = await restartOnboardingAction();
+    const result = await restartOnboardingAction().catch(lostSave);
     if (!result.ok) {
       toast(result.error, "err");
       return;

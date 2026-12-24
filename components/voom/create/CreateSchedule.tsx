@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import Link from "next/link";
 import { scheduleReviewedPost } from "@/lib/voom/create-scheduling";
 import { checkSchedule } from "@/lib/voom/schedule-guard";
@@ -77,7 +78,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       window.dispatchEvent(new Event("voom:data-changed"));
       router.push(`/app/content/${draft.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't save that. Please retry.");
+      setError(failureText(reason, "Voom couldn't save that. Please retry."));
       setBusy(null);
     }
   }
@@ -107,7 +108,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
         window.dispatchEvent(new Event("voom:data-changed"));
         open(<UnifiedEditor draftId={draft.id} editor="social" onChanged={() => router.refresh()} />);
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : "Voom couldn't save that time. Please retry.");
+        setError(failureText(reason, "Voom couldn't save that time. Please retry."));
       } finally {
         setBusy(null);
       }
@@ -120,7 +121,7 @@ export function CreateSchedule({ draft, connected, checks }: { draft: CreateDraf
       successChime();
       haptic("success", beginHapticGesture());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't schedule that. Please retry.");
+      setError(failureText(reason, "Voom couldn't schedule that. Please retry."));
     } finally {
       setBusy(null);
     }

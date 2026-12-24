@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn } from "@/components/voom/ui/primitives";
 import { Icon } from "@/components/voom/icons";
@@ -99,7 +100,7 @@ export function GenerationPanel({
       }
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That generation could not be loaded.");
+      setError(failureText(reason, "That generation could not be loaded."));
     }
   }, [statusUrl, onSettled]);
 
@@ -144,7 +145,7 @@ export function GenerationPanel({
       setNotice(body.message ?? "MARA started a new video generation. This can take a few minutes.");
       setUsed(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't start that generation safely.");
+      setError(failureText(reason, "Voom couldn't start that generation safely."));
     } finally {
       setAction(null);
     }
@@ -165,7 +166,7 @@ export function GenerationPanel({
       setNotice(body.message ?? "This video is in use.");
       setUsed(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't record that choice.");
+      setError(failureText(reason, "Voom couldn't record that choice."));
     } finally {
       setAction(null);
     }
@@ -185,7 +186,7 @@ export function GenerationPanel({
       setGeneration(body.generation);
       setNotice(body.message ?? "Generation cancelled.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't cancel that generation.");
+      setError(failureText(reason, "Voom couldn't cancel that generation."));
     } finally {
       setAction(null);
     }

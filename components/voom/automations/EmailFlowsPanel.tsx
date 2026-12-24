@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 
 import { useModal } from "@/lib/voom/modal";
@@ -53,7 +54,7 @@ export function EmailFlowsPanel({ timeZone = "Asia/Dubai" }: { timeZone?: string
       setSchemaReady(body.schemaReady !== false);
       setError(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Your email automations couldn't load.");
+      setError(failureText(reason, "Your email automations couldn't load."));
     }
   }, []);
 

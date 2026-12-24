@@ -273,7 +273,14 @@ async function publish(
   containerId: string,
 ): Promise<FlowOutcome> {
   timeline("media_id_received", { containerId, instagramMediaId: mediaId });
-  await ports.markPublished(item, mediaId, containerId);
+  // The post is live. A dropped database write must not record it as failed:
+  // retry it, then park the item so the next run confirms the same container.
+  for (let attempt = 1; ; attempt++) {
+    try { await ports.markPublished(item, mediaId, containerId); break; } catch {
+      if (attempt < 3) { await ports.sleep(attempt * 500); continue; }
+      return fail(item, ports, timeline, () => (ports.now ? ports.now() : Date.now()), "publish_failed");
+    }
+  }
   timeline("marked_published", { containerId, instagramMediaId: mediaId });
   return { outcome: "published", mediaId };
 }

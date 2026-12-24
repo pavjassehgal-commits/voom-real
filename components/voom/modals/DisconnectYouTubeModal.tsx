@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useState } from "react";
 import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
@@ -22,7 +23,7 @@ export function DisconnectYouTubeModal({ onDisconnected }: { onDisconnected?: ()
       onDisconnected?.();
       close();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "YouTube could not be disconnected.", "err");
+      toast(failureText(cause, "YouTube could not be disconnected."), "err");
       setBusy(false);
     }
   }

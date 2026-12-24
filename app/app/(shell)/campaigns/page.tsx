@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 
 import { useVoomActions } from "@/lib/voom/store";
@@ -47,7 +48,7 @@ export default function CampaignsPage() {
       setTimeZone(body.timeZone ?? "Asia/Dubai");
       setError(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Campaigns couldn't load.");
+      setError(failureText(reason, "Campaigns couldn't load."));
     }
   }, []);
 

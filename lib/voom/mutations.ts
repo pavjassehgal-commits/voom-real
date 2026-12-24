@@ -11,6 +11,7 @@ import { cleanBrandAssets, cleanBrandColours, isOwnBrandAssetPath } from "@/lib/
 import { syncBrandToEmail } from "@/lib/brand/email-sync";
 import { removeUnreferencedBrandAssets } from "@/lib/brand/asset-storage";
 import { onboardingAutomationMode } from "./automation";
+import { businessInputError } from "./business-input";
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import { canGenerateAutomaticMedia, canUseAutomationMode, normalizePlan } from "@/lib/billing/plans";
 import type { BusinessProfileInput, OnboardingInput } from "./types";
@@ -31,6 +32,8 @@ export async function saveOnboarding(input: OnboardingInput): Promise<SaveResult
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Your session has expired. Please log in again." };
 
+  const invalid = businessInputError(input);
+  if (invalid) return { ok: false, error: invalid };
   if (input.setupFlow === "three_screen" && (!input.displayName.trim() || !input.brandName.trim()
     || input.brandDescription.trim().split(/\s+/).filter(Boolean).length < 5 || !input.industry || !input.mainGoal
     || !input.preferredChannels.some(channel => ["Instagram", "TikTok", "LinkedIn", "YouTube"].includes(channel)))) {
@@ -202,13 +205,15 @@ async function saveOnboardingWebsite(ownerId: string, raw: string | undefined): 
 }
 
 export async function saveBrandSettings(input: BusinessProfileInput): Promise<SaveResult> {
-  if (input.planChannelOptOuts !== undefined && (!Array.isArray(input.planChannelOptOuts)
+  if (input?.planChannelOptOuts !== undefined && (!Array.isArray(input.planChannelOptOuts)
     || !input.planChannelExpected || !Array.isArray(input.planChannelExpected.preferred) || !Array.isArray(input.planChannelExpected.optOuts)
     || input.planChannelOptOuts.some((channel) => !["instagram", "tiktok", "youtube", "linkedin"].includes(channel)))) {
     return { ok: false, error: "Those channel preferences are not valid." };
   }
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Your session has expired. Please log in again." };
+  const invalid = businessInputError(input);
+  if (invalid) return { ok: false, error: invalid };
 
   const supabase = await createClient();
 

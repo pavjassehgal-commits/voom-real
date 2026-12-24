@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Btn, Card, Tag } from "@/components/voom/ui/primitives";
@@ -77,7 +78,7 @@ export function PostOnceConnectCard() {
       if (!response.ok || !safeUrl) throw new Error(value.error ?? "Voom couldn't start the TikTok connection.");
       window.location.assign(safeUrl);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't start the TikTok connection.");
+      setError(failureText(reason, "Voom couldn't start the TikTok connection."));
       setBusy(false);
     }
   }

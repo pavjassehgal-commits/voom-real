@@ -84,6 +84,9 @@ function fixture({ plan = 'pro', legacy = false } = {}) {
     async maybeSingle() { const { data, error } = this.execute(); return { data: data?.[0] ?? null, error }; }
     then(resolve, reject) { return Promise.resolve(this.execute()).then(resolve, reject); }
   }
+  // The publishing queue mirrors the recorded jobs, as the real sync does.
+  Object.defineProperty(tables, 'get', { value: (name) => name === 'instagram_publish_queue'
+    ? [...jobs.keys()].map((id) => ({ draft_id: id, owner_user_id: OWNER, status: 'scheduled' })) : Map.prototype.get.call(tables, name) });
   const db = { from: (table) => new Query(table), async rpc(name,args) {
     if (name !== 'schedule_reviewed_instagram_now') return ledger.rpc(name,args);
     const row=rows.find(r=>r.id===args.p_draft_id&&r.owner_user_id===args.p_owner_user_id);

@@ -1,5 +1,6 @@
 'use client';
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BrandAssetsEditor } from '@/components/voom/brand/BrandAssetsEditor';
@@ -116,7 +117,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     } catch (reason) {
       finished.current = false; signingOut.current = false; setBusy(false);
       setSaveState('warn'); setProgress('Sign out did not finish. Your setup is kept here.');
-      setError(reason instanceof Error ? reason.message : 'Sign out failed. Please retry.');
+      setError(failureText(reason, 'Sign out failed. Please retry.'));
     }
   }
   async function readBusiness() {
@@ -194,7 +195,7 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       // remounts the root provider from freshly saved owner/business data follows it.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Remount the root provider from freshly saved owner/business data.
       window.setTimeout(() => window.location.assign('/app/plan'), 2600);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Your first week could not be built. Your setup is saved; retry safely.'); }
+    } catch (reason) { setError(failureText(reason, 'Your first week could not be built. Your setup is saved; retry safely.')); }
     finally { inFlightRef.current = false; setBusy(false); }
   }
   function toggle(key: 'channels' | 'audience' | 'tone', value: string) {

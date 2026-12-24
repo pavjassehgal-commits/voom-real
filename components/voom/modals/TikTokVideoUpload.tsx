@@ -1,4 +1,5 @@
 "use client";
+import { failureText } from "@/lib/voom/failure-text";
 import { useEffect, useRef, useState } from "react";
 import type { Upload } from "tus-js-client";
 import { validTikTokUploadFile } from "@/lib/tiktok/upload-rules";
@@ -27,7 +28,7 @@ export function TikTokVideoUpload({draftId,disabled,onAttached,onBusy}:{
       onAttached(result.draft);setSession(null);fileRef.current=null;setHasFile(false);setPhase("idle");setProgress(100);
       setMessage("Video attached privately. Review and approve separately; nothing was scheduled or published.");
     } catch(e) {
-      if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Attachment could not be confirmed. Check the same upload before retrying.");}
+      if(alive.current){setPhase("paused");setMessage(failureText(e, "Attachment could not be confirmed. Check the same upload before retrying."));}
     }
   }
   async function start(file:File) {
@@ -68,7 +69,7 @@ export function TikTokVideoUpload({draftId,disabled,onAttached,onBusy}:{
       const previous=await upload.findPreviousUploads();
       if(previous.length)upload.resumeFromPreviousUpload(previous[0]);
       if(!alive.current)return;setPhase("uploading");upload.start();
-    } catch(e) {if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Upload could not start. Check its status before retrying.");}}
+    } catch(e) {if(alive.current){setPhase("paused");setMessage(failureText(e, "Upload could not start. Check its status before retrying."));}}
     finally {inFlight.current=false;}
   }
   async function pause() {await uploader.current?.abort(false);if(alive.current){setPhase("paused");setMessage("Upload paused. Resume here, or reselect the same original file after reopening the editor.");}}
@@ -77,7 +78,7 @@ export function TikTokVideoUpload({draftId,disabled,onAttached,onBusy}:{
     try {
       await uploadRequest(draftId,{action:"cancel",uploadId:session.id});
       if(alive.current){setSession(null);fileRef.current=null;setHasFile(false);requestKey.current={fingerprint:"",key:""};setPhase("idle");setProgress(0);setMessage("Upload cancelled. Temporary private bytes will be cleaned up later. Existing attached media was not removed.");}
-    }catch(e){if(alive.current){setPhase("paused");setMessage(e instanceof Error?e.message:"Cancellation is unconfirmed. Check the attachment before retrying.");}}
+    }catch(e){if(alive.current){setPhase("paused");setMessage(failureText(e, "Cancellation is unconfirmed. Check the attachment before retrying."));}}
   }
   return <div className="space-y-2" aria-busy={busy}>
     <input type="file" accept=".mp4,video/mp4" aria-label="Upload TikTok video" disabled={disabled || busy || phase==="loading" || phase==="error"}

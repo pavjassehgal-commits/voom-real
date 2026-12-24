@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getCurrentUser } from "@/lib/voom/server-data";
+import { approvalConflictMessage } from "@/lib/post/approval-safety";
+import { assertPostNotOnInstagram } from "@/lib/post/instagram-lock";
 import { allowedAssetKindsFor, isPostDraftKind, isPostOrigin, postAssetKindForMime, type PostAssetKind, type PostOrigin } from "@/lib/post/core";
 import { POST_ASSET_MAX_BYTES, YOUTUBE_UPLOAD_MAX_BYTES, TIKTOK_MANUAL_UPLOAD_MAX_BYTES, describeAllowedKinds, detectPostAsset, safePostAssetName } from "@/lib/post/asset";
 import {
@@ -44,6 +46,15 @@ function youtubeAttachmentUnconfirmed(requestId: string) {
   // A lost response can hide a committed link. Do not falsely promise that
   // nothing changed or invite a different replacement before owner review.
   return ingestionError("action_required", "Voom couldn't confirm the video attachment. Reload this draft first: the video may already be stored safely. Nothing was published.", 503, requestId);
+}
+
+/** Null when the media may change; otherwise the truthful refusal. */
+async function instagramLock(admin: ReturnType<typeof createAdminClient>, ownerId: string, id: string, requestId: string) {
+  try { await assertPostNotOnInstagram(admin, ownerId, id); return null; } catch (reason) {
+    const conflict = reason instanceof Error ? approvalConflictMessage(reason.message) : null;
+    return conflict ? ingestionError("action_required", conflict, 409, requestId)
+      : ingestionError("db_failure", "Voom couldn't check this post's publishing status. Nothing changed. Please retry.", 503, requestId);
+  }
 }
 
 function diagnostics(requestId: string, file: File, detected: { kind: "image" | "video"; mimeType: string; extension: string }): PostAssetIngestionDiagnostics {
@@ -152,6 +163,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return ingestionError("action_required", `This ${label} needs ${describeAllowedKinds(allowed)}.`, 400, requestId);
   }
 
+  if (!nativeVideo) {
+    const locked = await instagramLock(admin, user.id, id, requestId);
+    if (locked) return locked;
+  }
+
   // The format is deliberately NOT read from the upload: the draft's persisted
   // format is the source of truth, so an upload can never overwrite it.
   // Storage failures retain the safe wording: Voom couldn't store that file safely. Nothing changed.
@@ -230,6 +246,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     if (draft?.kind === "youtube_video" || draft?.kind === "youtube_short") {
       return ingestionError("action_required", "Use Upload video to replace this YouTube video's media safely.", 409, requestId);
     }
+    const locked = draft ? await instagramLock(admin, user.id, id, requestId) : null;
+    if (locked) return locked;
     const storagePath = await deletePostAsset(admin, user.id, id);
     if (storagePath) await removePostAssetObject(admin, user.id, storagePath);
     const post = await getPostDraftForIngestion(admin, user.id, id, "stored");

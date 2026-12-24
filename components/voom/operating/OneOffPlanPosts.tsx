@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
@@ -26,7 +27,7 @@ export function OneOffPlanPosts({ ownerId, timeZone }: { ownerId: string; timeZo
       if (!response.ok || body.ownerId !== ownerId || !Array.isArray(body.items)) throw new Error(body.error ?? "Individual posts could not load. Try again.");
       setState({ ownerId, items: body.items, limited: body.limited === true });
     } catch (reason) {
-      if (attempt === sequence.current) setError(reason instanceof Error ? reason.message : "Individual posts could not load. Try again.");
+      if (attempt === sequence.current) setError(failureText(reason, "Individual posts could not load. Try again."));
     } finally {
       if (attempt === sequence.current) setPending(false);
     }

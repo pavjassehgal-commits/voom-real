@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useState } from "react";
 import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
@@ -19,7 +20,7 @@ export function DisconnectInstagramModal() {
       const value = await response.json() as { error?: string };
       if (!response.ok) throw new Error(value.error ?? "Instagram could not be disconnected.");
       igDisconnect(); window.dispatchEvent(new Event("voom:instagram-changed")); close();
-    } catch (cause) { toast(cause instanceof Error ? cause.message : "Instagram could not be disconnected.", "err"); setBusy(false); }
+    } catch (cause) { toast(failureText(cause, "Instagram could not be disconnected."), "err"); setBusy(false); }
   }
 
   return (

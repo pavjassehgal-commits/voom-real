@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- owner-scoped signed previews */
+import { failureText } from "@/lib/voom/failure-text";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPeriodLabel,weeklyNeedsReview,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
 import type {WorkflowSnapshot} from '@/lib/voom/workflow/read';
@@ -28,7 +29,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       if(!response.ok||body.ownerId!==ownerId||!Array.isArray(body.rows))throw new Error(body.error??'The week could not be read.');
       setPeriod(current=>({today:body.today,until:body.until,timeZone:typeof body.timeZone==='string'?body.timeZone:current.timeZone}));
       setRows(body.rows);setSelection([]);setConfirm(null);setError('');
-    }catch(reason){if(revision===readRevision.current){setError(reason instanceof Error?reason.message:'The week could not be read.');setRows([]);setSelection([]);}}
+    }catch(reason){if(revision===readRevision.current){setError(failureText(reason, 'The week could not be read.'));setRows([]);setSelection([]);}}
     finally{if(revision===readRevision.current)setLoading(false);}
   },[ownerId]);
   const invalidate=useCallback(()=>{readRevision.current++;},[]);
@@ -52,7 +53,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       setResults(value.results);if(!value.results.some((result:WeeklyResult)=>result.state==='unknown'))setPending(null);await load();
       // PlanWorkspace already refreshes on this shared event; don't request it twice.
       window.dispatchEvent(new Event('voom:data-changed'));
-    }catch(reason){setError((reason instanceof Error?reason.message:'The response was interrupted.')+' The request will not be automatically repeated. Refresh to verify each post.');setSelection([]);}
+    }catch(reason){setError((failureText(reason, 'The response was interrupted.'))+' The request will not be automatically repeated. Refresh to verify each post.');setSelection([]);}
     finally{inFlight.current=false;setBusy(false);}
   }
   async function verify(){
@@ -64,7 +65,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
       const response=await fetch('/api/plan/weekly',{method:'POST',headers:{'Content-Type':'application/json','X-VOOM-Owner':ownerId},body:JSON.stringify({action:'status',request:JSON.parse(pending.body)})});
       const value=await response.json();if(!response.ok||value.ownerId!==ownerId||!value.replayed)throw new Error('Status is not yet verified. Review the individual posts before any new request.');
       setResults(value.results);if(!value.results.some((result:WeeklyResult)=>result.state==='unknown'))setPending(null);await load();onChanged();
-    }catch(reason){setError(reason instanceof Error?reason.message:'Status could not be verified.');}
+    }catch(reason){setError(failureText(reason, 'Status could not be verified.'));}
     finally{inFlight.current=false;setBusy(false);}
   }
   return <section id="weekly-review" tabIndex={-1} aria-label="Weekly review" className="mt-3 min-w-0 scroll-mt-20 rounded-[16px] border border-line bg-surface px-4 [&_button]:max-w-full [&_button]:whitespace-normal">

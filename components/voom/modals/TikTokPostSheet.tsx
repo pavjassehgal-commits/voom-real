@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn, Field, Input, Textarea } from "@/components/voom/ui/primitives";
 import { DisabledReason, ErrorNote, GlassVideo, SlideToConfirm, Switch } from "@/components/voom/interaction";
@@ -20,7 +21,7 @@ import {
   type TikTokPostSettings,
 } from "@/lib/tiktok/post-settings";
 import { useVoomState } from "@/lib/voom/store";
-import { EditorScheduleError, editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
+import { editorScheduleInput, editorScheduleInstant } from "@/lib/voom/editor-schedule";
 import { TIKTOK_TITLE_MAX } from "@/lib/tiktok/publishing";
 
 /**
@@ -208,7 +209,7 @@ export function TikTokPostSheet({
       setSchedule(scheduled);
     } catch (reason) {
       if (seq !== loadSeqRef.current) return;
-      setLoadError(reason instanceof Error ? reason.message : "Voom couldn't prepare this TikTok post.");
+      setLoadError(failureText(reason, "Voom couldn't prepare this TikTok post."));
     }
   }, [draftId, timeZone, provider, postOnceAccount]);
 
@@ -291,7 +292,7 @@ export function TikTokPostSheet({
       if (!response.ok) throw new Error(body.error ?? "Voom couldn't save this TikTok post. Nothing was posted.");
       onPosted(body.message ?? "Confirmed. Voom will send this video to TikTok.");
     } catch (reason) {
-      setError(reason instanceof EditorScheduleError || reason instanceof Error ? reason.message : "Voom couldn't save this TikTok post. Nothing was posted.");
+      setError(failureText(reason, "Voom couldn't save this TikTok post. Nothing was posted."));
     } finally {
       setBusy(false);
     }

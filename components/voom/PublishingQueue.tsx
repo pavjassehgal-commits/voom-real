@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { Btn, Card, Chip, Tag } from "@/components/voom/ui/primitives";
@@ -60,7 +61,7 @@ export function PublishingQueue() {
       setState(body);
       setError(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The publishing queue couldn't load.");
+      setError(failureText(reason, "The publishing queue couldn't load."));
     } finally {
       setLoading(false);
     }

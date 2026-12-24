@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
@@ -509,7 +510,7 @@ function AudienceDetail({
       })
       .catch((e) => {
         if (!active) return;
-        setError(e instanceof Error ? e.message : "Couldn't load eligible contacts.");
+        setError(failureText(e, "Couldn't load eligible contacts."));
       });
     return () => { active = false; };
   }, [audience.id, onToast]);

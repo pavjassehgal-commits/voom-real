@@ -15,7 +15,8 @@ import { WORDS_REVIEW_KEY, wordsFingerprint, wordsReviewed } from './words-recei
 const REVIEW_KEY = WORDS_REVIEW_KEY;
 export { wordsFingerprint };
 export class WordsError extends Error {
-  constructor(message: string, public status = 409) { super(message); }
+  status: number;
+  constructor(message: string, status = 409) { super(message); this.status = status; }
 }
 type Row = Record<string, unknown> & {id: string; title: string; content: string; content_version: number; status: string; updated_at: string; kind: string};
 const pairs: Record<string, [string, string]> = {instagram_post:['instagram','post'],story:['instagram','story'],reel:['instagram','reel'],tiktok_video:['tiktok','video'],youtube_short:['youtube','short'],youtube_video:['youtube','video'],linkedin_text:['linkedin','text']};

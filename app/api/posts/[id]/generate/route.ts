@@ -7,6 +7,8 @@ import { getCurrentUser } from "@/lib/voom/server-data";
 import { composePostCaption } from "@/lib/post/core";
 import { withBrandKitRules } from "@/lib/brand/context";
 import { buildPostContextPayload, POST_COPY_SYSTEM_PROMPT, postDraftJsonSchema, postDraftSchema, STORY_VISUAL_SYSTEM_PROMPT, storyVisualJsonSchema, storyVisualSchema } from "@/lib/post/prompt";
+import { approvalConflictMessage } from "@/lib/post/approval-safety";
+import { assertPostNotOnInstagram } from "@/lib/post/instagram-lock";
 import { getPostDraft, loadPostBrandContext, loadPostPlanContext, normalizeMediaBrief, putPostAsset, removePostAssetObject, syncPostToCalendar } from "@/lib/post/server-data";
 import { startPostStudioVideo } from "@/lib/mara/video-service";
 import { estimateMediaCostUsd, normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
@@ -244,6 +246,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const admin = createAdminClient();
   const post = await getPostDraft(admin, user.id, id);
   if (!post) return Response.json({ error: "That post was not found." }, { status: 404 });
+
+  // Checked before any credit or provider call.
+  try { await assertPostNotOnInstagram(admin, user.id, id); } catch (reason) {
+    const conflict = reason instanceof Error ? approvalConflictMessage(reason.message) : null;
+    return Response.json({ error: conflict ?? "Voom couldn't check this post's publishing status. Nothing was charged. Please retry." }, { status: conflict ? 409 : 503 });
+  }
 
   // Regenerating a visual never rewrites the owner's saved copy. The editor
   // also requests this for a first visual added to a manually written draft.

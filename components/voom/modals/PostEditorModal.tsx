@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useModal } from "@/lib/voom/modal";
@@ -156,7 +157,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       applyPost(body.post, preserveEditor);
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That post couldn't load.");
+      setError(failureText(reason, "That post couldn't load."));
     }
   }, [postId, applyPost]);
 
@@ -237,7 +238,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't start that video safely.");
+      setError(failureText(reason, "Voom couldn't start that video safely."));
       setVideoJob(null);
     } finally {
       genInFlightRef.current = false;
@@ -285,7 +286,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       onChanged?.();
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "MARA couldn't create that visual.");
+      setError(failureText(reason, "MARA couldn't create that visual."));
     } finally {
       genInFlightRef.current = false;
       setBusy(null);
@@ -307,7 +308,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     } catch (reason) {
       setConfirmDelete(false);
       window.requestAnimationFrame(() => deleteReturnFocusRef.current?.focus({ preventScroll: true }));
-      setError(reason instanceof Error ? reason.message : "Voom couldn't delete that post. Please retry.");
+      setError(failureText(reason, "Voom couldn't delete that post. Please retry."));
     } finally {
       setBusy(null);
     }
@@ -359,7 +360,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       if (action === "cancel") window.dispatchEvent(new Event("voom:data-changed"));
       onChanged?.();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "That didn't work. Please retry.");
+      setError(failureText(reason, "That didn't work. Please retry."));
     } finally {
       setBusy(null);
     }
@@ -394,7 +395,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       // Re-read saved authority first (keeping typed text), then show why the
       // switch was refused — load() clears errors when it succeeds.
       await load(true);
-      setError(reason instanceof Error ? reason.message : "Voom couldn't switch the picture. Nothing was published; please retry.");
+      setError(failureText(reason, "Voom couldn't switch the picture. Nothing was published; please retry."));
     } finally {
       setBusy(null);
     }
@@ -443,7 +444,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         }
         version = body.post.contentVersion;
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : "Voom couldn't save your changes, so nothing was approved. Please retry.");
+        setError(failureText(reason, "Voom couldn't save your changes, so nothing was approved. Please retry."));
         setBusy(null);
         return;
       }
@@ -821,7 +822,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                         // The timing reason also carries MARA's note when the purpose and the photo do not fit.
                         setNotice(`${body.disclosure ?? "MARA suggested copy. Review it before saving."}${body.visualDescription ? ` MARA saw: ${body.visualDescription}` : ""}${body.suggestion.timingReason ? ` Timing: ${body.suggestion.timingReason}` : ""}`);
                       } catch (reason) {
-                        setError(reason instanceof Error ? reason.message : "MARA couldn't suggest copy.");
+                        setError(failureText(reason, "MARA couldn't suggest copy."));
                       } finally {
                         setBusy(null);
                       }

@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/voom/ui/primitives";
 import type { AccountUnsubscribes, EmailCampaignResults } from "@/lib/voom/email-results";
@@ -43,7 +44,7 @@ export function EmailResultsPanel({ campaignId, refreshKey }: { campaignId: stri
       setData(body);
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Results are temporarily unavailable.");
+      setError(failureText(reason, "Results are temporarily unavailable."));
     }
   }, [campaignId]);
 

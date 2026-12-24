@@ -1,7 +1,7 @@
 import { retryDeadlock } from "@/lib/db/retry-deadlock";
 import "server-only";
 import { automaticPublishExpired } from "@/lib/voom/schedule-policy";
-import { approvalErrorCode } from "./approval-safety";
+import { approvalErrorCode, POST_ALREADY_PUBLISHED, POST_MEDIA_UNPUBLISHABLE, POST_PUBLISHING } from "./approval-safety";
 
 import { createHash } from "node:crypto";
 import { IngestionFailure, type IngestionStage, logIngestionStage, type IngestionLogContext } from "@/lib/media/ingestion-error";
@@ -16,7 +16,8 @@ import { persistUploadedPostAsset, PostAssetPersistError } from "./asset-persist
 import { countPostOnceMediaHolds, postOnceTikTokDraftLocks } from "@/lib/postonce/in-flight";
 import { brandKitPromptContext, loadBrandContext } from "@/lib/brand/context";
 import type { PostBrandContext } from "./prompt";
-import { cancelPublishItem, enqueuePublishItem, getQueueItemForDraft } from "@/lib/instagram/publish-queue";
+import { assertPostNotOnInstagram } from "./instagram-lock";
+import { cancelPublishItem, enqueuePublishItem, getQueueItemForDraft, mayAlreadyBeOnInstagram } from "@/lib/instagram/publish-queue";
 import { isPublishableMime, publishMediaKindForMime, truncateCaption, type PublishMediaKind } from "@/lib/instagram/publishing";
 
 export const POST_ASSET_BUCKET = "mara-media";
@@ -293,6 +294,7 @@ export async function savePostDraft(admin: AdminClient, ownerId: string, draftId
   const existing = await getPostDraft(admin, ownerId, draftId);
   if (!existing) return null;
   if (expectedContentVersion !== undefined && existing.contentVersion !== expectedContentVersion) throw new Error(APPROVAL_CONTENT_CHANGED);
+  await assertPostNotOnInstagram(admin, ownerId, draftId);
   const concept = input.concept !== undefined ? input.concept.trim().slice(0, 160) : existing.concept;
   if (!concept) throw new Error("post_concept_required");
   const caption = input.caption !== undefined ? input.caption : existing.caption;
@@ -426,16 +428,30 @@ function normalizeFormatInput(value: unknown): PostFormat {
   return value === "4:5" || value === "9:16" ? value : "1:1";
 }
 
+/** Stops the publishing job, or throws the truthful reason it cannot be stopped. */
+async function stopPublishing(admin: AdminClient, ownerId: string, draftId: string): Promise<{ heldSubmission: boolean }> {
+  const cancelled = await cancelPublishItem(admin, ownerId, draftId);
+  const row = await getQueueItemForDraft(admin, ownerId, draftId);
+  if (row?.status === "published" || row?.instagram_media_id) throw new Error(POST_ALREADY_PUBLISHED);
+  if (row?.status === "publishing") throw new Error(POST_PUBLISHING);
+  if (!cancelled && row && row.status !== "cancelled") throw new Error("post_cancel_unconfirmed");
+  return { heldSubmission: mayAlreadyBeOnInstagram(row) };
+}
+
 /**
- * Cancels an approved item's schedule mirror: removes the calendar row and
- * cancels the queue row. Published or in-flight items are never cancelled by
- * the queue function. The draft row itself is untouched.
+ * Cancels an approved item's schedule. The queue row is stopped FIRST, in one
+ * atomic update, so a post the worker already took (or finished) is reported
+ * as such and nothing else is touched. Only then is the calendar row removed.
+ * `heldSubmission` means publishing is stopped but Instagram may already have
+ * the post; its submission id is kept so it can never be sent again.
+ * The draft row itself is untouched.
  */
-export async function cancelPostSchedule(admin: AdminClient, ownerId: string, draftId: string): Promise<void> {
+export async function cancelPostSchedule(admin: AdminClient, ownerId: string, draftId: string): Promise<{ heldSubmission: boolean }> {
+  const stopped = await stopPublishing(admin, ownerId, draftId);
   const { data: existing } = await admin.from("content_calendar_items").select("id")
     .eq("owner_user_id", ownerId).eq("source_draft_id", draftId).maybeSingle();
   if (existing?.id) await admin.from("content_calendar_items").delete().eq("owner_user_id", ownerId).eq("id", existing.id);
-  await cancelPublishItem(admin, ownerId, draftId).catch(() => false);
+  return stopped;
 }
 
 /**
@@ -459,7 +475,7 @@ export async function setPostAssetOrigin(
 
 export type DeletePostResult =
   | { ok: true }
-  | { ok: false; reason: "not_found" | "publishing" | "published" | "tiktok_in_flight" | "tiktok_published" };
+  | { ok: false; reason: "not_found" | "publishing" | "published" | "instagram_unconfirmed" | "tiktok_in_flight" | "tiktok_published" };
 
 /**
  * Permanently deletes a post the user owns. Refuses while Instagram is
@@ -478,6 +494,8 @@ export async function deletePostDraft(admin: AdminClient, ownerId: string, draft
   const queued = await getQueueItemForDraft(admin, ownerId, draftId);
   if (queued?.status === "publishing") return { ok: false, reason: "publishing" };
   if (queued?.status === "published") return { ok: false, reason: "published" };
+  // Still being confirmed with Instagram: its record must outlive the answer.
+  if (queued?.status === "scheduled" && mayAlreadyBeOnInstagram(queued)) return { ok: false, reason: "instagram_unconfirmed" };
   // A PostOnce send that may have reached TikTok (migration 0097) keeps the
   // whole post: refused BEFORE the calendar row or anything else is touched
   // (the database would refuse the draft delete anyway, but only after the
@@ -485,12 +503,26 @@ export async function deletePostDraft(admin: AdminClient, ownerId: string, draft
   const postOnce = (await postOnceTikTokDraftLocks(admin, ownerId, [draftId])).get(draftId);
   if (postOnce === "published") return { ok: false, reason: "tiktok_published" };
   if (postOnce) return { ok: false, reason: "tiktok_in_flight" };
-  await cancelPostSchedule(admin, ownerId, draftId);
+  const { data: calendar } = await admin.from("content_calendar_items").select("id")
+    .eq("owner_user_id", ownerId).eq("source_draft_id", draftId).maybeSingle();
+  if (calendar?.id) await admin.from("content_calendar_items").delete().eq("owner_user_id", ownerId).eq("id", calendar.id);
+  // Throws if the worker took the post meanwhile: the draft then stays.
+  if (queued) await stopPublishing(admin, ownerId, draftId);
   const storagePath = await deletePostAsset(admin, ownerId, draftId);
   if (storagePath) await removePostAssetObject(admin, ownerId, storagePath);
   const { error } = await admin.from("mara_drafts").delete().eq("owner_user_id", ownerId).eq("id", draftId);
   if (error) throw new Error("post_delete_failed");
   return { ok: true };
+}
+
+/**
+ * Instagram refused the previous media outright (container_error), so that
+ * submission can never become a post. Its id is cleared, otherwise the owner's
+ * replacement picture could never be approved.
+ */
+async function clearRejectedSubmission(admin: AdminClient, ownerId: string, draftId: string): Promise<void> {
+  const row = await getQueueItemForDraft(admin, ownerId, draftId);
+  if (row?.status === "failed" && row.container_id && !mayAlreadyBeOnInstagram(row)) await cancelPublishItem(admin, ownerId, draftId);
 }
 
 /** Approves a post. Approval saves state only; nothing is published. */
@@ -508,6 +540,13 @@ export async function approvePostDraft(admin: AdminClient, ownerId: string, draf
 }): Promise<PostView | null> {
   const expected = options?.expectedContentVersion;
   if (!Number.isSafeInteger(expected) || Number(expected) < 1) throw new Error(APPROVAL_CONTENT_CHANGED);
+  if (options.approvalOrigin !== "autopilot") {
+    // Instagram accepts JPEG, PNG and MP4 only. Approving anything else used to
+    // succeed and then never publish.
+    const asset = await loadAssetRow(admin, ownerId, draftId);
+    if (typeof asset?.mime_type === "string" && asset.mime_type && !isPublishableMime(asset.mime_type)) throw new Error(POST_MEDIA_UNPUBLISHABLE);
+    await clearRejectedSubmission(admin, ownerId, draftId);
+  }
   const { error } = options.approvalOrigin === "autopilot" ? await admin.rpc("approve_autopilot_media_post", {
     p_owner: ownerId, p_draft: draftId, p_version: expected,
   }) : options.weeklyReview ? await admin.rpc("approve_weekly_reviewed_post", {
@@ -518,7 +557,12 @@ export async function approvePostDraft(admin: AdminClient, ownerId: string, draf
     p_origin: options?.approvalOrigin ?? "user", p_action_id: options?.actionId ?? null,
     p_campaign_action_id: options?.campaignActionId ?? null,
   });
-  if (error) throw new Error(approvalErrorCode(error.message));
+  if (error) {
+    const code = approvalErrorCode(error.message);
+    // Name the real reason when it is that Instagram has, or may have, the post.
+    if (code === "approval_invalid_state") await assertPostNotOnInstagram(admin, ownerId, draftId);
+    throw new Error(code);
+  }
   // Idempotent synchronization is safe to retry at the SAME reviewed version.
   const view = await syncPostToCalendar(admin, ownerId, draftId);
   if (!view || view.status !== "approved" || view.contentVersion !== expected) throw new Error(APPROVAL_CONTENT_CHANGED);

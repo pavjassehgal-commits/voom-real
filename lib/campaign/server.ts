@@ -1411,10 +1411,17 @@ export async function decideCampaignAction(
   } else {
     if (!action.draft_id) return { ok: false, blockers: ["That Instagram draft was not found."] };
     if (decision === "reject") {
+      // Stopped first: a live or in-flight post keeps its approval record.
+      await cancelPublishItem(admin, ownerId, action.draft_id);
+      const { data: job, error: jobError } = await admin.from("instagram_publish_queue").select("status")
+        .eq("owner_user_id", ownerId).eq("draft_id", action.draft_id).maybeSingle();
+      if (jobError) throw new Error("campaign_action_decision_failed");
+      if (job?.status === "published" || job?.status === "publishing") {
+        return { ok: false, blockers: [job.status === "published" ? "This post is already on Instagram, so it can't be rejected." : "Instagram is publishing this post right now, so it can't be rejected."] };
+      }
       const { error: rejectError } = await admin.from("mara_drafts").update({ status: "rejected" })
         .eq("owner_user_id", ownerId).eq("id", action.draft_id);
       if (rejectError) throw new Error("campaign_action_decision_failed");
-      await cancelPublishItem(admin, ownerId, action.draft_id).catch(() => false);
       await admin.from("content_calendar_items").delete()
         .eq("owner_user_id", ownerId).eq("source_draft_id", action.draft_id);
       await admin.from("voom_campaign_actions").update({ status: "skipped" })

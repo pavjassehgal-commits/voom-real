@@ -14,7 +14,7 @@ async function handle(request: Request, params: Promise<{id:string}>, mutate: bo
   try {
     const admin=createAdminClient();
     if(!mutate) return Response.json({ownerId:user.id,words:await readPlanWords(admin,user.id,id)},{headers:{'Cache-Control':'no-store'}});
-    const parsed=wordsRequestSchema.safeParse(await request.json());
+    const parsed=wordsRequestSchema.safeParse(await request.json().catch(()=>null));
     if(!parsed.success) return Response.json({error:'Check the words, instruction and saved version.'},{status:400});
     if((parsed.data.action==='suggest'||parsed.data.action==='image') && !await consumeAiRateLimit(user.id,parsed.data.action==='suggest'?'post_suggest':'post_generate')) return rateLimitedResponse();
     return Response.json({ownerId:user.id,...await actOnPlanWords(admin,user.id,id,parsed.data)},{headers:{'Cache-Control':'no-store'}});

@@ -13,7 +13,7 @@ async function handle(request:Request,mutate:boolean){
   try{
     const admin=createAdminClient();
     if(!mutate)return Response.json({ownerId:user.id,...await loadWeeklyReview(admin,user.id)},{headers:{'Cache-Control':'no-store'}});
-    const raw=await request.json();
+    const raw=await request.json().catch(()=>null);
     if(raw?.action==='status'){
       const status=weeklyRequestSchema.safeParse(raw.request);
       if(!status.success)return Response.json({error:'Invalid request status query.'},{status:400});
@@ -23,7 +23,7 @@ async function handle(request:Request,mutate:boolean){
     if(!parsed.success)return Response.json({error:'Review the selected versions and confirm the exact picture cost.'},{status:400});
     if(!await consumeAiRateLimit(user.id,parsed.data.action==='pictures'?'post_generate':'post_suggest'))return rateLimitedResponse();
     return Response.json({ownerId:user.id,...await executeWeeklyReview(admin,user.id,parsed.data)},{headers:{'Cache-Control':'no-store'}});
-  }catch(reason){return Response.json({error:reason instanceof Error?reason.message:'The request could not finish. Refresh and verify; do not automatically retry paid operations.'},{status:reason instanceof WordsError?reason.status:503});}
+  }catch(reason){return Response.json({error:reason instanceof WordsError?reason.message:'The request could not finish. Refresh and verify; do not automatically retry paid operations.'},{status:reason instanceof WordsError?reason.status:503});}
 }
 export async function GET(request:Request){return handle(request,false);}
 export async function POST(request:Request){return handle(request,true);}

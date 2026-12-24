@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -84,7 +85,7 @@ export function MakeOnePost({ youtube, initialKind = "instagram_post", unavailab
       window.dispatchEvent(new Event("voom:data-changed"));
       openEditor(current.id, kind);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't save that draft. Try again; it won't be saved twice.");
+      setError(failureText(reason, "Voom couldn't save that draft. Try again; it won't be saved twice."));
     } finally {
       setBusy(null);
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useState } from "react";
 import { useVoomActions } from "@/lib/voom/store";
 import { useModal } from "@/lib/voom/modal";
@@ -38,7 +39,7 @@ export function TikTokConnectModal() {
       if (!response.ok || !value.authorizationUrl) throw new Error(value.error ?? "TikTok connection could not be started.");
       window.location.assign(value.authorizationUrl);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "TikTok connection could not be started.";
+      const message = failureText(cause, "TikTok connection could not be started.");
       setError(message); toast(message, "err"); setBusy(false);
     }
   }

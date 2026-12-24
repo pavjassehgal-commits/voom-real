@@ -1,5 +1,6 @@
 'use client';
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FORM } from '@/components/voom/redesign/ui';
 import { DisabledReason, ErrorNote, HoldButton } from '@/components/voom/interaction';
@@ -60,7 +61,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
         const latest=await fetch('/api/plan',{cache:'no-store'});
         const value=await latest.json();if(latest.ok&&value.snapshot)onChanged(value.snapshot);
       }
-    }catch(reason){setError(reason instanceof Error?reason.message:'That request failed. Your saved words and edits are kept.');}
+    }catch(reason){setError(failureText(reason, 'That request failed. Your saved words and edits are kept.'));}
     finally{setBusy(false);}
   },[baseVersion,endpoint,form,instruction,onChanged,ownerId,saved]);
   useEffect(()=>{
@@ -79,7 +80,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       const body=await response.json();
       if(!response.ok||body.ownerId!==ownerId||!body.words)throw new Error(body.error??'Saved words could not load.');
       setSaved(body.words);setForm(wordsForm(body.words));setBaseVersion(body.words.version);setProposal(null);setError('');
-    }catch(reason){setError(reason instanceof Error?reason.message:'Your typing is kept; retry loading the saved words.');}
+    }catch(reason){setError(failureText(reason, 'Your typing is kept; retry loading the saved words.'));}
     finally{setBusy(false);}
   }
   if(protectedItem)return <li className="min-w-0 list-none space-y-4"><PlanCaption text={item.caption}/><ul><PlanItemCard preview item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul></li>;

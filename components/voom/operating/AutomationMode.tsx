@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useRouter } from "next/navigation";
 import { beginHapticGesture, haptic } from "@/lib/voom/haptics";
 import { useState } from "react";
@@ -79,6 +80,7 @@ export function AutomationMode({
     setBusy(true);
     setSaving(next);
     setError("");
+    try {
     const response = await fetch("/api/automation-mode", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -94,8 +96,13 @@ export function AutomationMode({
       router.refresh();
     }
     haptic(response.ok ? "success" : "error", gesture);
-    setBusy(false);
-    setSaving(null);
+    } catch (reason) {
+      setError(failureText(reason, "Voom couldn't save that mode."));
+      haptic("error", gesture);
+    } finally {
+      setBusy(false);
+      setSaving(null);
+    }
   }
 
   const locked = AUTOMATION_MODES.filter((value) => !isModeAllowed(value));

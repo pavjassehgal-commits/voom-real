@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useVoomState } from "@/lib/voom/store";
@@ -48,7 +49,7 @@ export function NotificationsModal() {
       setError("");
     } catch (reason) {
       if (ticket !== generation.current) return;
-      setError(reason instanceof Error ? reason.message : "Notifications couldn't load. Please retry.");
+      setError(failureText(reason, "Notifications couldn't load. Please retry."));
       setModel(null);
     } finally { clearTimeout(timer); }
   }, [ownerId]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
 import { ErrorNote, GlassVideo } from "@/components/voom/interaction";
@@ -105,7 +106,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       setPrivacy(body.draft.privacy ?? "");
       setSynthetic(typeof body.draft.containsSyntheticMedia === "boolean" ? String(body.draft.containsSyntheticMedia) : "");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't load that content.");
+      setError(failureText(reason, "Voom couldn't load that content."));
     }
   }, [draftId, timeZone]);
 
@@ -153,7 +154,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
       window.dispatchEvent(new Event("voom:data-changed"));
       return true;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Voom couldn't save that content.");
+      setError(failureText(reason, "Voom couldn't save that content."));
       return false;
     } finally {
       setBusy(false);
@@ -266,7 +267,7 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
     try {
       editorScheduleInstant(schedule, timeZone, draft.scheduledAt);
     } catch (reason) {
-      youtubeScheduleError = reason instanceof Error ? reason.message : "Choose a valid date and time.";
+      youtubeScheduleError = failureText(reason, "Choose a valid date and time.");
     }
   }
   const nextStep = socialEditorNextStep({

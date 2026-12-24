@@ -1,5 +1,6 @@
 'use client';
 
+import { failureText } from "@/lib/voom/failure-text";
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {BTN, FORM} from '@/components/voom/redesign/ui';
 import {cx} from '@/lib/voom/cx';
@@ -34,7 +35,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
       if (!response.ok || body.ownerId !== ownerId) throw new Error(body.error ?? 'The weekly note could not load.');
       setSaved(body); setNote(body.note); setExpanded(false);
     } catch (reason) {
-      if (alive.current) { setError(reason instanceof Error ? reason.message : 'The weekly note could not load.'); setExpanded(true); }
+      if (alive.current) { setError(failureText(reason, 'The weekly note could not load.')); setExpanded(true); }
     } finally { if (alive.current) setBusy(false); }
   }, [ownerId]);
   useEffect(() => {
@@ -58,7 +59,7 @@ export function PlanWeeklyNote({ownerId, week, initial = null, onReady, onStatus
       if (!alive.current) return;
       if (!response.ok || body.ownerId !== ownerId) throw new Error(body.error ?? 'Your note could not be saved. Your typing is kept.');
       setSaved(body); setNote(body.note); setMessage('Weekly note saved.'); setExpanded(false);
-    } catch (reason) { if (alive.current) setError(reason instanceof Error ? reason.message : 'Your note could not be saved.'); }
+    } catch (reason) { if (alive.current) setError(failureText(reason, 'Your note could not be saved.')); }
     finally { if (alive.current) setBusy(false); }
   }
 

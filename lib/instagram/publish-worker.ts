@@ -121,6 +121,17 @@ export async function runInstagramPublishing(deps: WorkerDeps = {}): Promise<Pub
       else result.failed += 1;
       result.results.push({ id: row.id, outcome: outcome.outcome, code: outcome.code });
     } catch {
+      if (item.containerId) {
+        // Instagram may have this post. Leave the claim in place: after it goes
+        // stale the same container is checked again, never sent a second time.
+        timeline("retry_scheduled", {
+          itemId: row.id, ownerUserId: row.owner_user_id, draftId: row.draft_id,
+          mediaKind: row.media_kind, attempt: row.attempts, code: "publish_failed",
+        });
+        result.retrying += 1;
+        result.results.push({ id: row.id, outcome: "retrying", code: "publish_failed" });
+        continue;
+      }
       await failPublishItem(db, row.id, row.owner_user_id, {
         code: "publish_unknown_error",
         message: "Instagram publishing did not complete. Please review this item.",

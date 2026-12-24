@@ -1,5 +1,6 @@
 "use client";
 
+import { failureText } from "@/lib/voom/failure-text";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useModal } from "@/lib/voom/modal";
@@ -117,7 +118,7 @@ function YouTubePageContent() {
       setSettingsMessage("Defaults saved. They fill gaps for items with no explicit declaration — Voom never guesses on its own.");
       await load();
     } catch (cause) {
-      setSettingsMessage(cause instanceof Error ? cause.message : "Could not save those defaults.");
+      setSettingsMessage(failureText(cause, "Could not save those defaults."));
     } finally {
       setSettingsBusy(false);
     }
