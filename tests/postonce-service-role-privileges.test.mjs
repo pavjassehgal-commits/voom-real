@@ -47,6 +47,9 @@ const SET_PRODUCTION_DEFAULTS = `
   alter default privileges in schema public grant all on sequences to postgres;
   alter default privileges in schema public grant execute on functions to postgres;`;
 
+/** Tables the server may add to but must never read, change or empty: proven under Production's defaults below. */
+const WRITE_ONLY = new Set(['admin_audit_events']);
+
 const strip = (sql) => sql.replace(/--[^\n]*/g, '');
 const migrationFiles = () => readdirSync(MIGRATIONS_DIR).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
 const read = (f) => strip(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8')).toLowerCase().replace(/\s+/g, ' ');
@@ -93,6 +96,12 @@ test('every restricted-era PostOnce table revokes client roles and is read by th
       const granted = new RegExp(`grant ${priv}(\\s*\\([^)]*\\))? on (table )?public\\.${use.table} to service_role`).test(all)
         || new RegExp(`grant all on (table )?public\\.${use.table} to service_role`).test(all)
         || new RegExp(`grant [a-z, ]*\\b${priv}\\b[a-z, ]* on (table )?public\\.${use.table} to service_role`).test(all);
+      if (WRITE_ONLY.has(use.table)) {
+        assert.deepEqual(use.ops, ['insert'], `${use.where} may only add to ${use.table}, without reading it back`);
+        assert.doesNotMatch(all, new RegExp(`grant (?!insert on )[a-z, ()_]* on (table )?public\\.${use.table} to`), `${use.table} stays write-only`);
+        if (!granted) missing.push(`${use.where} ${op} ${use.table}`);
+        continue;
+      }
       // Every direct write must also read back (RETURNING / filters) under SELECT.
       const readable = priv === 'select' || new RegExp(`grant all on (table )?public\\.${use.table} to service_role`).test(all) || new RegExp(`grant select on (table )?public\\.${use.table} to service_role`).test(all);
       if (!granted || !readable) missing.push(`${use.where} ${op} ${use.table}`);
@@ -299,4 +308,20 @@ test('anon, authenticated and PUBLIC gain nothing; owner reads stay tenant-isola
     union all select p.proname::text, p.proacl::text from pg_proc p where p.pronamespace='public'::regnamespace and p.proname ~ 'postonce'`)).rows
     .filter((r) => /(^|[{,])=/.test(r.v ?? ''));
   assert.deepEqual(publicEntries, [], 'PUBLIC holds nothing');
+});
+
+test('the admin audit log can be added to but not read, changed or emptied by the server, under Production defaults', async () => {
+  const { recordAdminAuditEvent } = await import('../lib/admin/audit.ts');
+  const count = async () => (await h.db.query('select count(*)::int n from public.admin_audit_events')).rows[0].n;
+  const before = await count();
+  await asRole('service_role', async () => {
+    await recordAdminAuditEvent({ from: (table) => ({ insert: async (row) => {
+      const keys = Object.keys(row), values = keys.map((k) => (row[k] && typeof row[k] === 'object' ? JSON.stringify(row[k]) : row[k]));
+      try { await h.db.query(`insert into public.${table}(${keys.join(',')}) values(${keys.map((_, i) => '$' + (i + 1)).join(',')})`, values); return { error: null }; } catch (error) { return { error }; }
+    } }) }, { actorUserId: A.id, action: 'admin.section.view', result: 'granted', requestId: randomUUID() });
+    for (const sql of ['select * from public.admin_audit_events', "update public.admin_audit_events set reason = 'x'", 'delete from public.admin_audit_events', 'truncate public.admin_audit_events']) {
+      assert.equal(await codeOf(h.db.query(sql)), '42501', sql);
+    }
+  });
+  assert.equal(await count(), before + 1);
 });

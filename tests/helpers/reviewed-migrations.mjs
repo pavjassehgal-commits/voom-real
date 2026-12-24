@@ -116,6 +116,11 @@ export const REVIEWED_MIGRATIONS = {
   "0116_video_planning_recovery.sql": "64737cd38d7af6c6e00a2c22bd03012b0874b21837388b65311baa8caba3c393",
   "0117_account_storage_erasure.sql": "2f19f1022c7d1e4024c5420a17d67e84f3b9273e05a5da6a7a97831d39df43f0",
   "0118_live_session_required.sql": "65f6c42e55aeed6a1ac83c45b605dceda108568b1ced1b82efaec7e144a56d6a",
+  // Admin console.
+  "0119_admin_control_plane.sql": "e0c354ab8b9fa3c2e69de6ef374202c00c55808acadd45e66075ceb84ee5c79e",
+  "0120_admin_invitations.sql": "a2d6846b4c055a8c2d664f288d131a0fff1d756acff070d7d164839b14fef4b0",
+  "0121_admin_audit_denial_throttle.sql": "bfefe4f834ac54391e2ae329260b34c2f57309b3f07c1fffb247bc67ba57812a",
+  "0122_admin_operator_and_worker_history.sql": "d36ac8c4782cb08a3d7ccca4cc3d960afc4862c01349d2e65b3159f1a5f0f753",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */
