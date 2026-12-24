@@ -45,8 +45,16 @@ for(const editorOnly of [false,true])test(`Wave 0 staging follow-up (${editorOnl
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1cAAAAASUVORK5CYII=','base64');
   const violations=[], external=[], unexpected=[], errors=[];
   const directory=await mkdtemp(path.join(tmpdir(),'voom-followup-'));
-  t.after(()=>rm(directory,{recursive:true,force:true}));await mkdir(path.join(directory,'home'));
-  const server=createServer(async(req,res)=>{
+  // One ordered cleanup: a failed step here must never leave Chrome or the server running.
+  let server,browser;
+  t.after(async()=>{
+    try{await browser?.close();}finally{
+      if(server?.listening)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+      await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+    }
+  });
+  await mkdir(path.join(directory,'home'));
+  server=createServer(async(req,res)=>{
     const reply=(body,status=200,type='application/json')=>{res.writeHead(status,{'Content-Type':type});res.end(body);};
     if(req.url==='/image.png')return reply(png,200,'image/png');
     if(req.url==='/bundle.js')return reply(bundle,200,'text/javascript');
@@ -90,13 +98,11 @@ for(const editorOnly of [false,true])test(`Wave 0 staging follow-up (${editorOnl
   });
   // A denied local bind/launch is reported once, never retried or replaced with hosted infrastructure.
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin=`http://127.0.0.1:${server.address().port}`;
-  const browser=await puppeteer.launch({executablePath:CHROME,headless:true,timeout:20000,
+  browser=await puppeteer.launch({executablePath:CHROME,headless:true,timeout:20000,
     userDataDir:path.join(directory,'profile'),env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:path.join(directory,'home'),TMPDIR:directory},
     args:['--no-sandbox','--disable-background-networking','--disable-component-update','--disable-sync','--no-first-run','--disable-extensions',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-  t.after(()=>browser.close());
   async function page(){
     const page=await browser.newPage();await page.setRequestInterception(true);
     page.on('request',req=>{if(req.url().startsWith(origin+'/')||req.url().startsWith('data:')||req.url().startsWith('blob:'))void req.continue();

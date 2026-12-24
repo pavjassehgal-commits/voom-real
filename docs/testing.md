@@ -20,7 +20,7 @@ mkdir -p ~/voom-pg17 && cd ~/voom-pg17 && npm init -y && npm install embedded-po
 VOOM_PG17_PREFIX=~/voom-pg17 npm run test:all
 ```
 
-This runs every file, six at a time, and fails if any test fails **or is skipped**. Use `VOOM_TEST_LANES=3` on a slower machine. To run matching files only, add part of a name: `npm run test:all -- calendar onboarding`.
+This runs every file, six at a time, and fails if any test fails **or is skipped**. A file that runs longer than 10 minutes is stopped and reported as a failure. Use `VOOM_TEST_LANES=3` on a slower machine. To run matching files only, add part of a name: `npm run test:all -- calendar onboarding`.
 
 `npm test` still works without PostgreSQL, but skips those 17 tests.
 

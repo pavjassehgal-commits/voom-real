@@ -141,11 +141,18 @@ test('Studio real browser: cancelled state survives save, reload and navigation;
   unexpected.push(req.url);reply('{}','application/json',404);
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- t.after(()=>new Promise(resolve=>server.close(resolve)));
- const directory=await mkdtemp(path.join(tmpdir(),'voom-studio-'));t.after(()=>rm(directory,{recursive:true,force:true}));
- const browser=await puppeteer.launch({executablePath:CHROME,headless:true,
+ // One ordered cleanup: a failed step here must never leave Chrome or the server running.
+ let browser,directory;
+ t.after(async()=>{
+  try{await browser?.close();}finally{
+   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+   if(directory)await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+  }
+ });
+ directory=await mkdtemp(path.join(tmpdir(),'voom-studio-'));
+ browser=await puppeteer.launch({executablePath:CHROME,headless:true,
   timeout:20000,userDataDir:path.join(directory,'profile'),args:['--no-sandbox','--disable-background-networking','--disable-extensions']});
- t.after(()=>browser.close());const tab=await browser.newPage(),errors=[],external=[],violations=[];
+ const tab=await browser.newPage(),errors=[],external=[],violations=[];
  tab.on('pageerror',e=>errors.push(e.message));await tab.setRequestInterception(true);
  const origin=`http://127.0.0.1:${server.address().port}`;
  tab.on('request',r=>{if(r.url().startsWith(origin+'/')||isInlineSvgImage(r.url(),r.resourceType()))void r.continue();else{external.push(r.url());void r.abort();}});

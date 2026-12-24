@@ -120,7 +120,7 @@ before(async () => {
   }
   origin = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => server?.listening ? new Promise((resolve) => server.close(resolve)) : undefined);
+after(() => server?.listening ? new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) : undefined);
 
 function page() {
   const bundle = buildClientBundle(`
