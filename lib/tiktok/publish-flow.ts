@@ -33,6 +33,7 @@
  * evidence) never claim success — reconciliation reads the official status.
  */
 
+import { isTemporaryFailure } from "../voom/temporary-failure.ts";
 import {
   type ChunkUploadResult,
   TikTokApiError,
@@ -240,7 +241,7 @@ export async function runTikTokPublishFlow(
   try {
     connection = await ports.loadConnection(item.ownerUserId);
   } catch {
-    connection = null;
+    return fail("connection_unavailable", TIKTOK_PUBLISH_FAILURES.connection_unavailable.message);
   }
   if (!connection || connection.status !== "connected") return fail("not_connected", "Connect TikTok to publish");
   if (!hasPublishPermission(connection.scopes)) return fail("permission_required", "The connected TikTok account is missing the video.publish permission");
@@ -248,7 +249,8 @@ export async function runTikTokPublishFlow(
   let credentials: { openId: string; accessToken: string };
   try {
     credentials = await ports.loadCredentials(item.ownerUserId);
-  } catch {
+  } catch (cause) {
+    if (isTemporaryFailure(cause)) return fail("connection_unavailable", TIKTOK_PUBLISH_FAILURES.connection_unavailable.message);
     return fail("not_connected", "TikTok credentials are unavailable");
   }
 
@@ -477,7 +479,9 @@ async function collectProviderEvidence(
   let credentials: { openId: string; accessToken: string };
   try {
     credentials = await ports.loadCredentials(item.ownerUserId);
-  } catch {
+  } catch (cause) {
+    // The video is already with TikTok: a passing error leaves its row as it is.
+    if (isTemporaryFailure(cause)) return { outcome: "retrying", code: "evidence_read_failed", message: "Could not check the TikTok connection; the next claim retries" };
     await ports
       .markFailed(item, { code: "tiktok_not_connected", message: "TikTok credentials are unavailable", status: "failed", retryAt: null })
       .catch(() => {});

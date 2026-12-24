@@ -1,5 +1,6 @@
 import "server-only";
 
+import { TemporaryFailure } from "@/lib/voom/temporary-failure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { YouTubeClient } from "./client.ts";
 import { readYouTubeConfig, youTubeKeyRing, type YouTubeConfig } from "./config.ts";
@@ -168,8 +169,9 @@ export function buildYouTubeFlowPorts(
         containsSyntheticMedia: typeof meta?.containsSyntheticMedia === "boolean" ? meta.containsSyntheticMedia : undefined } : null;
     },
     async loadConnection(ownerId) {
-      const { data } = await db.from("youtube_connections").select("status,scopes")
+      const { data, error } = await db.from("youtube_connections").select("status,scopes")
         .eq("owner_user_id", ownerId).maybeSingle();
+      if (error) throw new TemporaryFailure("youtube_connection_unavailable");
       if (!data) return null;
       return {
         status: String(data.status ?? ""),

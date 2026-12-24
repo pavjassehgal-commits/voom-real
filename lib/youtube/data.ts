@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isTemporaryFailure, TemporaryFailure } from "../voom/temporary-failure.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -174,7 +175,8 @@ export async function getYouTubeServerCredentials(
 ): Promise<YouTubeServerCredentials> {
   const authorizationEpoch = await assertYouTubeGrant(db,ownerId);
   const { data, error } = await db.rpc("get_youtube_connection_secret", { p_owner_user_id: ownerId }).maybeSingle();
-  if (error || !data) throw new Error("youtube_connection_unavailable");
+  if (error) throw new TemporaryFailure("youtube_connection_unavailable");
+  if (!data) throw new Error("youtube_connection_unavailable");
   const secret = data as Record<string, unknown>;
   if (secret.connection_status !== "connected") throw new Error("youtube_connection_unavailable");
   await assertYouTubeGrant(db,ownerId,authorizationEpoch);
@@ -207,7 +209,7 @@ export async function getYouTubeServerCredentials(
   } catch (cause) {
     if (confirmedYouTubeAuthorizationLoss(cause)) {
       await eraseYouTubeData(db,ownerId,false,authorizationEpoch);
-    }
+    } else if (isTemporaryFailure(cause)) throw new TemporaryFailure("youtube_token_refresh_failed");
     throw new Error("youtube_token_refresh_failed");
   }
   await assertYouTubeGrant(db,ownerId,authorizationEpoch);

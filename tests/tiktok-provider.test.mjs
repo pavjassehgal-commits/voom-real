@@ -793,7 +793,7 @@ test("Direct Post post_info sends only documented fields and only explicitly dec
 
 test("the provider failure taxonomy keeps rate, auth, media, unaudited, cap and ambiguity apart", () => {
   const failures = pub.TIKTOK_PUBLISH_FAILURES;
-  assert.equal(Object.keys(failures).length, 25, "every documented outcome class has its own key");
+  assert.equal(Object.keys(failures).length, 26, "every documented outcome class has its own key");
   // Missing or stale per-post consent waits for the owner; it is never retried on its own.
   assert.equal(failures.consent_required.status, "needs_declaration");
   assert.equal(failures.consent_required.retryable, false);

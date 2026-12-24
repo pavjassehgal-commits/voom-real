@@ -1,3 +1,4 @@
+import { isTemporaryFailure } from "@/lib/voom/temporary-failure";
 import { z } from "zod";
 
 import { getSocialDraft, tiktokQueueTitle, updateSocialDraft } from "@/lib/social/server-drafts";
@@ -157,7 +158,7 @@ async function load(ownerId: string, draftId: string, provider: Provider = "dire
     if (reason instanceof TikTokApiError && reason.kind === "rate_limited") {
       return { ok: false, response: json({ error: "TikTok is busy right now. Please try again in a minute." }, 503) };
     }
-    if ((reason instanceof TikTokApiError && reason.kind === "auth") || (reason instanceof Error && reason.message === "tiktok_token_refresh_failed")) {
+    if ((reason instanceof TikTokApiError && reason.kind === "auth") || (!isTemporaryFailure(reason) && reason instanceof Error && reason.message === "tiktok_token_refresh_failed")) {
       return { ok: false, response: json({ error: "Your TikTok connection has expired. Reconnect TikTok to continue.", code: "tiktok_reconnect" }, 409) };
     }
     return { ok: false, response: json({ error: "Voom couldn't reach TikTok for your account details. Please retry." }, 503) };

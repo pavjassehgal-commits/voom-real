@@ -324,6 +324,14 @@ export const TIKTOK_PUBLISH_FAILURES = {
     message: "TikTok is not connected. Connect an account to publish.",
     retryable: false,
   },
+  connection_unavailable: {
+    // A connection Voom could not READ is not a missing one: failing the post
+    // here would drop an approved, scheduled post after one passing error.
+    status: "scheduled",
+    code: "connection_unavailable",
+    message: "Voom could not check the TikTok connection just now. It will retry.",
+    retryable: true,
+  },
   authorization_revoked: {
     status: "permission_required",
     code: "authorization_revoked",

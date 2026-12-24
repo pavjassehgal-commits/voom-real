@@ -22,6 +22,7 @@
  *     duplicate video on the customer's channel.
  */
 
+import { isTemporaryFailure } from "../voom/temporary-failure.ts";
 import {
   chunkWindow,
   contentRangeFor,
@@ -141,7 +142,12 @@ export async function runYouTubePublishFlow(item: YouTubeFlowItem, ports: YouTub
   if (draft.status !== "approved") return fail(item, ports, now, "not_approved");
 
   // 2) Connection + the upload scope Google actually granted.
-  const connection = await ports.loadConnection(item.ownerUserId);
+  let connection: Awaited<ReturnType<YouTubeFlowPorts["loadConnection"]>>;
+  try {
+    connection = await ports.loadConnection(item.ownerUserId);
+  } catch {
+    return park(item, ports, now, "connection_unavailable");
+  }
   if (!connection || connection.status !== "connected") return fail(item, ports, now, "not_connected");
   if (!connection.scopes.includes("https://www.googleapis.com/auth/youtube.upload")) {
     return fail(item, ports, now, "permission_required");
@@ -159,7 +165,8 @@ export async function runYouTubePublishFlow(item: YouTubeFlowItem, ports: YouTub
   let credentials: { channelId: string; accessToken: string; uploadsPlaylistId: string | null };
   try {
     credentials = await ports.loadCredentials(item.ownerUserId);
-  } catch {
+  } catch (cause) {
+    if (isTemporaryFailure(cause)) return park(item, ports, now, "connection_unavailable");
     return fail(item, ports, now, "not_connected");
   }
 
@@ -326,7 +333,9 @@ async function finishFromProviderEvidence(
   let credentials: { accessToken: string };
   try {
     credentials = await ports.loadCredentials(item.ownerUserId);
-  } catch {
+  } catch (cause) {
+    // The video is already with YouTube: a passing error leaves its row as it is.
+    if (isTemporaryFailure(cause)) return { outcome: "retrying", code: "evidence_read_failed" };
     return fail(item, ports, now, "not_connected");
   }
 

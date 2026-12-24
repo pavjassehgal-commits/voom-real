@@ -1,5 +1,6 @@
 import "server-only";
 
+import { TemporaryFailure } from "@/lib/voom/temporary-failure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { TikTokClient } from "./client.ts";
 import { readTikTokConfig, tikTokKeyRing, type TikTokConfig } from "./config.ts";
@@ -181,8 +182,9 @@ export function buildTikTokFlowPorts(
       return data ? { status: String(data.status ?? "") } : null;
     },
     async loadConnection(ownerId) {
-      const { data } = await db.from("tiktok_connections").select("status,scopes")
+      const { data, error } = await db.from("tiktok_connections").select("status,scopes")
         .eq("owner_user_id", ownerId).maybeSingle();
+      if (error) throw new TemporaryFailure("tiktok_connection_unavailable");
       if (!data) return null;
       return {
         status: String(data.status ?? ""),

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isTemporaryFailure, TemporaryFailure } from "../voom/temporary-failure.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -174,7 +175,8 @@ export async function getTikTokServerCredentials(
   client: TikTokClient,
 ): Promise<TikTokServerCredentials> {
   const { data, error } = await db.rpc("get_tiktok_connection_secret", { p_owner_user_id: ownerId }).maybeSingle();
-  if (error || !data) throw new Error("tiktok_connection_unavailable");
+  if (error) throw new TemporaryFailure("tiktok_connection_unavailable");
+  if (!data) throw new Error("tiktok_connection_unavailable");
   const secret = data as Record<string, unknown>;
   if (secret.connection_status !== "connected") throw new Error("tiktok_connection_unavailable");
   const scopes = Array.isArray(secret.scopes) ? (secret.scopes as string[]) : [];
@@ -207,7 +209,7 @@ export async function getTikTokServerCredentials(
   } catch (cause) {
     if (isAuthFailure(cause)) {
       try { await db.rpc("set_tiktok_connection_status", { p_owner_user_id: ownerId, p_status: "revoked" }); } catch { /* best effort */ }
-    }
+    } else if (isTemporaryFailure(cause)) throw new TemporaryFailure("tiktok_token_refresh_failed");
     throw new Error("tiktok_token_refresh_failed");
   }
   const access = encryptTikTokToken(refreshed.accessToken, encryptionKey);

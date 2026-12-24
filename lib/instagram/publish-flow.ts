@@ -10,6 +10,7 @@
  * implementations into these ports.
  */
 
+import { isTemporaryFailure } from "../voom/temporary-failure.ts";
 import { automaticPublishExpired, AUTOMATIC_PUBLISH_GRACE_MS, SCHEDULE_EXPIRED_CODE, SCHEDULE_EXPIRED_MESSAGE } from "../voom/schedule-policy.ts";
 
 import {
@@ -125,7 +126,12 @@ export async function runPublishFlow(item: FlowItem, ports: FlowPorts): Promise<
   }
 
   // 2) Connection + permission.
-  const connection = await ports.loadConnection(item.ownerUserId);
+  let connection: Awaited<ReturnType<FlowPorts["loadConnection"]>>;
+  try {
+    connection = await ports.loadConnection(item.ownerUserId);
+  } catch {
+    return fail(item, ports, timeline, endedAt, "connection_unavailable");
+  }
   if (!connection || connection.status !== "connected") return fail(item, ports, timeline, endedAt, "not_connected");
   if (!hasPublishPermission(connection.scopes)) return fail(item, ports, timeline, endedAt, "permission_required");
   if (connection.tokenExpiresAt && Date.parse(connection.tokenExpiresAt) <= now) {
@@ -135,8 +141,8 @@ export async function runPublishFlow(item: FlowItem, ports: FlowPorts): Promise<
   let credentials: { igUserId: string; accessToken: string };
   try {
     credentials = await ports.loadCredentials(item.ownerUserId);
-  } catch {
-    return fail(item, ports, timeline, endedAt, "not_connected");
+  } catch (cause) {
+    return fail(item, ports, timeline, endedAt, isTemporaryFailure(cause) ? "connection_unavailable" : "not_connected");
   }
 
   // 3) Private media → short-lived signed URL.

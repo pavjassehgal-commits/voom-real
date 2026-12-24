@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isMissingRelationError } from "@/lib/postonce/in-flight";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   validateCreateContact,
@@ -489,6 +490,7 @@ export async function resolveAudienceChannelEligibility(
   const suppressed = channel === "email"
     ? await loadSuppressedAddresses(db, ownerId, summary.eligible.map((entry) => entry.destination))
     : new Set<string>();
+  if (!suppressed) return { ok: false, error: { code: "db_error", message: "The opt-out list could not be read." } };
   const eligibleEntries = suppressed.size > 0
     ? summary.eligible.filter((entry) => !suppressed.has(entry.destination))
     : summary.eligible;
@@ -519,28 +521,40 @@ export async function resolveAudienceChannelEligibility(
   };
 }
 
+const SUPPRESSION_GROUP = 100;
+
 /**
  * Addresses this owner must not email again, from real provider evidence
  * (bounces and complaints) recorded by `record_email_suppression`.
  *
- * Returns an empty set when the table is unavailable, so an un-migrated
- * database keeps exactly its previous behaviour instead of throwing.
+ * A database without the table keeps its previous behaviour. Any other failure
+ * returns null, so nobody who opted out is emailed because of a passing error.
  */
 async function loadSuppressedAddresses(
   db: SupabaseClient,
   ownerId: string,
   destinations: string[],
-): Promise<Set<string>> {
-  const unique = [...new Set(destinations.filter(Boolean).map((value) => value.toLowerCase()))].slice(0, 500);
-  if (unique.length === 0) return new Set();
-  try {
-    const { data, error } = await db.from("voom_email_suppressions")
-      .select("email")
-      .eq("owner_id", ownerId)
-      .in("email", unique);
-    if (error) return new Set();
-    return new Set(((data ?? []) as Array<{ email: string }>).map((row) => String(row.email).toLowerCase()));
-  } catch {
-    return new Set();
+): Promise<Set<string> | null> {
+  const unique = [...new Set(destinations.filter(Boolean).map((value) => value.toLowerCase()))];
+  const found = new Set<string>();
+  // Small groups keep each request's address short; every address is checked.
+  for (let start = 0; start < unique.length; start += SUPPRESSION_GROUP * 5) {
+    const groups = Array.from({ length: 5 }, (_, i) => unique.slice(start + i * SUPPRESSION_GROUP, start + (i + 1) * SUPPRESSION_GROUP)).filter((group) => group.length);
+    const results = await Promise.all(groups.map(async (group) => {
+      try {
+        return await db.from("voom_email_suppressions").select("email").eq("owner_id", ownerId).in("email", group);
+      } catch {
+        return null;
+      }
+    }));
+    for (const result of results) {
+      if (!result) return null;
+      if (result.error) {
+        if (isMissingRelationError(result.error)) return new Set();
+        return null;
+      }
+      for (const row of (result.data ?? []) as Array<{ email: string }>) found.add(String(row.email).toLowerCase());
+    }
   }
+  return found;
 }

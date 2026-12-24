@@ -65,10 +65,13 @@ export async function eraseYouTubeData(db: SupabaseClient, owner: string, revoke
 /** Fail closed on stale credentials or a grant replaced during an async run. */
 export async function assertYouTubeGrant(db: SupabaseClient, owner: string, epoch?: string) {
   const privacy = await db.from("youtube_privacy_controls").select("blocked").eq("owner_user_id",owner).maybeSingle();
-  if (privacy.error || privacy.data?.blocked) throw new YouTubeApiError("auth","token_refresh","authorization_revoked");
+  // An unreadable grant stops the call too, but it is not proof the owner withdrew it.
+  if (privacy.error) throw new YouTubeApiError("network","token_refresh","grant_unreadable");
+  if (privacy.data?.blocked) throw new YouTubeApiError("auth","token_refresh","authorization_revoked");
   const { data, error } = await db.from("youtube_connections").select("id,authorization_epoch,status").eq("owner_user_id",owner).maybeSingle();
   const current = data ? `${data.id}:${data.authorization_epoch}` : null;
-  if (error || data?.status !== "connected" || (epoch && current !== epoch)) {
+  if (error) throw new YouTubeApiError("network","token_refresh","grant_unreadable");
+  if (data?.status !== "connected" || (epoch && current !== epoch)) {
     throw new YouTubeApiError("auth", "token_refresh", "authorization_revoked");
   }
   return current!;

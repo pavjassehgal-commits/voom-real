@@ -93,11 +93,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // Unsubscribes are durable: a real opt-out (working link click, provider
     // bounce or complaint) blocks this address from every future marketing
     // send, audience or single recipient.
-    const { data: suppressionRows } = await db.from("voom_email_suppressions")
+    const { data: suppressionRows, error: suppressionError } = await db.from("voom_email_suppressions")
       .select("email")
       .eq("owner_id", user.id)
       .eq("email", contact)
       .limit(1);
+    if (suppressionError) {
+      return Response.json({ error: "Voom couldn't check whether this person has opted out, so nothing was sent. Try again in a moment." }, { status: 503 });
+    }
     if ((suppressionRows ?? []).length > 0) {
       return Response.json({ error: "That recipient has opted out of marketing email and cannot be messaged." }, { status: 409 });
     }

@@ -19,10 +19,13 @@ const REVIEWED_LATER={
   'lib/billing/ledger.ts':'748152fee8d2937e1b9860fb1aa2f209be215a8ff9c6724017c8baeaa4b7fac3', // weekly review, starter pictures and gifted credits
   'lib/billing/plans.ts':'8be953b76d0abd207e3f3e12fa9c4cc0117b112d494dd2bb1ca2cea469dee780', // starter Assisted and gifted-credit pictures on Free
   'lib/email/branded/types.ts':'a4bee78a90f1c84835b57c9fe24e67e2477f2250a94de1867ecf942f8f9dab35', // example address in a comment
-  'lib/instagram/publish-flow.ts':'029773a9c2f0f1fd921f0af5a9e861b5831621d43f3a78d008f3cb0b763f21a4', // a lost write after publishing is confirmed, never resent (stress hardening)
+  'lib/instagram/publish-flow.ts':'3f4e8fdb7b3533080ffe9ac0a387fd5b308b85f8be4dc8173b58d07979f4cf13', // a lost write after publishing is confirmed, never resent (stress hardening); an unreadable connection is retried
   'lib/instagram/publish-queue.ts':'230e6fbe370ba425dc1901ff02b83a3f33e1cb0cf16bfd3baa2c550ec8fc57e1', // an uncertain post keeps its container (stress hardening)
-  'lib/instagram/publish-worker.ts':'fc0a6611df50cf4a3e302aecff1044810b2d7f37dfab514d99d3d621e09045d0', // an uncertain post keeps its claim (stress hardening)
-  'lib/tiktok/publish-flow.ts':'918f725812b88c6f987581032e11dfc80a976e841276843fae6d6b642a377c75', // the last failed try no longer promises another
+  'lib/instagram/publish-worker.ts':'18526ba3ec5b10ec817eebc42693a8285315c35e283485057dceaa19d29cd449', // an uncertain post keeps its claim (stress hardening); an unreadable connection is retried
+  'lib/tiktok/publish-flow.ts':'dbf9a6dd37014116b1461e39e960b27fd75bb56b1a216456dfdfd9f760076556', // the last failed try no longer promises another; an unreadable connection is retried
+  'lib/tiktok/publish-worker.ts':'3dbeee530cb924e7cf7973e3259f2bf7f849bafd547aeaeed62bbdc4e50f7a6e', // a connection that can't be read is retried, never called missing
+  'lib/youtube/publish-flow.ts':'df6f35ddc126ba606f6cb1ede84f604a3a77557517b97df4e935756221c073b4', // a connection that can't be read is retried, never called missing
+  'lib/youtube/publish-worker.ts':'05993ca9607f0f5aa445156e29878ed94bce0132e0f5f2c2d7a99285daf74b73', // a connection that can't be read is retried, never called missing
 };
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const statements=sql=>sql.replace(/^\s*--.*$/gm,'').replace(/\n\s*\n/g,'\n');

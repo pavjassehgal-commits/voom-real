@@ -1,5 +1,6 @@
 import "server-only";
 
+import { TemporaryFailure } from "../voom/temporary-failure.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { INSTAGRAM_SCOPES } from "./scopes.ts";
@@ -69,7 +70,8 @@ function hashState(state: string) { return createHash("sha256").update(state, "u
 
 export async function getInstagramServerCredentials(db: SupabaseClient, ownerId: string, encryptionKey: InstagramKeyInput) {
   const { data, error } = await db.rpc("get_instagram_connection_secret", { p_owner_user_id: ownerId }).maybeSingle();
-  if (error || !data) throw new Error("instagram_connection_unavailable");
+  if (error) throw new TemporaryFailure("instagram_connection_unavailable");
+  if (!data) throw new Error("instagram_connection_unavailable");
   const secret = data as Record<string, unknown>;
   if (secret.connection_status !== "connected") throw new Error("instagram_connection_unavailable");
   return {

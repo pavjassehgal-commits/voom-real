@@ -1,5 +1,6 @@
 import "server-only";
 
+import { TemporaryFailure } from "@/lib/voom/temporary-failure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { InstagramClient } from "./client";
 import { instagramKeyRing, readInstagramConfig, type InstagramConfig } from "./config";
@@ -198,8 +199,9 @@ export function buildPorts(
         && Number(data.approved_content_version) === contentVersion;
     },
     async loadConnection(ownerId) {
-      const { data } = await db.from("instagram_connections").select("status,scopes,token_expires_at")
+      const { data, error } = await db.from("instagram_connections").select("status,scopes,token_expires_at")
         .eq("owner_user_id", ownerId).maybeSingle();
+      if (error) throw new TemporaryFailure("instagram_connection_unavailable");
       if (!data) return null;
       return {
         status: String(data.status ?? ""),

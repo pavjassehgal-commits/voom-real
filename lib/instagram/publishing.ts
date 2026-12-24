@@ -293,6 +293,14 @@ export const PUBLISH_FAILURES = {
     message: "Instagram is not connected. Reconnect the account to publish.",
     retryable: false,
   },
+  connection_unavailable: {
+    // A connection Voom could not READ is not a missing one: failing the post
+    // here would drop an approved, scheduled post after one passing error.
+    status: "scheduled",
+    code: "connection_unavailable",
+    message: "Voom could not check the Instagram connection just now. It will retry.",
+    retryable: true,
+  },
   permission_required: {
     status: "permission_required",
     code: "publish_permission_required",
