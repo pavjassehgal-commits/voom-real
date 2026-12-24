@@ -1320,3 +1320,8 @@ html[data-motion="reduce"] .voom-player__wait { animation: none !important; bord
 /* A small link or icon button whose touch area is at least 44px, without changing how it looks. */
 .voom-tap { position: relative; }
 .voom-tap::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+
+/* iPhones zoom the whole page when a tapped field's text is under 16px, and stay zoomed. Touch screens only. */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select) { font-size: 16px; }
+}
