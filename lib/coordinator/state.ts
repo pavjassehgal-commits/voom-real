@@ -1,3 +1,4 @@
+import { everyRow } from "@/lib/supabase/every-row";
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import "server-only";
 
@@ -476,16 +477,18 @@ async function readLifecycleEmailState(
     if (flowList.length > 0) {
       const flowIds = flowList.map((flow) => String(flow.id));
       const [{ data: enrollmentRows }, { data: runRows }] = await Promise.all([
-        admin.from("voom_email_flow_enrollments")
+        everyRow((from, to) => admin.from("voom_email_flow_enrollments")
           .select("flow_id,status")
           .eq("owner_user_id", ownerId)
           .in("flow_id", flowIds)
-          .limit(5000),
-        admin.from("voom_email_flow_step_runs")
+          .order("id")
+          .range(from, to)),
+        everyRow((from, to) => admin.from("voom_email_flow_step_runs")
           .select("flow_id,status,scheduled_for,accepted_at,delivered_at")
           .eq("owner_user_id", ownerId)
           .in("flow_id", flowIds)
-          .limit(5000),
+          .order("id")
+          .range(from, to)),
       ]);
 
       const enrollments = (enrollmentRows ?? []) as Array<{ flow_id: string; status: string }>;

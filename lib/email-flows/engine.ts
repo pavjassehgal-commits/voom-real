@@ -25,6 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountTimezone, addDays, localDate, localToUtcIso } from "@/lib/voom/timezone";
 import { getResendAvailability } from "@/lib/email/config";
 import { resolveAudienceContacts } from "@/lib/contacts/server-data";
+import { everyRow } from "@/lib/supabase/every-row";
 import {
   MAX_ENROLLMENTS_PER_TICK,
   MAX_SEND_ATTEMPTS,
@@ -104,6 +105,10 @@ const EMPTY_SUMMARY: Omit<EngineRunSummary, "ownerId" | "providerConfigured"> = 
   reclaimed: 0,
 };
 
+/** People checked together, and the most checked for one flow in one run. */
+const CHECK_GROUP = 100;
+const MAX_CHECKED_PER_TICK = 10_000;
+
 /** Stable, replayable keys. The same work always produces the same key. */
 function key(...parts: string[]): string {
   return createHash("sha256").update(`voom-email-flow:${parts.join(":")}`).digest("hex").slice(0, 48);
@@ -166,71 +171,74 @@ async function enrollForFlow(
 ): Promise<void> {
   const limit = options.maxEnrollmentsPerTick ?? MAX_ENROLLMENTS_PER_TICK;
 
-  const candidates = await discoverCandidates(admin, ownerId, flow, limit * 4);
-  if (candidates.length === 0) return;
-
-  const suppressed = await loadSuppressedEmails(admin, ownerId, candidates.map((c) => c.email).filter((e): e is string => Boolean(e)));
-  const lastEmailed = flow.flow_type === "re_engagement"
-    ? await loadLastEmailedAt(admin, ownerId, candidates)
-    : new Map<string, string>();
-
+  const candidates = await discoverCandidates(admin, ownerId, flow);
   const inactivityDays = Number((flow.trigger_config as { inactivityDays?: number } | null)?.inactivityDays ?? 45);
 
-  let considered = 0;
-  for (const contact of candidates) {
-    if (summary.enrolled >= limit) break;
-    considered += 1;
+  // Everyone is reached in turn: people are checked in groups until this tick
+  // has enrolled or asked about enough of them, so a long list can never hide
+  // the people behind its first few hundred.
+  let asked = 0;
+  for (let start = 0; start < Math.min(candidates.length, MAX_CHECKED_PER_TICK); start += CHECK_GROUP) {
+    if (summary.enrolled >= limit || asked >= limit * 4) return;
+    const group = candidates.slice(start, start + CHECK_GROUP);
+    const suppressed = await loadSuppressedEmails(admin, ownerId, group.map((c) => c.email).filter((e): e is string => Boolean(e)));
+    const lastEmailed = flow.flow_type === "re_engagement"
+      ? await loadLastEmailedAt(admin, ownerId, group)
+      : new Map<string, string>();
+    if (!lastEmailed) return;
 
-    // Consent is authoritative and fail-closed: only an explicit subscription
-    // with a valid, unsuppressed address may enroll.
-    const eligibility = flowContactEligibility(contact, suppressed);
-    if (!eligibility.eligible) {
-      summary.ineligible += 1;
-      continue;
-    }
+    for (const contact of group) {
+      if (summary.enrolled >= limit || asked >= limit * 4) return;
 
-    // Re-engagement only ever acts on inactivity Voom can actually observe.
-    if (flow.flow_type === "re_engagement") {
-      const inactive = isInactiveContact({
-        lastEmailedAt: lastEmailed.get(contact.id) ?? null,
-        contactCreatedAt: contact.created_at ?? null,
-        inactivityDays,
-        now,
+      // Consent is authoritative and fail-closed: only an explicit subscription
+      // with a valid, unsuppressed address may enroll.
+      const eligibility = flowContactEligibility(contact, suppressed);
+      if (!eligibility.eligible) {
+        summary.ineligible += 1;
+        continue;
+      }
+
+      // Re-engagement only ever acts on inactivity Voom can actually observe.
+      if (flow.flow_type === "re_engagement") {
+        const inactive = isInactiveContact({
+          lastEmailedAt: lastEmailed.get(contact.id) ?? null,
+          contactCreatedAt: contact.created_at ?? null,
+          inactivityDays,
+          now,
+        });
+        if (!inactive) continue;
+      }
+
+      summary.discovered += 1;
+
+      // The first email goes out in the next business-hours window; it is never
+      // scheduled in the past and never at 03:00 local time.
+      const scheduledFor = nextSafeSendInstant({ after: now, timeZone, now });
+
+      asked += 1;
+      const { data, error } = await admin.rpc("enroll_email_flow_contact", {
+        p_owner_user_id: ownerId,
+        p_flow_id: flow.id,
+        p_contact_id: contact.id,
+        p_scheduled_for: scheduledFor,
+        p_idempotency_key: key("enroll", flow.id, contact.id),
       });
-      if (!inactive) continue;
+
+      if (error) {
+        // A concurrent tick may have won the race; the unique index already made
+        // that safe, so this is counted and skipped rather than retried.
+        summary.skipped += 1;
+        continue;
+      }
+
+      const outcome = (data as { outcome?: string } | null)?.outcome;
+      if (outcome === "enrolled") summary.enrolled += 1;
+      else if (outcome === "already_enrolled") summary.alreadyEnrolled += 1;
+      else if (outcome === "cooldown") summary.coolingDown += 1;
+      else if (outcome === "ineligible") summary.ineligible += 1;
+      else summary.skipped += 1;
     }
-
-    summary.discovered += 1;
-
-    // The first email goes out in the next business-hours window; it is never
-    // scheduled in the past and never at 03:00 local time.
-    const scheduledFor = nextSafeSendInstant({ after: now, timeZone, now });
-
-    const { data, error } = await admin.rpc("enroll_email_flow_contact", {
-      p_owner_user_id: ownerId,
-      p_flow_id: flow.id,
-      p_contact_id: contact.id,
-      p_scheduled_for: scheduledFor,
-      p_idempotency_key: key("enroll", flow.id, contact.id),
-    });
-
-    if (error) {
-      // A concurrent tick may have won the race; the unique index already made
-      // that safe, so this is counted and skipped rather than retried.
-      summary.skipped += 1;
-      continue;
-    }
-
-    const outcome = (data as { outcome?: string } | null)?.outcome;
-    if (outcome === "enrolled") summary.enrolled += 1;
-    else if (outcome === "already_enrolled") summary.alreadyEnrolled += 1;
-    else if (outcome === "cooldown") summary.coolingDown += 1;
-    else if (outcome === "ineligible") summary.ineligible += 1;
-    else summary.skipped += 1;
   }
-
-  // Keeps the discovery count honest when the tick stopped early at the cap.
-  void considered;
 }
 
 interface CandidateContact {
@@ -242,21 +250,22 @@ interface CandidateContact {
 }
 
 /**
- * Contacts that could possibly be eligible for this flow, newest first, bounded.
- * Ownership and consent are re-checked per contact; this is only a candidate
- * set, never a recipient list.
+ * Contacts that could possibly be eligible for this flow: people it has never
+ * reached first (newest first), then those whose last enrollment ended longest
+ * ago. Someone in the flow right now can't be enrolled again, so they are left
+ * out. Ownership and consent are re-checked per contact; this is only a
+ * candidate set, never a recipient list.
  */
 async function discoverCandidates(
   admin: SupabaseClient,
   ownerId: string,
   flow: EmailFlowRecord,
-  limit: number,
 ): Promise<CandidateContact[]> {
+  let contacts: CandidateContact[];
   if (flow.audience_id) {
     const resolved = await resolveAudienceContacts(admin, ownerId, flow.audience_id);
     if (!resolved.ok) return [];
-    return resolved.data
-      .slice(0, limit)
+    contacts = resolved.data
       .map((contact) => ({
         id: contact.id,
         email: contact.email,
@@ -264,17 +273,41 @@ async function discoverCandidates(
         first_name: contact.first_name,
         created_at: contact.created_at,
       }));
+  } else {
+    const { data, error } = await everyRow((from, to) => admin.from("contacts")
+      .select("id,email,email_status,first_name,created_at")
+      .eq("owner_id", ownerId)
+      .eq("email_status", "subscribed")
+      .not("email", "is", null)
+      .order("id")
+      .range(from, to));
+    if (error) return [];
+    contacts = (data ?? []) as unknown as CandidateContact[];
   }
 
-  const { data } = await admin.from("contacts")
-    .select("id,email,email_status,first_name,created_at")
-    .eq("owner_id", ownerId)
-    .eq("email_status", "subscribed")
-    .not("email", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const { data: past, error: pastError } = await everyRow((from, to) => admin.from("voom_email_flow_enrollments")
+    .select("contact_id,status,completed_at,stopped_at")
+    .eq("owner_user_id", ownerId)
+    .eq("flow_id", flow.id)
+    .order("id")
+    .range(from, to));
+  if (pastError) return [];
+  const active = new Set<string>();
+  const ended = new Map<string, string>();
+  for (const row of (past ?? []) as Array<{ contact_id: string; status: string; completed_at?: string | null; stopped_at?: string | null }>) {
+    if (row.status === "active") active.add(row.contact_id);
+    const at = String(row.completed_at ?? row.stopped_at ?? "");
+    if (row.status !== "active" && at >= (ended.get(row.contact_id) ?? "")) ended.set(row.contact_id, at);
+  }
 
-  return ((data ?? []) as unknown as CandidateContact[]);
+  return contacts
+    // Enrolled once is enough when the flow says so; the database enforces it too.
+    .filter((contact) => !active.has(contact.id) && !(flow.reentry_policy === "once_per_contact" && ended.has(contact.id)))
+    .sort((a, b) => {
+      const left = ended.get(a.id), right = ended.get(b.id);
+      if (left === undefined || right === undefined) return left === right ? String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")) : left === undefined ? -1 : 1;
+      return left.localeCompare(right);
+    });
 }
 
 // ─── 2. Execution ──────────────────────────────────────────────────────────
@@ -824,58 +857,47 @@ async function loadLastEmailedAt(
   admin: SupabaseClient,
   ownerId: string,
   candidates: CandidateContact[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, string> | null> {
   const out = new Map<string, string>();
   const byEmail = new Map<string, string>();
   for (const candidate of candidates) {
     if (candidate.email) byEmail.set(candidate.email.toLowerCase(), candidate.id);
   }
   if (byEmail.size === 0) return out;
+  const keepLatest = (contactId: string | undefined, row: Record<string, unknown>) => {
+    const at = String(row.delivered_at ?? row.accepted_at ?? "");
+    if (!contactId || !at) return;
+    const previous = out.get(contactId);
+    if (!previous || Date.parse(at) > Date.parse(previous)) out.set(contactId, at);
+  };
 
-  const emails = [...byEmail.keys()].slice(0, 500);
-
-  try {
-    const { data } = await admin.from("campaign_sends")
+  const [campaigns, lifecycle] = await Promise.all([
+    everyRow((from, to) => admin.from("campaign_sends")
       .select("accepted_at,delivered_at,campaign_recipients!inner(contact)")
       .eq("owner_user_id", ownerId)
       .in("internal_status", ["accepted", "delivered"])
-      .in("campaign_recipients.contact", emails)
-      .limit(1000);
-
-    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-      const recipient = row.campaign_recipients as { contact?: string } | null;
-      const address = recipient?.contact ? String(recipient.contact).toLowerCase() : null;
-      if (!address) continue;
-      const at = String(row.delivered_at ?? row.accepted_at ?? "");
-      if (!at) continue;
-      const previous = out.get(byEmail.get(address) ?? "");
-      if (!previous || Date.parse(at) > Date.parse(previous)) out.set(byEmail.get(address) as string, at);
-    }
-  } catch {
-    // Unavailable history → no inferred inactivity.
-  }
-
-  try {
-    const { data } = await admin.from("voom_email_flow_step_runs")
+      .in("campaign_recipients.contact", [...byEmail.keys()])
+      .order("id")
+      .range(from, to)),
+    everyRow((from, to) => admin.from("voom_email_flow_step_runs")
       .select("accepted_at,delivered_at,voom_email_flow_enrollments!inner(contact_id)")
       .eq("owner_user_id", ownerId)
       .in("status", ["accepted", "delivered"])
-      .limit(1000);
+      .in("voom_email_flow_enrollments.contact_id", candidates.map((candidate) => candidate.id))
+      .order("id")
+      .range(from, to)),
+  ]).catch(() => [null, null] as const);
+  // Without the whole history nobody can be called inactive.
+  if (!campaigns || !lifecycle || campaigns.error || lifecycle.error) return null;
 
-    const wanted = new Set(candidates.map((candidate) => candidate.id));
-    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-      const enrollment = row.voom_email_flow_enrollments as { contact_id?: string } | null;
-      const contactId = enrollment?.contact_id ? String(enrollment.contact_id) : null;
-      if (!contactId || !wanted.has(contactId)) continue;
-      const at = String(row.delivered_at ?? row.accepted_at ?? "");
-      if (!at) continue;
-      const previous = out.get(contactId);
-      if (!previous || Date.parse(at) > Date.parse(previous)) out.set(contactId, at);
-    }
-  } catch {
-    // Unavailable history → no inferred inactivity.
+  for (const row of (campaigns.data ?? []) as Array<Record<string, unknown>>) {
+    const recipient = row.campaign_recipients as { contact?: string } | null;
+    keepLatest(byEmail.get(String(recipient?.contact ?? "").toLowerCase()), row);
   }
-
+  for (const row of (lifecycle.data ?? []) as Array<Record<string, unknown>>) {
+    const enrollment = row.voom_email_flow_enrollments as { contact_id?: string } | null;
+    keepLatest(enrollment?.contact_id ? String(enrollment.contact_id) : undefined, row);
+  }
   return out;
 }
 

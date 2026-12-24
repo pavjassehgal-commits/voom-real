@@ -9,6 +9,7 @@
 
 import "server-only";
 
+import { everyRow } from "@/lib/supabase/every-row";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { accountTimezone } from "@/lib/voom/timezone";
@@ -65,8 +66,8 @@ export async function listEmailFlows(
   const [stepsResult, audienceResult, enrollmentResult, runResult, eventResult, audienceNameResult] = await Promise.all([
     db.from("voom_email_flow_steps").select(STEP_SELECT).eq("owner_user_id", ownerId).in("flow_id", flowIds),
     Promise.resolve(null),
-    db.from("voom_email_flow_enrollments").select("flow_id,status").eq("owner_user_id", ownerId).in("flow_id", flowIds).limit(5000),
-    db.from("voom_email_flow_step_runs").select("flow_id,status,scheduled_for").eq("owner_user_id", ownerId).in("flow_id", flowIds).limit(5000),
+    everyRow((from, to) => db.from("voom_email_flow_enrollments").select("flow_id,status").eq("owner_user_id", ownerId).in("flow_id", flowIds).order("id").range(from, to)),
+    everyRow((from, to) => db.from("voom_email_flow_step_runs").select("flow_id,status,scheduled_for").eq("owner_user_id", ownerId).in("flow_id", flowIds).order("id").range(from, to)),
     db.from("voom_email_flow_events").select("id,flow_id,kind,detail,created_at").eq("owner_user_id", ownerId).in("flow_id", flowIds).order("created_at", { ascending: false }).limit(ACTIVITY_LIMIT * 20),
     loadAudienceNames(db, ownerId, flows),
   ]);
@@ -213,8 +214,8 @@ export async function readEmailFlowSummary(
 
   const flowIds = live.map((flow) => flow.id);
   const [enrollmentResult, runResult] = await Promise.all([
-    db.from("voom_email_flow_enrollments").select("flow_id,status,contact_id").eq("owner_user_id", ownerId).in("flow_id", flowIds).limit(5000),
-    db.from("voom_email_flow_step_runs").select("flow_id,status,scheduled_for").eq("owner_user_id", ownerId).in("flow_id", flowIds).limit(5000),
+    everyRow((from, to) => db.from("voom_email_flow_enrollments").select("flow_id,status,contact_id").eq("owner_user_id", ownerId).in("flow_id", flowIds).order("id").range(from, to)),
+    everyRow((from, to) => db.from("voom_email_flow_step_runs").select("flow_id,status,scheduled_for").eq("owner_user_id", ownerId).in("flow_id", flowIds).order("id").range(from, to)),
   ]);
 
   const enrollments = (enrollmentResult.data ?? []) as unknown as Array<EmailFlowEnrollmentRecord>;

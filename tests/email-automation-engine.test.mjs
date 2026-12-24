@@ -136,6 +136,7 @@ function createAdmin(tables, rpcImpl) {
     not(column, op) { if (op === "is") this.filters.push({ op: "notNull", column }); return this; }
     order(column, options = {}) { this.orderBy = { column, ascending: options.ascending !== false }; return this; }
     limit(n) { this.rowLimit = n; return this; }
+    range(from, to) { this.window = [from, to]; return this; }
     rows() {
       let rows = (store[this.table] ?? []).filter((row) => match(row, this.filters));
       if (this.orderBy) {
@@ -147,6 +148,7 @@ function createAdmin(tables, rpcImpl) {
         });
       }
       if (this.rowLimit !== null) rows = rows.slice(0, this.rowLimit);
+      if (this.window) rows = rows.slice(this.window[0], Math.min(this.window[1] + 1, this.window[0] + 1000));
       return rows;
     }
     async maybeSingle() { return { data: this.rows()[0] ?? null, error: null }; }
