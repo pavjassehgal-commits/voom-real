@@ -45,6 +45,8 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [resumed, setResumed] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
+  // Saves in a row that didn't reach the account; drives the promised retry.
+  const [failedSaves, setFailedSaves] = useState(0);
 
   useEffect(() => {
     if (completedAtMount) { router.replace('/app/plan'); return; }
@@ -68,10 +70,10 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
       setSaveState('busy'); setProgress('Saving…');
       try {
         const result = await saveSetupProgress(ownerId, value);
-        if (!result.ok) { ok = false; setSaveState('warn'); setProgress(result.error); return; }
+        if (!result.ok) { ok = false; setSaveState('warn'); setProgress(result.error); setFailedSaves(count => count + 1); return; }
         savedAt.current = value.updatedAt;
-        setSaveState('ok'); setProgress('Saved just now');
-      } catch { ok = false; setSaveState('warn'); setProgress('Saved on this device — we will keep retrying.'); }
+        setSaveState('ok'); setProgress('Saved just now'); setFailedSaves(0);
+      } catch { ok = false; setSaveState('warn'); setProgress('Saved on this device — we will keep retrying.'); setFailedSaves(count => count + 1); }
     };
     const next = queue.current.then(operation, operation);
     queue.current = next;
@@ -87,6 +89,16 @@ export function ThreeScreenOnboarding({ownerId, completed, initial, initialPrevi
     // persist uses stable owner/queue refs; including its render identity would restart every save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, hydrated, ownerId, completedAtMount]);
+
+  useEffect(() => {
+    if (!failedSaves || !hydrated || completedAtMount || finished.current) return;
+    // Without this, a save that failed was only tried again when the person typed something else.
+    const again = () => { if (!finished.current) void persist(draft); };
+    const timer = window.setTimeout(again, Math.min(60_000, 5_000 * 2 ** (failedSaves - 1)));
+    window.addEventListener?.('online', again);
+    return () => { window.clearTimeout(timer); window.removeEventListener?.('online', again); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- persist uses stable refs, as above.
+  }, [failedSaves, draft, hydrated, completedAtMount]);
 
   useEffect(() => {
     if (!busy && !assetBusy) return;
