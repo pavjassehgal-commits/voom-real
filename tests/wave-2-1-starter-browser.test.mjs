@@ -4,7 +4,7 @@ import test from 'node:test';
 import {documentFrom,measureRenderedPages,withClientBundle} from './helpers/rendered-surface.mjs';
 import {buildClientBundle} from './helpers/client-bundle.mjs';
 
-test('starter Assisted controls preserve explicit choice, legacy locks and account switching at desktop/375px',{skip:process.env.VOOM_STARTER_BROWSER!=='1'},async()=>{
+test('starter Assisted controls preserve explicit choice, legacy locks and account switching at desktop/375px',async()=>{
   const bundle=buildClientBundle(`
     import {createRoot} from 'react-dom/client';
     import {createElement as h} from 'react';

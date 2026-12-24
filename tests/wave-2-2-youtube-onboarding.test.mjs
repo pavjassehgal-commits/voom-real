@@ -14,10 +14,8 @@ test('six primary destinations and Channels utility/YouTube access remain unchan
   assert.deepEqual(onboardingChannels(['Instagram']).map(item=>item.label),['Instagram','TikTok','LinkedIn']);
 });
 
-test('YouTube visibility and owner-bound recovery work at desktop and 375px',{
-  skip:process.env.VOOM_RUN_WAVE22_BROWSER!=='1',
-},async()=>{
-  let bundle=buildClientBundle(`
+test('YouTube visibility and owner-bound recovery work at desktop and 375px',async()=>{
+  const bundle=buildClientBundle(`
     import {createRoot} from 'react-dom/client';
     import {createElement as h} from 'react';
     import {ThreeScreenOnboarding} from './components/voom/onboarding/ThreeScreenOnboarding.tsx';
@@ -30,18 +28,16 @@ test('YouTube visibility and owner-bound recovery work at desktop and 375px',{
     window.__cache=(owner,claimedOwner)=>localStorage.setItem(setupCacheKey(owner),JSON.stringify({ownerId:claimedOwner,draft:{...draft(['YouTube']),updatedAt:123}}));
     window.__render('new-account');
   `);
-  // Match Next's stable router identity. The generic fixture stub creates a
-  // new router every render, which would restart the setup restoration effect.
-  const routerStub='const useRouter = () => ({ push() { }, replace() { }, refresh() { }, prefetch() { }, back() { } });';
-  assert.ok(bundle.includes(routerStub));
-  bundle=bundle.replace(routerStub,'const fixtureRouter = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} }; const useRouter = () => fixtureRouter;');
+  // Like Next's, the fixture router must be one stable object: a new one per
+  // render would restart the setup restoration effect.
+  assert.match(bundle,/const useRouter = \(\) => router\d*;/);
   assert.doesNotThrow(()=>new Function(bundle));
   const html=withClientBundle(await documentFrom('<div id="root"></div>'),bundle);
   const results=await measureRenderedPages([1440,375].map(width=>({name:String(width),width,height:1100,html,evaluate:`(async()=>{
     const wait=async check=>{for(let i=0;i<100;i++){if(check())return;await new Promise(r=>setTimeout(r,20))}throw Error('render timeout')};
     const ready=()=>!document.querySelector('fieldset')?.disabled;
     const yt=()=>[...document.querySelectorAll('label')].find(label=>label.textContent==='YouTube')?.querySelector('input');
-    await wait(ready);const fresh=!yt()&&!document.body.textContent.includes('YouTube');
+    await wait(ready);const fresh=!yt()&&!document.getElementById('root').textContent.includes('YouTube');
     window.__render('existing-account',['YouTube']);await wait(()=>ready()&&yt()?.checked);
     yt().click();await wait(()=>yt()&&!yt().checked);const canDeselect=Boolean(yt());
     window.__render('connected-account',[],true);await wait(()=>ready()&&yt()&&!yt().checked);const connectedUnchecked=!yt().checked;

@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -112,8 +113,9 @@ test('Studio network request classification permits only inline SVG images',()=>
  assert.equal(isInlineSvgImage(svg,'script'),false);
 });
 
+const CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 test('Studio real browser: cancelled state survives save, reload and navigation; draft/approved schedule normally',
- {skip:process.env.VOOM_RUN_STUDIO_BROWSER!=='1'},async t=>{
+ {skip:!existsSync(CHROME)&&'Google Chrome is not installed'},async t=>{
  const records=Object.fromEntries(['rejected','draft','approved'].map(s=>[s,draft(s)])),mutations=[],unexpected=[];
  const server=createServer(async(req,res)=>{
   const reply=(body,type='application/json',status=200)=>{res.writeHead(status,{'Content-Type':type});res.end(body);};
@@ -141,7 +143,7 @@ test('Studio real browser: cancelled state survives save, reload and navigation;
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const directory=await mkdtemp(path.join(tmpdir(),'voom-studio-'));t.after(()=>rm(directory,{recursive:true,force:true}));
- const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,
+ const browser=await puppeteer.launch({executablePath:CHROME,headless:true,
   timeout:20000,userDataDir:path.join(directory,'profile'),args:['--no-sandbox','--disable-background-networking','--disable-extensions']});
  t.after(()=>browser.close());const tab=await browser.newPage(),errors=[],external=[],violations=[];
  tab.on('pageerror',e=>errors.push(e.message));await tab.setRequestInterception(true);

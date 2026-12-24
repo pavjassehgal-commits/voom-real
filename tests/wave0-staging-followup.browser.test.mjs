@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { Script } from 'node:vm';
@@ -12,6 +13,7 @@ import { buildClientBundle } from './helpers/client-bundle.mjs';
 const bundle = buildClientBundle(`
  import React from 'react';import {createRoot} from 'react-dom/client';
  import {ModalProvider} from './lib/voom/modal';
+ import {VoomProvider} from './lib/voom/store';
  import {PostEditorModal} from './components/voom/modals/PostEditorModal';
  import {PublishingQueue} from './components/voom/PublishingQueue';
  import {watchAccountBoundary,signOutAcrossTabs} from './lib/voom/account-boundary';
@@ -19,10 +21,10 @@ const bundle = buildClientBundle(`
  const signOut=()=>signOutAcrossTabs(async()=>{
   const response=await fetch('/api/sign-out',{method:'POST'});if(!response.ok)throw Error('Sign out refused');
  },'synthetic-A',href=>location.assign(href)).catch(()=>{document.querySelector('#failure').textContent='Sign out refused';});
- createRoot(document.querySelector('#root')).render(<ModalProvider>
+ createRoot(document.querySelector('#root')).render(<VoomProvider initialBusiness={{timezone:'Asia/Dubai'}}><ModalProvider>
   <PostEditorModal postId="synthetic-draft"/><PublishingQueue/>
   <button id="sign-out" onClick={signOut}>Synthetic sign out</button><p id="failure"/>
- </ModalProvider>);
+ </ModalProvider></VoomProvider>);
 `);
 test('focused browser fixture bundle parses', () => { new Script(bundle); });
 
@@ -36,8 +38,8 @@ async function until(check) {
   assert.fail('Browser condition did not settle');
 }
 
-test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/CSP guards', {skip: process.env.VOOM_RUN_FOLLOWUP_BROWSER !== '1'}, async t => {
-  const editorOnly=process.env.VOOM_EDITOR_BROWSER_ONLY==='1';
+const CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+for(const editorOnly of [false,true])test(`Wave 0 staging follow-up (${editorOnly?'editor':'queue and sign-out'}): real browser, isolated APIs and strict network/CSP guards`, {skip: !existsSync(CHROME) && 'Google Chrome is not installed'}, async t => {
   let cancelled=false, allowCancel=true, allowSignOut=true,currentPost={...post,status:'approved',internalStateLabel:'Approved',mediaBrief:''};
   let mediaReceived,releaseMedia,mediaAllowed=true;const mutations=[];
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1cAAAAASUVORK5CYII=','base64');
@@ -78,6 +80,8 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
       cancelled=true;currentPost={...currentPost,status:'rejected',internalState:'draft',internalStateLabel:'Draft'};return reply(JSON.stringify({post:currentPost}));
     }
     if(req.url==='/api/posts/synthetic-draft'&&req.method==='GET')return reply(JSON.stringify({post:currentPost}));
+    if(req.url==='/api/posts/synthetic-draft/versions'&&req.method==='GET')return reply('{"versions":[]}');
+    if(req.url==='/api/integrations/instagram/status'&&req.method==='GET')return reply('{"connected":true}');
     if(req.url==='/api/instagram/publishing-queue'&&req.method==='GET')return reply(JSON.stringify({connected:true,items:[{
       id:'queue',draftId:post.id,title:'Synthetic queued post',type:'Post',account:'Synthetic',scheduledAt:'2035-03-15T10:00:00Z',
       status:cancelled?'cancelled':'scheduled',statusLabel:cancelled?'Cancelled':'Scheduled',tone:'grey',autoPublish:!cancelled,attempts:0,
@@ -88,7 +92,7 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin=`http://127.0.0.1:${server.address().port}`;
-  const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,timeout:20000,
+  const browser=await puppeteer.launch({executablePath:CHROME,headless:true,timeout:20000,
     userDataDir:path.join(directory,'profile'),env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:path.join(directory,'home'),TMPDIR:directory},
     args:['--no-sandbox','--disable-background-networking','--disable-component-update','--disable-sync','--no-first-run','--disable-extensions',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
@@ -106,10 +110,10 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
   for(const allowed of [false,true])await t.test(`approval cancellation ${allowed?'refreshes queue without reload':'refusal preserves Scheduled'}`,async()=>{
     allowCancel=allowed;cancelled=false;const tab=await page();
     try{
-      await until(()=>tab.evaluate(()=>!!document.querySelector('li')?.textContent.includes('Scheduled')));
+      await until(()=>tab.evaluate(()=>!![...document.querySelectorAll('li')].find(li=>li.textContent.includes('Synthetic queued post'))?.textContent.includes('Scheduled')));
       await tab.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Cancel approval').click());
       await until(()=>tab.evaluate(allowed=>document.body.textContent.includes(allowed?'Approval cancelled.':'Synthetic refusal'),allowed));
-      await until(()=>tab.evaluate(label=>!!document.querySelector('li')?.textContent.includes(label),allowed?'Cancelled':'Scheduled'));
+      await until(()=>tab.evaluate(label=>!![...document.querySelectorAll('li')].find(li=>li.textContent.includes('Synthetic queued post'))?.textContent.includes(label),allowed?'Cancelled':'Scheduled'));
       assert.equal(cancelled,allowed);
     }finally{await tab.close();}
   });
@@ -157,7 +161,16 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
         await field(tab,'Schedule date','2035-12-20');await field(tab,'Time','14:30');
         const received=new Promise(resolve=>{mediaReceived=resolve;});
         if(action==='upload')await (await tab.$('input[type=file]')).uploadFile(imagePath);
-        else{await clickText(tab,'Remove visual');await clickText(tab,'Yes, remove it');}
+        else{
+          await clickText(tab,'Remove visual');
+          const hold=(await tab.evaluateHandle(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Yes, remove it')))).asElement();
+          assert.ok(hold,'removal asks for confirmation');await hold.scrollIntoView();const box=await hold.boundingBox();
+          await tab.mouse.move(box.x+box.width/2,box.y+box.height/2);
+          await tab.mouse.down();await new Promise(r=>setTimeout(r,60));await tab.mouse.up();
+          await until(()=>tab.evaluate(()=>document.body.textContent.includes('Let go early. Nothing changed')));
+          assert.equal(mutations.length,0,'a short press removes nothing');
+          await tab.mouse.down();await received;await tab.mouse.up();
+        }
         await received;await field(tab,'Title / concept','Title during media');await field(tab,'Caption','Caption during media');
         await field(tab,'Schedule date','2035-12-21');await field(tab,'Time','15:45');
         releaseMedia();await until(()=>tab.evaluate(succeeds=>document.body.textContent.includes(succeeds?'Visual removed.':'Synthetic upload failure')||document.body.textContent.includes(succeeds?'Stored privately in Voom.':'Synthetic upload failure'),succeeds));
@@ -165,11 +178,19 @@ test('Wave 0 staging follow-up: real browser, isolated APIs and strict network/C
         assert.equal(await field(tab,'Schedule date'),'2035-12-21');assert.equal(await field(tab,'Time'),'15:45');
         assert.equal(mutations.length,1,'media changes never save or approve text');
         if(action==='upload')assert.ok(!mutations[0].body.includes('Unsaved caption')&&!mutations[0].body.includes('Title during media'));
-        await clickText(tab,'Approve');await until(()=>tab.evaluate(()=>document.body.textContent.includes('Save your changes, then review')));assert.equal(mutations.length,1);
+        // Unsaved edits are never offered a plain approval of the older saved version.
+        assert.equal(await tab.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Approve')),false);
+        assert.equal(await tab.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Save and approve')),true);
         await clickText(tab,'Save Draft');await until(()=>tab.evaluate(()=>document.body.textContent.includes('Saved as a draft.')));
         assert.equal(mutations.at(-1).scheduledAt,'2035-12-21T11:45:00.000Z');
         await clickText(tab,'Approve');await until(()=>tab.evaluate(()=>document.body.textContent.includes('Synthetic stale approval refusal')));
         assert.deepEqual(mutations.at(-1),{action:'approve',contentVersion:currentPost.contentVersion});
+        // Editing again: one press saves exactly what is on screen, then approves that saved version.
+        await field(tab,'Caption','Reviewed caption');const before=mutations.length,savedVersion=currentPost.contentVersion;
+        await clickText(tab,'Save and approve');await until(()=>mutations.length===before+2);
+        assert.equal(mutations.at(-2).action,'save');assert.equal(mutations.at(-2).caption,'Reviewed caption');assert.equal(mutations.at(-2).contentVersion,savedVersion);
+        assert.deepEqual(mutations.at(-1),{action:'approve',contentVersion:savedVersion+1});
+        await until(()=>tab.evaluate(()=>document.body.textContent.includes('Synthetic stale approval refusal')));assert.equal(currentPost.status,'draft');
       }finally{releaseMedia?.();await tab.close();}
     });
     await t.test('cancelled record stays truthful after cancellation, save and reopen',async()=>{
