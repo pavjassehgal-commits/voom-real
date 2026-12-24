@@ -51,7 +51,7 @@ export const ACTION_EXECUTION_LABELS: Record<ActionExecutionState, string> = {
   executed: "Done",
   failed: "Needs attention",
   skipped: "Skipped",
-  blocked: "Blocked — provider not connected",
+  blocked: "Needs one more step",
 };
 
 export interface EmailActionFacts {
@@ -137,6 +137,7 @@ export function deriveActionState(facts: ActionFacts): ActionExecutionState {
 function deriveSocialState(facts: SocialActionFacts): ActionExecutionState {
   if (!facts.draftStatus) return "failed";
   if (facts.draftStatus === "rejected") return "skipped";
+  if (awaitsReviewAgain(facts)) return facts.planStatus === "proposed" ? "proposed" : "needs_approval";
   if (facts.channel === "youtube" && facts.queueStatus) {
     switch (facts.queueStatus) {
       case "published": return "executed";
@@ -193,8 +194,18 @@ function deriveEmailState(facts: EmailActionFacts): ActionExecutionState {
   return facts.planStatus === "needs_approval" ? "needs_approval" : "proposed";
 }
 
+/**
+ * Editing an approved item withdraws its approval and cancels its publishing
+ * job. That job says "cancelled", but the item is waiting for the owner, not
+ * skipped: reading it as skipped hid the Approve button for good.
+ */
+function awaitsReviewAgain(facts: { draftStatus: string | null; queueStatus?: string | null }): boolean {
+  return facts.queueStatus === "cancelled" && facts.draftStatus === "draft";
+}
+
 function deriveInstagramState(facts: InstagramActionFacts): ActionExecutionState {
   if (!facts.draftStatus) return "failed";
+  if (awaitsReviewAgain(facts)) return facts.planStatus === "proposed" ? "proposed" : "needs_approval";
   // An approved draft without its required visual is not publish-ready and
   // must not appear as Approved in Campaigns. A real queue row remains the
   // truthful source for in-flight/waiting-media states.

@@ -49,28 +49,25 @@ export async function GET(request: Request) {
 
     // Automated timeline campaigns (MARA-built containers).
     const containers = all.filter((row) => isAutomatedContainer(row) && !row.parent_campaign_id);
-    const automated: AutomatedCampaignView[] = [];
-    for (const container of containers) {
-      const view = await readAutomatedCampaign(db, user.id, container.id).catch(() => null);
-      if (view) automated.push(view);
-    }
-
+    // Read together, not one after another. A campaign that can't be read is
+    // counted and reported: leaving it out looked like it had been lost.
+    const views = await Promise.all(containers.map((container) =>
+      readAutomatedCampaign(db, user.id, container.id).catch(() => null)));
+    const automated = views.filter((view): view is AutomatedCampaignView => view !== null);
     // Legacy single-channel drafts, including historical (read-only) SMS rows.
     // Automated child campaigns never appear in the legacy list.
     const legacy = all.filter((row) =>
       !row.is_automated && !row.parent_campaign_id && (!kind || row.kind === kind),
     );
-    const deliveries: Record<string, Awaited<ReturnType<typeof readCampaignDelivery>>> = {};
-    for (const campaign of legacy) {
-      if (campaign.kind === "multi") continue;
-      deliveries[campaign.id] = await readCampaignDelivery(db, user.id, campaign);
-    }
+    const deliveries = Object.fromEntries(await Promise.all(legacy.filter((campaign) => campaign.kind !== "multi")
+      .map(async (campaign) => [campaign.id, await readCampaignDelivery(db, user.id, campaign)] as const)));
 
     return Response.json({
       // Back-compat: the legacy list keeps its old field name.
       campaigns: legacy,
       legacy,
       automated,
+      unavailable: containers.length - automated.length,
       deliveries,
       timeZone,
     });

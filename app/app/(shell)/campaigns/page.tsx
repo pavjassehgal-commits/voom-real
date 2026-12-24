@@ -23,6 +23,7 @@ interface CampaignsResponse {
   legacy: CampaignRecord[];
   automated: AutomatedCampaignView[];
   deliveries: Record<string, CampaignDeliveryView>;
+  unavailable?: number;
   timeZone?: string;
   error?: string;
 }
@@ -36,6 +37,8 @@ export default function CampaignsPage() {
   const [deliveries, setDeliveries] = useState<Record<string, CampaignDeliveryView>>({});
   const [timeZone, setTimeZone] = useState("Asia/Dubai");
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [unavailable, setUnavailable] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -46,6 +49,8 @@ export default function CampaignsPage() {
       setLegacy((body.legacy ?? []).filter((row) => row.kind !== "sms"));
       setDeliveries(body.deliveries ?? {});
       setTimeZone(body.timeZone ?? "Asia/Dubai");
+      setUnavailable(body.unavailable ?? 0);
+      setLoaded(true);
       setError(null);
     } catch (reason) {
       setError(failureText(reason, "Campaigns couldn't load."));
@@ -83,7 +88,7 @@ export default function CampaignsPage() {
     <div>
       <PageHead
         title="Campaigns"
-        description="One campaign, one timeline. Choose Instagram, Email, or both — then create it with MARA or write the actions yourself. Nothing is sent or published without you."
+        description="One campaign, one timeline. Choose Instagram, TikTok, YouTube, email or a mix, then create it with MARA or write the actions yourself."
         actions={
           <>
             <Btn variant="outline" size="sm" onClick={() => open(<CampaignEditorModal />)}>
@@ -96,22 +101,30 @@ export default function CampaignsPage() {
         }
       />
 
-      {error && <div role="alert" className="mb-3 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
+      {error && <div role="alert" className="mb-3 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">
+        <span>{error}</span> <button type="button" className="ml-2 font-semibold underline" onClick={() => void load()}>Try again</button>
+      </div>}
+      {unavailable > 0 && <div role="alert" className="mb-3 rounded-xl border border-amber/35 bg-amber/10 px-3.5 py-2.5 text-sm text-text-2">
+        {unavailable === 1 ? "One campaign" : `${unavailable} campaigns`} couldn&apos;t load just now. Nothing was deleted.
+        <button type="button" className="ml-2 font-semibold underline" onClick={() => void load()}>Try again</button>
+      </div>}
 
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold">Your campaigns</h2>
-          <Tag tone="t-grey">{automated.length}</Tag>
+          {loaded && <Tag tone="t-grey">{automated.length}</Tag>}
         </div>
         <p className="mt-1 text-[13px] text-text-3">
-          One timeline per campaign — Instagram Posts, Reels, Stories and emails together on the channels that campaign runs on, ordered by date, each with its real status.
+          One timeline per campaign: every post and email on the channels you chose, in date order, each with its real status.
         </p>
 
-        {automated.length === 0 ? (
+        {!loaded ? (
+          error ? null : <CardsLoading />
+        ) : automated.length === 0 && unavailable === 0 ? (
           <EmptyState
             icon="spark"
             title="No campaigns yet"
-            reason="Pick your channels, then give MARA a goal, a short idea and dates and it will build the full Instagram and email sequence for you to approve — or choose Create myself and write the actions yourself. Neither path sends or publishes anything."
+            reason="Pick your channels, then give MARA a goal, a short idea and dates and it will build the full sequence for you to approve. Or choose Create myself and write the actions yourself. Neither sends or publishes anything."
             action={
               <Btn variant="primary" size="sm" onClick={openBuilder}>
                 <Icon name="plus" size={14} /> New campaign
@@ -131,17 +144,36 @@ export default function CampaignsPage() {
       <Card className="mt-3.5 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-semibold">Standalone email drafts</h2>
-          <Tag tone="t-grey">{legacy.length}</Tag>
+          {loaded && <Tag tone="t-grey">{legacy.length}</Tag>}
         </div>
         <p className="mt-1 text-[12.5px] leading-relaxed text-text-3">
           Delivery status stays truthful — Voom never fabricates a send. An approved draft shows Ready — open campaign to send, and Voom never records a campaign as Delivered without provider confirmation.
         </p>
-        {legacy.length === 0 ? (
+        {!loaded ? null : legacy.length === 0 ? (
           <p className="mt-3 py-4 text-center text-sm text-text-3">
             No standalone email drafts yet. For a full sequence, use <b>New campaign</b>.
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <>
+          <ul className="mt-3 space-y-2 sm:hidden">
+            {legacy.map((campaign) => {
+              const delivery = deliveries[campaign.id];
+              return (
+                <li key={campaign.id}>
+                  <button type="button" onClick={() => open(<CampaignEditorModal campaign={campaign} />)} className="w-full rounded-2xl border border-line p-3.5 text-left">
+                    <b className="block truncate text-[14px]">{campaign.name}</b>
+                    <span className="mt-0.5 block truncate text-[13px] text-text-2">{campaign.subject || campaign.content || "No content yet"}</span>
+                    <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Tag tone={campaign.status === "approved" ? "t-green" : campaign.status === "rejected" ? "t-red" : "t-grey"}>{statusLabel(campaign.status)}</Tag>
+                      {delivery?.state && <Tag tone={deliveryTone(delivery.state)}>{deliveryLabel(delivery.state)}</Tag>}
+                      <span className="text-[12px] text-text-3">{campaign.proposed_send_at ? formatWhen(campaign.proposed_send_at, timeZone) : "Not scheduled"}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-3 hidden overflow-x-auto sm:block">
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
                 <tr className="text-left font-mono text-[10.5px] uppercase tracking-[.07em] text-text-3">
@@ -179,6 +211,7 @@ export default function CampaignsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
 
@@ -235,8 +268,10 @@ function AutomatedCampaignCard({ view, onOpen }: { view: AutomatedCampaignView; 
         {/* Campaigns v3: the channels this campaign runs on, and who wrote it. */}
         <Tag tone="t-brand">{channelLabel(channels)}</Tag>
         <Tag tone="t-grey">{CAMPAIGN_CREATION_METHOD_LABELS[creationMethod]}</Tag>
-        <Tag tone="t-grey">{counts.instagram} IG</Tag>
-        <Tag tone="t-grey">{counts.email} email</Tag>
+        {counts.instagram > 0 && <Tag tone="t-grey">{counts.instagram} Instagram</Tag>}
+        {counts.tiktok > 0 && <Tag tone="t-grey">{counts.tiktok} TikTok</Tag>}
+        {counts.youtube > 0 && <Tag tone="t-grey">{counts.youtube} YouTube</Tag>}
+        {counts.email > 0 && <Tag tone="t-grey">{counts.email} email{counts.email === 1 ? "" : "s"}</Tag>}
         {counts.needingApproval > 0 && <Tag tone="t-amber">{counts.needingApproval} to review</Tag>}
       </div>
       <b className="mt-2 block truncate font-display text-[15.5px]">{campaign.name}</b>
@@ -250,6 +285,14 @@ function AutomatedCampaignCard({ view, onOpen }: { view: AutomatedCampaignView; 
         <span className="float-right font-semibold text-brand">Open timeline →</span>
       </p>
     </button>
+  );
+}
+
+function CardsLoading() {
+  return (
+    <div role="status" aria-label="Loading your campaigns" className="mt-4 grid gap-3 lg:grid-cols-2">
+      {[0, 1].map((item) => <div key={item} aria-hidden className="h-[132px] rounded-2xl border border-line bg-surface-2 motion-safe:animate-pulse" />)}
+    </div>
   );
 }
 
@@ -274,9 +317,9 @@ function useLegacySmsArchive(): CampaignRecord[] {
 }
 
 const HOW_IT_WORKS: [string, string][] = [
-  ["You choose the channels", "Instagram, Email, or both. A campaign holds coordinated actions across the channels you selected — there is one campaign, not one per channel."],
+  ["You choose the channels", "Instagram, TikTok, YouTube, email or a mix. One campaign holds the coordinated actions for all of them."],
   ["You create it your way", "Create with MARA and it sequences the actions across your dates using your business context and real performance — or Create myself and write each action directly."],
-  ["You approve, Voom executes", "Review the single timeline and approve per action. Emails send only via an explicit send; Instagram items still need a visual and schedule."],
+  ["You approve, Voom executes", "Review the single timeline and approve per action. Emails go out only when you press Send. Approved posts publish at their scheduled time."],
 ];
 
 /** Campaigns v3 — the campaign's own channel selection as one short label. */

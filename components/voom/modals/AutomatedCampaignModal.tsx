@@ -18,6 +18,8 @@ import type { CampaignDeliveryView } from "@/lib/voom/types";
 import { GlassVideo, HoldButton } from "@/components/voom/interaction";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { Icon } from "../icons";
+import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
+import { AddCampaignActionForm } from "@/components/voom/campaigns/AddCampaignActionForm";
 import { ModalBody, ModalFoot, ModalHead, ModalShell } from "../ui/Modal";
 import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
 
@@ -33,9 +35,12 @@ import { Btn, Card, Field, Input, Tag, Textarea } from "../ui/primitives";
  * inside this campaign workspace.
  */
 export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: string; initial?: AutomatedCampaignView }) {
-  const { close } = useModal();
+  const { open, close } = useModal();
   const [view, setView] = useState<AutomatedCampaignView | null>(initial ?? null);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -68,8 +73,31 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
     return () => { cancelled = true; };
   }, [campaignId, initial]);
 
+  /** The one editor every other screen uses: it owns video upload, platform settings and cancelling an approval. */
+  function openEditor(action: CampaignActionView) {
+    if (!action.draft_id) return;
+    open(<UnifiedEditor draftId={action.draft_id} editor={action.social ? "social" : "post"}
+      onChanged={() => window.dispatchEvent(new Event("voom:data-changed"))} />);
+  }
+
+  async function deleteCampaign() {
+    setDeleting(true); setError(""); setNote("");
+    try {
+      const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(campaignId)}`, { method: "DELETE" });
+      const data = await response.json() as { error?: string };
+      window.dispatchEvent(new Event("voom:data-changed"));
+      if (!response.ok) { setError(data.error ?? "That campaign couldn't be deleted."); return; }
+      close();
+    } catch {
+      setError("Voom couldn't confirm the deletion. Refresh to see what's left.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function decide(action: CampaignActionView, decision: "approve" | "reject") {
     setBusyAction(action.id);
+    setNote("");
     setError("");
     try {
       const response = await fetch(`/api/voom/campaigns/${encodeURIComponent(campaignId)}/actions/${encodeURIComponent(action.id)}`, {
@@ -81,6 +109,7 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
       if (data.automated) setView(data.automated);
       else if (response.ok) await load();
       if (!response.ok) setError(data.error ?? "That action couldn't be updated.");
+      else setNote(data.message ?? "");
       window.dispatchEvent(new Event("voom:data-changed"));
     } catch {
       setError("That action couldn't be updated.");
@@ -117,7 +146,15 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
   if (!view) {
     return (
       <ModalShell wide>
-        <ModalBody><p className="py-8 text-center text-sm text-text-3">Loading campaign…</p></ModalBody>
+        <ModalHead title="Campaign" onClose={close} />
+        <ModalBody>
+          {error ? (
+            <div className="py-8 text-center">
+              <p role="alert" className="text-sm text-red">{error}</p>
+              <Btn className="mt-3" size="sm" variant="outline" onClick={() => { setError(""); void load(); }}>Try again</Btn>
+            </div>
+          ) : <p role="status" className="py-8 text-center text-sm text-text-3">Loading campaign…</p>}
+        </ModalBody>
       </ModalShell>
     );
   }
@@ -133,6 +170,7 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
       />
       <ModalBody>
         {error && <div role="alert" className="mb-3.5 rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
+        {note && <div role="status" className="mb-3.5 rounded-xl border border-green/35 bg-green/10 px-3.5 py-2.5 text-sm text-green">{note}</div>}
 
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Tag tone={lifecycleTone(view.lifecycle)}>{view.lifecycleLabel}</Tag>
@@ -163,23 +201,43 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
               busy={busyAction === action.id}
               onDecide={decide}
               onRegenerate={regenerate}
+              onOpenEditor={openEditor}
               onChanged={() => void load()}
             />
           ))}
         </ol>
+        {view.actions.length === 0 && <p className="py-4 text-center text-[13px] text-text-3">No actions yet. Add the first one below.</p>}
+
+        <div className="mt-3">
+          {adding ? (
+            <AddCampaignActionForm
+              campaignId={campaignId}
+              channels={view.channels}
+              startAt={campaign.start_at}
+              endAt={campaign.end_at}
+              timeZone={view.timeZone}
+              onCancel={() => setAdding(false)}
+              onAdded={() => { setAdding(false); setNote("Action added as a draft. Nothing was sent or published."); void load(); window.dispatchEvent(new Event("voom:data-changed")); }}
+            />
+          ) : <Btn size="sm" variant="outline" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add action</Btn>}
+        </div>
 
         <Card className="mt-4 border-amber bg-amber/[.08] p-3.5">
           <div className="flex items-start gap-2.5">
             <Icon name="warn" className="mt-0.5 flex-none text-amber" size={16} />
             <p className="text-[12.5px] leading-[1.6] text-text-2">
-              Building creates drafts only. Email still sends through an explicit Send action below. Instagram
-              production, media and proposed time stay in this campaign workspace; nothing is sent or published
-              automatically from this screen, and campaign generation never spends AI media credits.
+              Building creates drafts only. An email goes out only when you press Send. A post publishes at its
+              scheduled time once you have approved it. Building or rewriting a campaign never uses media credits.
             </p>
           </div>
         </Card>
       </ModalBody>
-      <ModalFoot>
+      <ModalFoot className="justify-between">
+        {view.counts.executed === 0 ? (
+          <HoldButton tone="danger" hint="Posts with media stay in your Library" busy={deleting} busyLabel="Deleting…" onConfirm={deleteCampaign}>
+            Delete campaign
+          </HoldButton>
+        ) : <span />}
         <Btn variant="ghost" onClick={close}>Close</Btn>
       </ModalFoot>
     </ModalShell>
@@ -231,13 +289,14 @@ function StrategyBlock({ view }: { view: AutomatedCampaignView }) {
   );
 }
 
-function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerate, onChanged }: {
+function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerate, onOpenEditor, onChanged }: {
   campaignId: string;
   action: CampaignActionView;
   timeZone: string;
   busy: boolean;
   onDecide: (action: CampaignActionView, decision: "approve" | "reject") => void;
   onRegenerate: (action: CampaignActionView) => void;
+  onOpenEditor: (action: CampaignActionView) => void;
   onChanged: () => void;
 }) {
   const when = new Date(action.scheduled_for);
@@ -288,20 +347,27 @@ function TimelineRow({ campaignId, action, timeZone, busy, onDecide, onRegenerat
               <Icon name="spark" size={13} /> {busy ? "Working…" : "Regenerate draft with MARA"}
             </Btn>
           )}
+          {!isEmail && !(isSocial && pending) && (
+            <Btn size="sm" variant="plain" onClick={() => onOpenEditor(action)}>Open full editor</Btn>
+          )}
           {pending && (
             <div className="ml-auto flex flex-wrap gap-2">
               <Btn size="sm" variant="outline" disabled={busy} onClick={() => onDecide(action, "reject")}>Reject</Btn>
-              <Btn
-                size="sm"
-                variant="primary"
-                disabled={busy || (!isEmail && Boolean(isSocial ? action.social?.needsAsset : action.instagram?.needsVisual))}
-                onClick={() => onDecide(action, "approve")}
-              >
-                {busy ? "Working…"
-                  : isEmail ? "Approve email"
-                  : isSocial ? (action.social?.needsAsset ? "Add video first" : "Approve")
-                  : action.instagram?.needsVisual ? "Add media first" : "Approve"}
-              </Btn>
+              {isSocial ? (
+                // TikTok and YouTube need their own settings confirmed, so approval happens in their editor.
+                <Btn size="sm" variant="primary" disabled={busy} onClick={() => onOpenEditor(action)}>
+                  {action.social?.needsAsset ? "Add video" : "Review and approve"}
+                </Btn>
+              ) : (
+                <Btn
+                  size="sm"
+                  variant="primary"
+                  disabled={busy || (!isEmail && Boolean(action.instagram?.needsVisual))}
+                  onClick={() => onDecide(action, "approve")}
+                >
+                  {busy ? "Working…" : isEmail ? "Approve email" : action.instagram?.needsVisual ? "Add media first" : "Approve"}
+                </Btn>
+              )}
             </div>
           )}
         </div>
@@ -446,8 +512,8 @@ function ActionEditor({ campaignId, action, timeZone, onSaved }: {
           </Field>
           <p className="rounded-xl bg-surface px-3 py-2 text-[11.5px] leading-relaxed text-text-3">
             {action.channel === "tiktok_video"
-              ? "Approved with a schedule, this video joins the durable TikTok publish queue — Published appears only after TikTok's own post-status confirms it."
-              : "Approved with a schedule, this video joins the durable YouTube publish queue — Published appears only after YouTube confirms the video is processed."}
+              ? "Once approved, this video posts at its scheduled time. Published appears only after TikTok confirms it."
+              : "Once approved, this video uploads at its scheduled time. Published appears only after YouTube confirms it."}
           </p>
         </>
       ) : (
@@ -679,8 +745,8 @@ function SocialDetails({ action, timeZone }: { action: CampaignActionView; timeZ
       )}
       <p className="rounded-xl border border-amber/35 bg-amber/10 px-3 py-2 text-[11.5px] leading-relaxed text-amber">
         {social.channel === "tiktok"
-          ? "This action rides the durable TikTok publish queue. Nothing is posted until the scheduled time, and Voom reports Published only after TikTok's own post-status endpoint confirms it."
-          : "This action rides the durable YouTube publish queue. Nothing is posted until the scheduled time, and Voom reports Published only after YouTube confirms the video is processed."}
+          ? "Nothing is posted until you approve it and its scheduled time arrives. Published appears only after TikTok confirms it."
+          : "Nothing is posted until you approve it and its scheduled time arrives. Published appears only after YouTube confirms it."}
       </p>
       <p className="text-[11.5px] text-text-3">Proposed time: {new Date(action.scheduled_for).toLocaleString("en-AE", { timeZone, dateStyle: "medium", timeStyle: "short" })}</p>
     </div>

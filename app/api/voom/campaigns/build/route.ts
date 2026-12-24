@@ -56,6 +56,8 @@ const selfActionSchema = z.object({
   audienceId: z.string().trim().regex(UUID_VALUE_RE).nullable().optional(),
   caption: z.string().trim().max(2200).optional(),
   concept: z.string().trim().max(160).optional(),
+  // The form sends this for YouTube; without it the whole campaign was refused.
+  description: z.string().trim().max(2000).optional(),
 }).strict();
 
 const buildSchema = z.object({
@@ -129,7 +131,7 @@ export async function POST(request: Request) {
   if (!channelsResult.ok) {
     return Response.json({
       code: "campaign_channels_invalid",
-      error: "Choose Instagram, Email, or both.",
+      error: "Choose at least one channel: Instagram, TikTok, YouTube or email.",
     }, { status: 422 });
   }
   const channels = channelsResult.channels;
@@ -252,7 +254,7 @@ function buildFailureResponse(error: unknown): Response {
   // v3: an invalid channel selection is a client mistake, not a server failure.
   if (error instanceof CampaignChannelsError) {
     return Response.json(
-      { code: "campaign_channels_invalid", error: "Choose Instagram, Email, or both." },
+      { code: "campaign_channels_invalid", error: "Choose at least one channel: Instagram, TikTok, YouTube or email." },
       { status: 422 },
     );
   }

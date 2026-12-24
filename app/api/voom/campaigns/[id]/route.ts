@@ -1,5 +1,6 @@
 import { approveCampaign, getCampaign, rejectCampaign, updateCampaign } from "@/lib/mara/internal-data";
 import { getCurrentUser } from "@/lib/voom/server-data";
+import { deleteCampaign } from "@/lib/campaign/delete";
 import { readAutomatedCampaign } from "@/lib/campaign/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
@@ -166,6 +167,35 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return Response.json({ campaign }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "That campaign couldn't load. Please retry." }, { status: 503 });
+  }
+}
+
+const DELETE_REFUSALS = {
+  not_found: "That campaign was not found.",
+  sms: "Historical SMS campaigns are kept for your records and can't be deleted here.",
+  sent: "This campaign has already sent an email, so Voom keeps it as a record. Nothing was deleted.",
+  published: "This campaign has already published a post, so Voom keeps it as a record. Nothing was deleted.",
+  in_flight: "A post in this campaign is being published right now. Wait for the result, then try again. Nothing was deleted.",
+  generating: "MARA is still making a picture or video for this campaign. Wait for it to finish, then try again. Nothing was deleted.",
+} as const;
+
+/** Deletes an unsent, unpublished campaign. Posts that already have media stay in the Library as drafts. */
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) return Response.json({ error: "Please log in again." }, { status: 401 });
+  const { id } = await params;
+  if (!UUID_RE.test(id)) return Response.json({ error: DELETE_REFUSALS.not_found }, { status: 404 });
+  try {
+    const result = await deleteCampaign(createAdminClient(), user.id, id);
+    if (!result.ok) return Response.json({ error: DELETE_REFUSALS[result.reason] }, { status: result.reason === "not_found" ? 404 : 409 });
+    return Response.json({
+      deleted: true,
+      message: result.kept
+        ? `Campaign deleted. ${result.kept === 1 ? "1 post with a picture or video stays" : `${result.kept} posts with pictures or videos stay`} in your Library as drafts.`
+        : "Campaign deleted.",
+    });
+  } catch {
+    return Response.json({ error: "Voom couldn't finish deleting that campaign. Refresh to see what's left, then try again." }, { status: 503 });
   }
 }
 

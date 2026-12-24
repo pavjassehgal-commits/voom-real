@@ -396,8 +396,7 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
                 <Icon name="info" className="mt-0.5 flex-none text-brand" size={16} />
                 <p className="text-[12.5px] leading-[1.6] text-text-2">
                   MARA builds a timed sequence inside the channels you selected — one coordinated story told natively on
-                  each platform (a teaser Reel, a TikTok variation, the email launch, a YouTube Short, the deeper
-                  YouTube video), never the same copy pasted everywhere. Building only creates drafts: no email is
+                  each platform (a different angle for each), never the same copy pasted everywhere. Building only creates drafts: no email is
                   sent, nothing is published, and no paid media credits are spent. Your automation mode decides whether
                   anything is pre-approved; every external action still follows the existing approval and safety rules.
                 </p>
@@ -435,7 +434,7 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
 
             {draftActions.length === 0 ? (
               <p className="mt-3 rounded-xl border border-line bg-surface-2 px-3.5 py-4 text-center text-[13px] text-text-3">
-                No actions yet. Add the Instagram moments and emails you want, in the order you want them.
+                No actions yet. Add the posts and emails you want. You can add more later.
               </p>
             ) : (
               <div className="mt-3 space-y-2.5">
@@ -521,8 +520,8 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
                         )}
                         <p className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-text-3">
                           {action.family === "tiktok"
-                            ? "Approved and scheduled — this action rides the durable TikTok publish queue, and Voom reports Published only after TikTok's own post-status confirms it."
-                            : "Approved and scheduled — this action rides the durable YouTube publish queue, and Voom reports Published only after YouTube confirms the video is processed."}
+                            ? "You add the video and approve it in the TikTok editor after creating the campaign. Published appears only after TikTok confirms it."
+                            : "You add the video and approve it in the YouTube editor after creating the campaign. Published appears only after YouTube confirms it."}
                         </p>
                       </>
                     ) : (
@@ -553,7 +552,7 @@ export function BuildCampaignModal({ onBuilt }: { onBuilt?: (campaignId: string)
                 <Icon name="info" className="mt-0.5 flex-none text-brand" size={16} />
                 <p className="text-[12.5px] leading-[1.6] text-text-2">
                   Creating a campaign yourself saves drafts only. Each action still needs its normal next step: an email
-                  needs your explicit send, and an Instagram action needs a visual and a schedule. Nothing is sent,
+                  needs your explicit send, and a post needs its picture or video and your approval. Nothing is sent,
                   published or paid for here, and your automation mode still decides what is pre-approved.
                 </p>
               </div>

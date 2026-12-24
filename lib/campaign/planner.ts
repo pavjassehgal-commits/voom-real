@@ -488,6 +488,18 @@ export function channelMix(
     else if (wantsTiktok) tiktok = 1;
     else youtubeShorts = 1;
   }
+  // A channel the owner selected is never silently left out: short campaigns
+  // used to drop TikTok (under 4 days) and YouTube (under 5) without a word.
+  if (wantsTiktok && tiktok === 0) tiktok = 1;
+  if (wantsYoutube && youtubeShorts + youtubeVideos === 0) youtubeShorts = 1;
+  total = email + posts + reels + stories + tiktok + youtubeShorts + youtubeVideos;
+  // Making room for one never costs another channel its only action.
+  for (; total > MAX_CAMPAIGN_ACTIONS; total -= 1) {
+    if (stories > 0) stories -= 1;
+    else if (posts > 1) posts -= 1;
+    else if (reels > 0) reels -= 1;
+    else email -= 1;
+  }
   return { email, posts, reels, stories, tiktok, youtubeShorts, youtubeVideos };
 }
 
@@ -660,11 +672,11 @@ function emailSubject(goal: CampaignGoal, brand: CampaignBrandContext, offer: st
   const offerBit = offer ? ` — ${offer}` : "";
   const byStage: Record<CampaignStage, string> = {
     awareness: `${name}: something new for you`,
-    consideration: `Why people choose ${name}`,
+    consideration: `A closer look at ${name}`,
     conversion: offer ? `${offer} — your last chance from ${name}` : `Your invite from ${name}`,
     retention: `We've missed you at ${name}`,
   };
-  if (goal === "announce") return `${name}: the news you asked for${offerBit}`;
+  if (goal === "announce") return `${name}: our news${offerBit}`;
   return byStage[stage];
 }
 
@@ -697,7 +709,7 @@ function buildEmailSpec(ctx: BuildContext & { audienceId: string | null }): Draf
     : stage === "awareness"
       ? `Here at ${name}, we have been working on something made for ${audience}.`
       : stage === "consideration"
-        ? `We wanted to share why customers like you come back to ${name}.`
+        ? `We wanted to show you a little more of what we do at ${name}.`
         : isFinal
           ? `This is our final note before the campaign ends.`
           : `Everything is ready for you at ${name}.`;
@@ -760,13 +772,14 @@ function postCaption(brief: CampaignBrief, brand: CampaignBrandContext, stage: C
   const hook = stage === "awareness"
     ? `Say hello to the latest from ${name}.`
     : stage === "consideration"
-      ? `Why customers keep choosing ${name}:`
+      ? `A closer look at ${name}.`
       : offer
         ? `Last days for ${offer}.`
         : `Made for ${audienceLine(brief, brand)} — ready when you are.`;
+  // brief.notes are the owner's private instructions ("avoid Friday"): they
+  // steer MARA and must never be published.
   const middle = [
     brief.name && !brief.name.toLowerCase().startsWith("campaign") ? brief.name.trim() : "",
-    brief.notes?.trim() ?? "",
     offer ? `Details: ${offer}.` : "",
   ].filter(Boolean).join(" ");
   const cta = brief.goal === "awareness" ? "Follow along for the full reveal." : brief.goal === "re_engage" ? "Come and see what is new." : "Tap through and take a look.";
@@ -808,23 +821,26 @@ function buildReelSpec(ctx: BuildContext): DraftSpec {
     ? `3 seconds to see what makes ${name} different`
     : offer
       ? `Watch this before ${offer} is gone`
-      : `The thing customers keep asking us about`;
+      : `A closer look at ${brief.name}`;
   const scenes = [
     `Scene 1 (hook): ${hook}.`,
     `Scene 2 (benefit): show ${brief.name} in use for ${audienceLine(brief, brand)}.${offer ? ` Include: ${offer}.` : ""}`,
     `Scene 3 (CTA): end on the ${name} mark and a clear next step.`,
   ];
   const hashtags = hashtagSet(brand, brief.goal).concat(["#reels", "#explore"]).slice(0, 9);
-  const caption = `${hook}\n\n${scenes.join(" ")}\n\n${brief.goal === "awareness" ? "Follow for more." : "Find out more through the profile."}\n\n${hashtags.join(" ")}`.slice(0, 2200);
+  // The scene list is for filming (concept and shot script), never the public caption.
+  const caption = `${hook}\n\n${offer ? `Details: ${offer}.\n\n` : ""}${brief.goal === "awareness" ? "Follow for more." : "Find out more through the profile."}\n\n${hashtags.join(" ")}`.slice(0, 2200);
   return {
     channel: "instagram_reel",
     dayOffset: day,
     scheduledFor: scheduledFor(brief.startAt, day, 17, 0, ctx.timeZone),
     stage,
-    title: `${name} Reel: ${brief.goal === "awareness" ? "behind the scenes" : offer ? "offer highlight" : "why customers choose us"}`.slice(0, 160),
+    title: `${name} Reel: ${brief.goal === "awareness" ? "behind the scenes" : offer ? "offer highlight" : "a closer look"}`.slice(0, 160),
     purpose: `${STAGE_PURPOSE[stage]} Reel ${index + 1} of ${total}; short-form video tends to reach new viewers.`,
     concept: scenes.join(" "),
     caption,
+    // Same per-line limit the shot editor enforces.
+    script: scenes.map((scene) => scene.slice(0, 300)),
     hashtags,
   };
 }
@@ -841,7 +857,7 @@ function buildStorySpec(ctx: BuildContext & { lastDay: number }): DraftSpec {
       : "Ending soon — tap to see it"
     : stage === "awareness"
       ? `Something new from ${name}`
-      : `See why people choose ${name}`;
+      : `Take a closer look at ${name}`;
   const sticker = brief.goal === "awareness" ? "poll / question sticker" : "link or profile sticker";
   const concept = [`Story frame text: "${overlay}".`, `Sticker: ${sticker}.`, "Keep it full-screen, one line of text, and end on the brand mark."].join(" ");
   return {
@@ -888,7 +904,7 @@ function buildTikTokSpec(ctx: BuildContext): DraftSpec {
     ? `POV: you just found ${name}`
     : offer
       ? `stop scrolling — ${offer} is actually happening`
-      : `the thing nobody tells you about ${audienceLine(brief, brand)}`;
+      : `quick look: ${brief.name}`;
   const beats = [
     `Beat 1 (0-2s): face-to-camera hook — "${hook}".`,
     `Beat 2 (2-8s): fast cuts showing ${brief.name}${offer ? ` and the ${offer} detail` : ""}.`,
@@ -920,9 +936,9 @@ function buildYouTubeShortSpec(ctx: BuildContext): DraftSpec {
     ? `What ${name} actually does (60 seconds)`
     : offer
       ? `${offer}: the 60-second explanation from ${name}`
-      : `Why ${audienceLine(brief, brand)} keep choosing ${name}`;
-  const description = `${title}. A quick look at ${brief.name}${offer ? `, including ${offer}` : ""}. Full story on the ${name} channel.`.slice(0, 500);
-  const hook = `In the next 60 seconds: ${brief.goal === "awareness" ? `what ${name} is and who it is for` : offer ? `exactly how ${offer} works` : `the one reason customers stay`}.`;
+      : `${brief.name}: a 60-second look from ${name}`;
+  const description = `${title}. A quick look at ${brief.name}${offer ? `, including ${offer}` : ""}.`.slice(0, 500);
+  const hook = `In the next 60 seconds: ${brief.goal === "awareness" ? `what ${name} is and who it is for` : offer ? `exactly how ${offer} works` : `what ${brief.name} is and how it works`}.`;
   const script = [
     `Hook (0-3s): ${hook}`,
     `Section 1: show ${brief.name} in real use.`,
@@ -960,7 +976,6 @@ function buildYouTubeVideoSpec(ctx: BuildContext): DraftSpec {
     `${title}.`,
     brand.brandDescription?.trim() ? brand.brandDescription.trim() : `In this video we walk through ${brief.name} start to finish.`,
     offer ? `Current offer: ${offer}.` : "",
-    `Chapters: intro → the problem → the walkthrough → results → next steps.`,
   ].filter(Boolean).join(" ").slice(0, 1000);
   const concept = `A longer-form walkthrough of ${brief.name} for ${audienceLine(brief, brand)}${offer ? `, built around ${offer}` : ""} — the definitive piece the short-form content points back to.`;
   const script = [
@@ -1044,7 +1059,7 @@ function buildNarrative(
 
   const lead = `MARA created a ${days}-day ${goalLabel} campaign across ${channels.length} channels with ${pieces.join(", ")}.`;
   if (hasNewSocial) {
-    return `${lead} Each platform gets its own native angle — a teaser, a TikTok variation, the email launch, a YouTube Short and the deeper YouTube video — one coordinated story, never the same copy pasted everywhere.`;
+    return `${lead} Each platform gets its own native angle on one coordinated story, never the same copy pasted everywhere.`;
   }
   return `${lead} ${strategy[goal]}`;
 }

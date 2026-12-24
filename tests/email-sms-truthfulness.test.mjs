@@ -72,7 +72,7 @@ test("email/SMS campaign drafts stay a separate, send-free surface", async () =>
   assert.doesNotMatch(workspace, /send|Send/);
   // The empty state explains purpose + next actions without inventing data.
   assert.match(page, /EmptyState/);
-  assert.match(page, /it will build the full Instagram and email sequence for you to approve/);
+  assert.match(page, /it will build the full sequence for you to approve/);
 });
 
 test("content creation goes through the real persisted workflow, not a demo composer", async () => {

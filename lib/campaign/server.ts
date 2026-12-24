@@ -654,10 +654,13 @@ export async function createSelfCampaign(
     if (caption.length > 2200) throw new SelfCampaignValidationError("invalid_caption");
     const concept = String(action.concept ?? "").trim();
     if (concept.length > 160) throw new SelfCampaignValidationError("invalid_concept");
+    // The YouTube description the owner typed, stored exactly like addCampaignAction does.
+    const description = isSocialVideoChannel(action.channel) ? String(action.description ?? "").trim().slice(0, 2000) : "";
     return {
       ...base,
       concept: concept || title,
       caption,
+      ...(description ? { description } : {}),
       hashtags: [] as string[],
       content: {
         format: formatForChannel(action.channel),
@@ -666,6 +669,7 @@ export async function createSelfCampaign(
         visualDirection: null,
         script: [] as string[],
         hashtags: [] as string[],
+        ...(description ? { description } : {}),
       },
     };
   });
@@ -2113,20 +2117,18 @@ function selfCampaignSummary(
   actions: ReadonlyArray<{ channel: string }>,
 ): string {
   const goalLabel = CAMPAIGN_GOAL_LABELS[goal] ?? "Campaign";
-  const instagram = actions.filter((action) => actionChannelFamily(action.channel) === "instagram").length;
-  const email = actions.filter((action) => action.channel === "email").length;
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const parts: string[] = [];
-  if (channels.includes("instagram")) parts.push(plural(instagram, "Instagram action"));
-  if (channels.includes("email")) parts.push(plural(email, "email"));
-  const channelLine = channels.length > 1
-    ? `on Instagram and email`
-    : channels[0] === "email"
-      ? "by email"
-      : "on Instagram";
+  const WORDS: Record<CampaignChannel, [where: string, action: string]> = {
+    instagram: ["Instagram", "Instagram action"], tiktok: ["TikTok", "TikTok video"],
+    youtube: ["YouTube", "YouTube video"], email: ["email", "email"],
+  };
+  const list = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  const parts = channels.map((channel) => plural(
+    actions.filter((action) => actionChannelFamily(action.channel) === channel).length, WORDS[channel][1]));
+  const channelLine = channels.length === 1 && channels[0] === "email" ? "by email" : `on ${list(channels.map((channel) => WORDS[channel][0]))}`;
   const planLine = actions.length === 0
     ? "Add the actions you want, one at a time."
-    : `It contains ${parts.join(" and ")}.`;
+    : `It contains ${list(parts)}.`;
   return `You created this ${goalLabel.toLowerCase()} campaign yourself, ${channelLine}. ${planLine}`.slice(0, 2000);
 }
 
@@ -2155,7 +2157,8 @@ function normalizeActionContent(value: unknown): CampaignActionContentRecord | n
   const raw = value as Record<string, unknown>;
   const text = (key: string) => (typeof raw[key] === "string" && raw[key] ? String(raw[key]) : null);
   const content: CampaignActionContentRecord = {
-    ...(raw.format === "post" || raw.format === "reel" || raw.format === "story" ? { format: raw.format } : {}),
+    ...(raw.format === "post" || raw.format === "reel" || raw.format === "story" || raw.format === "video" || raw.format === "short"
+      ? { format: raw.format } : {}),
     concept: text("concept") ?? undefined,
     hook: text("hook") ?? undefined,
     cta: text("cta") ?? undefined,
@@ -2165,6 +2168,8 @@ function normalizeActionContent(value: unknown): CampaignActionContentRecord | n
     hashtags: Array.isArray(raw.hashtags) ? raw.hashtags.filter((tag): tag is string => typeof tag === "string") : [],
     audienceNote: text("audienceNote") ?? undefined,
     sendTimeNote: text("sendTimeNote") ?? undefined,
+    // Dropping this hid every YouTube description and lost it on the next save.
+    description: text("description") ?? undefined,
   };
   return content;
 }

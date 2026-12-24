@@ -98,11 +98,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const automated = await readAutomatedCampaign(db, user.id, id);
     const action = automated?.actions.find((item) => item.id === actionId);
-    const message = parsed.data.action === "approve"
-      ? action?.social
-        ? `Action approved. Durable queue status: ${action.social.publishStateLabel}. Published appears only after the provider confirms.`
-        : "Action approved. Email still needs an explicit send; Instagram still needs a visual and schedule."
-      : "Action rejected. Nothing was sent or published.";
+    const message = parsed.data.action === "reject" ? "Action rejected. Nothing was sent or published."
+      : action?.email ? "Email approved. Nothing is sent until you press send."
+      : action?.executionState === "scheduled" ? "Approved and scheduled. Published appears only after Instagram confirms it."
+      : `Approved. Current status: ${action?.executionLabel ?? "check the timeline"}.`;
     return Response.json({ message, automated });
   } catch (reason) {
     const conflict = reason instanceof Error ? approvalConflictMessage(reason.message) : null;
@@ -148,7 +147,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const automated = await readAutomatedCampaign(db, user.id, id);
-    return Response.json({ message: "Draft saved. Nothing has been sent or published.", automated });
+    // Editing an approved post withdraws its approval: say so, or it silently never publishes.
+    const saved = automated?.actions.find((item) => item.id === actionId);
+    const review = saved && saved.channel !== "email" && ["proposed", "needs_approval"].includes(saved.executionState);
+    return Response.json({ message: `Draft saved. Nothing has been sent or published.${review ? " Approve it before it can publish." : ""}`, automated });
   } catch (reason) {
     const conflict = reason instanceof Error ? approvalConflictMessage(reason.message) : null;
     if (conflict) return Response.json({ error: conflict }, { status: 409 });
