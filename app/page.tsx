@@ -1,7 +1,39 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/components/voom/icons";
 import { VoomLogo } from "@/components/voom/shell/VoomLogo";
+import { creditCostForMedia } from "@/lib/billing/credits";
+import { getPlanConfig, PLAN_IDS, type PlanId } from "@/lib/billing/plans";
+
+const DESCRIPTION = "Plan posts with MARA, review them before they go out, schedule them to your connected social accounts and send email campaigns. Free to start.";
+
+export const metadata: Metadata = {
+  title: "Voom: plan, review and schedule your marketing with MARA",
+  description: DESCRIPTION,
+  alternates: { canonical: "/" },
+};
+
+const STEPS = [
+  { icon: "chat", title: "Tell MARA about your business", body: "What you sell, who it's for and how you like to sound. You can change it at any time." },
+  { icon: "cal", title: "Get a plan you can edit", body: "MARA suggests posts and times for the days ahead. Rewrite anything, use your own photos and videos, or start from scratch." },
+  { icon: "check", title: "Review, then schedule", body: "Look over each post, choose when it goes out, and see it on your calendar." },
+] as const;
+
+const PLAN_POINTS: Record<PlanId, string[]> = {
+  free: ["Plan and draft posts with your own media", "Content calendar, approvals and email campaigns"],
+  pro: ["MARA prepares drafts and suggests times", "You review posts before they are scheduled"],
+  max: ["Everything in Pro", "Autopilot, if you turn it on, within the limits you set"],
+};
+
+/* Every answer restates a rule the product enforces. Nothing here is a promise about results. */
+const QUESTIONS = [
+  ["Will Voom post without asking me?", "Not unless you choose that. In the Manual and Assisted modes you approve each post. Autopilot is a separate choice on Max: it can approve complete Instagram posts that pass its safety checks, and holds the rest for you."],
+  ["What does it cost?", "Free costs nothing and needs no card. Pro and Max aren't on sale yet, so no payment is taken today."],
+  ["What are credits?", `They pay for pictures and videos made by AI: ${creditCostForMedia({ mediaType: "image" })} for a picture and ${creditCostForMedia({ mediaType: "video" })} for a short video. Planning, writing and scheduling use none.`],
+  ["Can Voom spend money on ads?", "No. Paid advertising isn't connected, so Voom can't spend an ad budget."],
+  ["Can I disconnect or delete my account?", "Yes. You can disconnect a social account in Voom whenever you like, and the Data Deletion page explains how to have your data removed."],
+] as const;
 
 /**
  * Public homepage.
@@ -18,7 +50,8 @@ import { VoomLogo } from "@/components/voom/shell/VoomLogo";
  * removed under prefers-reduced-motion.
  *
  * The copy names only the channels Voom publishes to today, and every button
- * leads to a real route.
+ * leads to a real route. Plans come from lib/billing/plans.ts; there are no
+ * prices here because Pro and Max can't be bought yet.
  */
 export default function Home() {
   return (
@@ -75,6 +108,56 @@ export default function Home() {
             />
           </figure>
         </div>
+
+        <section className="mx-auto w-full max-w-[1012px] px-5 pb-16 sm:px-6 sm:pb-20" aria-labelledby="how-title">
+          <h2 id="how-title" className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-text sm:text-[36px]">How it works</h2>
+          <ol className="mt-7 grid gap-8 md:grid-cols-3">
+            {STEPS.map((step) => (
+              <li key={step.title}>
+                <Icon name={step.icon} size={22} className="text-[var(--brand-ink)]" />
+                <h3 className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-text">{step.title}</h3>
+                <p className="mt-1.5 text-[15.5px] leading-[1.55] text-text-2">{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="mx-auto w-full max-w-[1012px] px-5 pb-16 sm:px-6 sm:pb-20" aria-labelledby="plans-title">
+          <h2 id="plans-title" className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-text sm:text-[36px]">Start free</h2>
+          <p className="mt-3 max-w-[620px] text-[16px] leading-[1.55] text-text-2">Free needs no card. Pro and Max aren&rsquo;t on sale yet; this is what they will include.</p>
+          <ul className="mt-7 grid gap-4 md:grid-cols-3">
+            {PLAN_IDS.map((id) => {
+              const plan = getPlanConfig(id);
+              return (
+                <li key={id} className="rounded-[22px] border border-[var(--line)] bg-white p-6">
+                  <h3 className="text-[19px] font-bold tracking-[-0.02em] text-text">{plan.name}</h3>
+                  <p className="mt-1 text-[14px] text-text-2">{id === "free" ? "Available now" : "Not on sale yet"}</p>
+                  <ul className="mt-4 flex flex-col gap-2.5 text-[14.5px] leading-[1.5] text-text-2">
+                    {[...PLAN_POINTS[id], plan.monthlyCredits ? `${plan.monthlyCredits} credits a month for AI pictures and videos` : "No monthly credits for AI pictures and videos"].map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="mx-auto w-full max-w-[1012px] px-5 pb-16 sm:px-6 sm:pb-24" aria-labelledby="questions-title">
+          <h2 id="questions-title" className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-text sm:text-[36px]">Questions</h2>
+          <div className="mt-5 border-t border-[var(--line)]">
+            {QUESTIONS.map(([question, answer]) => (
+              <details key={question} className="group border-b border-[var(--line)]">
+                <summary className="voom-home-focus flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 rounded py-4 text-[16.5px] font-semibold text-text [&::-webkit-details-marker]:hidden">
+                  {question}
+                  <Icon name="chevD" size={18} className="flex-none text-text-3 group-open:rotate-180" />
+                </summary>
+                <p className="max-w-[720px] pb-5 text-[15.5px] leading-[1.6] text-text-2">{answer}</p>
+              </details>
+            ))}
+          </div>
+          <Link href="/signup" className="voom-home-btn voom-home-focus mt-9 inline-flex h-[52px] items-center gap-3 rounded-full bg-[#161a2e] px-7 text-[15.5px] font-semibold text-white hover:bg-[#232843]">
+            Create your free account <Icon name="arrow" size={16} className="voom-home-arrow" />
+          </Link>
+        </section>
       </main>
 
       <footer className="relative z-10 border-t border-[var(--line)]">
