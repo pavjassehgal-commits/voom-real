@@ -73,9 +73,9 @@ test("independent navigation reads run concurrently — the waterfall never retu
   const { trace } = await measure(todayRequest);
 
   // A sequential waterfall of this request's reads would cost ~45 round trips.
-  // The parallel wave must keep the critical path near one batch (~≤12).
+  // The parallel wave must keep the critical path near one batch (6 today, 7 allowed).
   assert.ok(
-    trace.criticalPathRtts <= 12,
+    trace.criticalPathRtts <= 7,
     `navigation data path degenerated to ${trace.criticalPathRtts.toFixed(1)} sequential round trips`,
   );
   assert.ok(trace.maxConcurrency >= 5, `independent reads stopped overlapping (max concurrency ${trace.maxConcurrency})`);
@@ -87,7 +87,7 @@ test("the coordinator's state reads overlap instead of serialising", async () =>
     await coordService.runCoordinatorForOwner(scenario().admin, OWNER_A, "biz-1", { trigger: "ui_read" });
   });
   assert.ok(trace.maxConcurrency >= 5, `coordinator reads serialised (max concurrency ${trace.maxConcurrency})`);
-  assert.ok(trace.criticalPathRtts <= 6, `coordinator critical path regressed to ${trace.criticalPathRtts.toFixed(1)} RTTs`);
+  assert.ok(trace.criticalPathRtts <= 5, `coordinator critical path regressed to ${trace.criticalPathRtts.toFixed(1)} RTTs`);
 });
 
 test("workflow snapshot reads and signed URLs overlap the rest of the request", async () => {
@@ -154,7 +154,7 @@ test("repeated getOperatingData in one request shares ONE read set", async () =>
     await a.performance;
     return a;
   });
-  assert.ok(trace.ops.length < 40, `request memoization failed (${trace.ops.length} round trips for one logical read)`);
+  assert.ok(trace.ops.length <= 38, `request memoization failed (${trace.ops.length} round trips for one logical read)`);
 });
 
 test("the memo never outlives a request: the next request sees fresh state", async () => {
@@ -302,7 +302,7 @@ test("Today derives from the one shared operating read", async () => {
 test("loadPerformanceReport itself stays parallel and dedupe-safe", async () => {
   const { trace } = await measure(async () => perfData.loadPerformanceReport(await createClient(), OWNER_A));
   assert.equal(trace.ops.length, 3, "the report's three reads changed shape unexpectedly");
-  assert.ok(trace.criticalPathRtts <= 3);
+  assert.ok(trace.criticalPathRtts <= 2);
   const snapshotOp = trace.ops.find((op) => op.label === "rest:instagram_performance_snapshots");
   const publishedOp = trace.ops.find((op) => op.label === "rest:instagram_publish_queue");
   assert.ok(overlaps(snapshotOp, publishedOp), "independent performance reads stopped overlapping");
@@ -318,9 +318,9 @@ test("the same budgets hold with every channel route configured, as in Productio
   t.after(() => { for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
   const { trace } = await measure(todayRequest);
   assert.ok(trace.ops.some((op) => op.label === "rest:postonce_tiktok_connections"), "the PostOnce route is really read");
-  assert.ok(trace.ops.length < 40, `${trace.ops.length} round trips for one logical read`);
-  assert.ok(trace.criticalPathRtts <= 12, `critical path ${trace.criticalPathRtts.toFixed(1)}`);
+  assert.ok(trace.ops.length <= 38, `${trace.ops.length} round trips for one logical read`);
+  assert.ok(trace.criticalPathRtts <= 7, `critical path ${trace.criticalPathRtts.toFixed(1)}`);
   const coordService = await import("@/lib/coordinator/service");
   const run = await measure(() => coordService.runCoordinatorForOwner(scenario().admin, OWNER_A, "biz-1", { trigger: "ui_read" }));
-  assert.ok(run.trace.criticalPathRtts <= 6, `coordinator critical path ${run.trace.criticalPathRtts.toFixed(1)}`);
+  assert.ok(run.trace.criticalPathRtts <= 5, `coordinator critical path ${run.trace.criticalPathRtts.toFixed(1)}`);
 });
