@@ -1,3 +1,4 @@
+import { readAgain } from "@/lib/supabase/read-again";
 import { loadStarterCreditState, loadAdminCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { wordsReviewed } from "./words-receipt";
@@ -318,10 +319,10 @@ export interface ActivePlanRead {
 
 /** The one active plan row, with every column the snapshot and the coordinator use. */
 export async function readActivePlanRow(admin: AdminClient, ownerId: string): Promise<ActivePlanRead> {
-  const { data } = await admin.from("marketing_plans")
+  const { data } = await readAgain(() => admin.from("marketing_plans")
     .select("id,business_goal,valid_from,valid_until,status,created_at")
     .eq("owner_user_id", ownerId).eq("status", "active")
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .order("created_at", { ascending: false }).limit(1).maybeSingle(), "active_plan_unavailable");
   return { data };
 }
 
@@ -396,10 +397,10 @@ export async function loadWorkflowSnapshot(
   };
   if (!snapshot.planId) return snapshot;
 
-  const { data: drafts } = await admin.from("mara_drafts")
+  const { data: drafts } = await readAgain(() => admin.from("mara_drafts")
     .select("id,kind,social_channel,social_format,title,content,content_meta,media_brief,proposed_publish_at,status,source_plan_id,source_plan_item_key,content_version,approved_content_version")
     .eq("owner_user_id", ownerId).eq("source_plan_id", snapshot.planId)
-    .order("proposed_publish_at", { ascending: true });
+    .order("proposed_publish_at", { ascending: true }), "plan_posts_unavailable");
 
   // History stays in the database: every active-plan draft id is kept on the
   // snapshot (so the Approvals feed can recognise stale plan cards), while the

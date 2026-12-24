@@ -1,4 +1,4 @@
-import { TemporaryFailure } from "@/lib/voom/temporary-failure";
+import { readAgain } from "@/lib/supabase/read-again";
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { cache } from "react";
@@ -18,11 +18,8 @@ export const getBusinessRecord = cache(async (): Promise<BusinessRecord | null> 
   const user = await getCurrentUser();
   if (!user) return null;
   const supabase = await createClient();
-  const read = () => supabase.from("businesses").select("*").eq("owner_user_id", user.id).maybeSingle();
-  let { data, error } = await read();
-  if (error) ({ data, error } = await read());
   // No answer isn't "no business": that would send an existing customer back to setup.
-  if (error) throw new TemporaryFailure("business_unavailable");
+  const { data } = await readAgain(() => supabase.from("businesses").select("*").eq("owner_user_id", user.id).maybeSingle(), "business_unavailable");
   if(!data) return null;
   const eligible=data.plan === "free" ? (await loadStarterCreditState(createAdminClient(),user.id)).eligible : false;
   return {...data,starter_trial_eligible:eligible} as BusinessRecord;

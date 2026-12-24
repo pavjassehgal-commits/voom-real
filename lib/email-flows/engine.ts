@@ -19,6 +19,7 @@
 
 import "server-only";
 
+import { TemporaryFailure } from "@/lib/voom/temporary-failure";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -462,6 +463,16 @@ async function executeRun(
     return;
   }
 
+  // What follows this email is read BEFORE it is sent: finding out afterwards
+  // that it can't be read would end the sequence early. Unread, it waits.
+  let nextStep: { wait_minutes: number } | null;
+  try {
+    nextStep = await loadStep(admin, ownerId, flow.id, enrollment.revision, run.position + 1);
+  } catch {
+    summary.skipped += 1;
+    return;
+  }
+
   // ── Claim: exactly one caller may send this step ──────────────────────────
   const claimToken = `claim-${randomUUID()}`;
   // Stable for the whole run, including explicit provider rejections. Resend
@@ -581,8 +592,6 @@ async function executeRun(
 
   // ── Advance: schedule the next step, or complete the enrollment ───────────
   const recorded = recordedRow as unknown as EmailFlowStepRunRecord | null;
-  const nextStep = await loadStep(admin, ownerId, flow.id, enrollment.revision, run.position + 1);
-
   if (!nextStep) {
     await admin.rpc("advance_email_flow_enrollment", {
       p_owner_user_id: ownerId,
@@ -647,13 +656,14 @@ async function loadStep(
   revision: number,
   position: number,
 ): Promise<{ wait_minutes: number } | null> {
-  const { data } = await admin.from("voom_email_flow_steps")
+  const { data, error } = await admin.from("voom_email_flow_steps")
     .select("id,wait_minutes")
     .eq("owner_user_id", ownerId)
     .eq("flow_id", flowId)
     .eq("revision", revision)
     .eq("position", position)
     .maybeSingle();
+  if (error) throw new TemporaryFailure("email_flow_step_unavailable");
   return (data as unknown as { wait_minutes: number } | null) ?? null;
 }
 

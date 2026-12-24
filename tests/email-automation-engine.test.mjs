@@ -492,6 +492,21 @@ test("3a. a consented contact gets exactly one send, keyed for provider idempote
   assert.equal(summary.advanced, 1);
 });
 
+test("3a-2. if the step after this email can't be read, the email waits and the sequence isn't ended", async () => {
+  const provider = createProvider(), admin = createAdmin(baseTables(), createRpc()), from = admin.from; let failing = true;
+  admin.from = (table) => {
+    const query = from(table);
+    if (table === "voom_email_flow_steps" && failing) query.maybeSingle = async () => ({ data: null, error: { message: "timeout" } });
+    return query;
+  };
+  const run = () => engine.runEmailFlowsForOwner(admin, OWNER, { now: NOW, send: { client: provider.client }, maxEnrollmentsPerTick: 5 });
+  const waited = await run();
+  assert.equal(provider.calls.length, 0); assert.deepEqual([waited.sent, waited.completed, waited.claimed, waited.skipped], [0, 0, 0, 1]);
+  assert.ok(!admin.rpcCalls.some((call) => /advance|stop|claim/.test(call.name)), "nothing about the sequence changed");
+  failing = false; const next = await run();
+  assert.equal(provider.calls.length, 1); assert.deepEqual([next.sent, next.advanced, next.completed], [1, 1, 0]);
+});
+
 test("3b. an unsubscribe between enrollment and the send blocks it and stops the flow", async () => {
   const tables = baseTables();
   tables.contacts[0].email_status = "unsubscribed";

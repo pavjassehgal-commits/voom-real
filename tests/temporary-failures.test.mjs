@@ -7,7 +7,7 @@ import { importApp } from "./helpers/rendered-surface.mjs";
 
 const { TemporaryFailure, isTemporaryFailure } = await importApp("lib/voom/temporary-failure.ts");
 const { YouTubeApiError } = await importApp("lib/youtube/client.ts"), { TikTokApiError } = await importApp("lib/tiktok/client.ts");
-const privacy = await importApp("lib/youtube/privacy.ts");
+const { readAgain } = await importApp("lib/supabase/read-again.ts"), privacy = await importApp("lib/youtube/privacy.ts");
 const NOW = Date.parse("2026-12-24T10:00:00Z");
 /** Answers every read the same way; the real client reports a failure in `error`, it doesn't throw. */
 const database = (answer) => { const q = new Proxy({}, { get: (_, k) => k === "then" ? (ok) => Promise.resolve(answer).then(ok) : k === "maybeSingle" ? async () => answer : () => q }); return { from: () => q, rpc: () => q }; };
@@ -91,10 +91,17 @@ test("nobody is emailed while the opt-out list can't be read, and every address 
 test("an existing customer is never sent back to setup because their business couldn't be read", async () => {
   const js = ts.transpileModule(readFileSync(new URL("../lib/voom/server-data.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const load = (answers) => { const exports = {}; let reads = 0; const table = { select: () => table, eq: () => table, maybeSingle: async () => answers[Math.min(reads++, answers.length - 1)] };
-    vm.runInNewContext(js, { exports, Error, require: (n) => n === "react" ? { cache: (f) => f } : n.endsWith("temporary-failure") ? { TemporaryFailure } : n.endsWith("supabase/server") ? { createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: "u" } }, error: null }) }, from: () => table }) } : { createAdminClient: () => ({}), loadStarterCreditState: async () => ({ eligible: false }) } });
+    vm.runInNewContext(js, { exports, Error, require: (n) => n === "react" ? { cache: (f) => f } : n.endsWith("read-again") ? { readAgain } : n.endsWith("supabase/server") ? { createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: "u" } }, error: null }) }, from: () => table }) } : { createAdminClient: () => ({}), loadStarterCreditState: async () => ({ eligible: false }) } });
     return { read: exports.getBusinessRecord, count: () => reads }; };
   const bad = { data: null, error: { message: "timeout" } }, business = { data: { id: "b", plan: "pro" }, error: null };
   const down = load([bad]); await assert.rejects(down.read(), /business_unavailable/); assert.equal(down.count(), 2);
   assert.equal((await load([bad, business]).read()).id, "b"); assert.equal(await load([{ data: null, error: null }]).read(), null, "a new customer still goes to setup");
   assert.match(readFileSync(new URL("../app/error.tsx", import.meta.url), "utf8"), /"use client";[\s\S]*export \{ default \} from "\.\/app\/error"/);
+});
+
+test("a plan that can't be read is never shown as no plan", async () => {
+  const { readActivePlanRow } = await importApp("lib/voom/workflow/read.ts");
+  await assert.rejects(readActivePlanRow(BROKEN, "o"), /active_plan_unavailable/); assert.deepEqual(await readActivePlanRow(EMPTY, "o"), { data: null });
+  const source = readFileSync(new URL("../lib/voom/workflow/read.ts", import.meta.url), "utf8"); assert.match(source, /readAgain\(\(\) => admin\.from\("mara_drafts"\)[\s\S]{0,600}"plan_posts_unavailable"\)/);
+  let tries = 0; assert.equal((await readAgain(async () => (++tries === 1 ? { error: { message: "x" }, data: null } : { error: null, data: 7 }), "f")).data, 7); assert.equal(tries, 2);
 });
