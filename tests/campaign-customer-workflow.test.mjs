@@ -143,6 +143,35 @@ test("a post without a caption is accepted, by hand or added later", async () =>
   }
 });
 
+test("the quick review count always matches the campaign's own count", async () => {
+  const { countCampaignItemsToReview } = await import("../lib/campaign/review-counts.ts");
+  const c = await campaign([...ACTIONS, { channel: "instagram_reel", title: "Reel", scheduledFor: at(3) }, { channel: "instagram_story", title: "Story", scheduledFor: at(4) }]);
+  const agree = async (expected, label) => {
+    const quick = await countCampaignItemsToReview(app.admin, c.owner.id, [c.id]);
+    assert.equal(quick.get(c.id), (await c.view()).counts.needingApproval, label);
+    assert.equal(quick.get(c.id), expected, label);
+  };
+  await agree(6, "everything new waits");
+  const post = await c.find("instagram_post"); await c.media(post);
+  const version = async () => (await c.find("instagram_post")).contentVersion;
+  assert.equal((await c.decide(post, { action: "approve", contentVersion: await version() })).status, 200);
+  await agree(5, "an approved post no longer waits");
+  await c.patch(post, { caption: "Changed", concept: "Post" });
+  await agree(6, "an edited post waits again");
+  const mail = await c.find("email");
+  assert.equal((await c.decide(mail, { action: "approve" })).status, 200);
+  await agree(5, "an approved email no longer waits");
+  const [recipient] = await s.q("insert into campaign_recipients(owner_user_id,campaign_id,kind,contact,consent_at,consent_source) values($1,$2,'email','a@example.invalid',now(),'test') returning id", [c.owner.id, mail.email_campaign_id]);
+  await s.q("insert into campaign_sends(owner_user_id,campaign_id,recipient_id,channel,provider,internal_status,idempotency_key) values($1,$2,$3,'email','resend','failed',$4)", [c.owner.id, mail.email_campaign_id, recipient.id, crypto.randomUUID()]);
+  await agree(5, "an email that was sent, even unsuccessfully, does not wait");
+  assert.equal((await c.decide(await c.find("instagram_story"), { action: "reject" })).status, 200);
+  await agree(4, "a rejected item does not wait");
+  const stranger = await s.customer();
+  assert.equal((await countCampaignItemsToReview(app.admin, stranger.id, [c.id])).get(c.id), 0, "another account's campaign counts nothing");
+  const broken = new Proxy({}, { get: (_, key) => key === "then" ? (done) => done({ data: null, error: { message: "down" } }) : () => broken });
+  await assert.rejects(countCampaignItemsToReview({ from: () => broken }, c.owner.id, [c.id]), /read_failed/);
+});
+
 test("deleting an unused campaign removes its drafts and emails, and keeps posts that have media", async () => {
   const c = await campaign();
   const post = await c.find("instagram_post");

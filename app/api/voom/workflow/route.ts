@@ -6,7 +6,7 @@ import { attentionFromReads } from "@/lib/voom/attention-server";
 import { limitAttention } from "@/lib/voom/attention";
 import { listSocialCalendarItems } from "@/lib/social/server-drafts";
 import { loadCampaignReviews, loadUpdates } from "@/lib/voom/updates";
-import { readAutomatedCampaign } from "@/lib/campaign/server";
+import { countCampaignItemsToReview } from "@/lib/campaign/review-counts";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { loadStandaloneCalendarItems } from "@/lib/voom/calendar-standalone";
 import { calendarWindow } from "@/lib/voom/calendar-standalone-view";
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       // badge every page loads. Null means "couldn't be read", never "nothing".
       const [updates, campaignReviews] = await Promise.all([
         loadUpdates(admin, user.id).catch(() => null),
-        loadCampaignReviews(admin, user.id, (id) => readAutomatedCampaign(admin, user.id, id)).catch(() => null),
+        loadCampaignReviews(admin, user.id, (ids) => countCampaignItemsToReview(admin, user.id, ids)).catch(() => null),
       ]);
       return Response.json({ ownerId: user.id, updates, campaignReviews }, { headers: { "Cache-Control": "no-store" } });
     }

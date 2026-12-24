@@ -66,13 +66,13 @@ test("an expired connection asks to reconnect; a healthy one says nothing", asyn
 test("a read that fails is an error, never an empty list", async () => {
   const chain = new Proxy({}, { get: (_, key) => key === "then" ? (resolve) => resolve({ data: null, error: { message: "down" } }) : () => chain });
   await assert.rejects(loadUpdates({ from: () => chain }, randomUUID()));
-  await assert.rejects(loadCampaignReviews({ from: () => chain }, randomUUID(), async () => null));
+  await assert.rejects(loadCampaignReviews({ from: () => chain }, randomUUID(), async () => new Map()));
 });
 
 test("campaign reviews use the campaign's own count and skip finished ones", async () => {
   const owner = await s.customer(), other = await s.customer(); const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
   const add = async (who, name, end) => (await s.q("insert into voom_campaigns(owner_user_id,kind,is_automated,name,goal,start_at,end_at,channels) values($1,'multi',true,$2,'awareness',$3,$4,array['instagram']) returning id", [who.id, name, day(-9), day(end)]))[0].id;
   const live = await add(owner, "Live", 5); await add(owner, "Over", -1); await add(other, "Theirs", 5);
-  assert.deepEqual(await loadCampaignReviews(app.admin, owner.id, async () => ({ counts: { needingApproval: 3 } })), [{ id: live, name: "Live", waiting: 3 }]);
-  assert.deepEqual(await loadCampaignReviews(app.admin, owner.id, async () => ({ counts: { needingApproval: 0 } })), []);
+  assert.deepEqual(await loadCampaignReviews(app.admin, owner.id, async (ids) => new Map(ids.map((id) => [id, 3]))), [{ id: live, name: "Live", waiting: 3 }]);
+  assert.deepEqual(await loadCampaignReviews(app.admin, owner.id, async (ids) => new Map(ids.map((id) => [id, 0]))), []);
 });

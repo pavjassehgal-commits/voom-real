@@ -49,15 +49,18 @@ type Row = Record<string, unknown>;
 /** Campaigns still running whose posts or emails wait for the owner, with the number the campaign itself shows. */
 export async function loadCampaignReviews(
   admin: SupabaseClient, ownerId: string,
-  readCampaign: (id: string) => Promise<{ counts: { needingApproval: number } } | null>, now = new Date(),
+  countWaiting: (campaignIds: string[]) => Promise<Map<string, number>>, now = new Date(),
 ): Promise<CampaignReview[]> {
   const { data, error } = await admin.from("voom_campaigns").select("id,name,end_at").eq("owner_user_id", ownerId)
     .eq("kind", "multi").order("created_at", { ascending: false }).limit(10);
   if (error) throw new Error("updates_read_failed");
   const live = (data ?? []).filter((row) => !row.end_at || Date.parse(String(row.end_at)) > now.getTime());
-  const views = await Promise.all(live.map(async (row) => ({ row, view: await readCampaign(String(row.id)) })));
-  return views.flatMap(({ row, view }) => view && view.counts.needingApproval > 0
-    ? [{ id: String(row.id), name: String(row.name ?? "Campaign").slice(0, 160), waiting: view.counts.needingApproval }] : []);
+  if (live.length === 0) return [];
+  const waiting = await countWaiting(live.map((row) => String(row.id)));
+  return live.flatMap((row) => {
+    const count = waiting.get(String(row.id)) ?? 0;
+    return count > 0 ? [{ id: String(row.id), name: String(row.name ?? "Campaign").slice(0, 160), waiting: count }] : [];
+  });
 }
 
 export function campaignReviewText(waiting: number): string {

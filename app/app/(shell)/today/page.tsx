@@ -9,7 +9,7 @@ import { buildTodayMetrics } from "@/lib/voom/today-metrics";
 import { buildTodayView } from "@/lib/voom/today-view";
 import { homeNeedsYou } from "@/lib/voom/home-attention";
 import { loadCampaignReviews } from "@/lib/voom/updates";
-import { readAutomatedCampaign } from "@/lib/campaign/server";
+import { countCampaignItemsToReview } from "@/lib/campaign/review-counts";
 import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
@@ -29,7 +29,7 @@ async function readCampaignReviews() {
     const user = await getCurrentUser();
     if (!user) return null;
     const admin = createAdminClient();
-    return await loadCampaignReviews(admin, user.id, (id) => readAutomatedCampaign(admin, user.id, id));
+    return await loadCampaignReviews(admin, user.id, (ids) => countCampaignItemsToReview(admin, user.id, ids));
   } catch {
     return null;
   }
