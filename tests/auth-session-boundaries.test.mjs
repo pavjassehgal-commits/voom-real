@@ -39,7 +39,7 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = `http://127.0.0.1:${server.address().port
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "synthetic";
 const { NextRequest } = await import("next/server.js");
 const { updateSession } = await import("../utils/supabase/proxy.ts");
-const { sessionIsRevoked, READ_RECHECK_MS } = await import("../utils/supabase/session-check.ts");
+const { readSessionState, needsLiveSession } = await import("../utils/supabase/session-check.ts");
 const { watchAccountBoundary } = await import("../lib/voom/account-boundary.ts");
 
 const COOKIE = "sb-127-auth-token";
@@ -51,11 +51,11 @@ async function signIn(user, padding = "") {
   const parts = value.match(/.{1,3180}/g);
   return { session, cookie: parts.length === 1 ? `${COOKIE}=${value}` : parts.map((part, index) => `${COOKIE}.${index}=${part}`).join("; ") };
 }
-async function visit(cookie, method = "GET") {
-  const request = new NextRequest("https://voom.invalid/api/plan", { method, headers: cookie ? { cookie: `theme=dark; ${cookie}` } : {} });
+async function visit(cookie, method = "GET", path = "/api/plan") {
+  const request = new NextRequest(`https://voom.invalid${path}`, { method, headers: cookie ? { cookie: `theme=dark; ${cookie}` } : {} });
   const response = await updateSession(request);
   const forwarded = response.headers.get("x-middleware-request-cookie") ?? request.headers.get("cookie") ?? "";
-  return { signedIn: /auth-token(\.\d+)?=base64-/.test(forwarded), forwarded, cleared: response.cookies.getAll().filter((c) => c.value === "").map((c) => c.name) };
+  return { status: response.status, body: response.headers.get("x-middleware-next") ? "" : await response.text(), signedIn: /auth-token(\.\d+)?=base64-/.test(forwarded), forwarded, cleared: response.cookies.getAll().filter((c) => c.value === "").map((c) => c.name) };
 }
 
 test("a session signed out elsewhere can change nothing, although its token is still correctly signed", async () => {
@@ -64,7 +64,7 @@ test("a session signed out elsewhere can change nothing, although its token is s
   live.delete(phone.session);
   for (const method of ["POST", "PATCH", "DELETE", "PUT"]) {
     const result = await visit(phone.cookie, method);
-    assert.equal(result.signedIn, false, method);
+    assert.equal(result.signedIn, false, method); assert.equal(result.status, 200, "passed on as a signed-out visitor");
     assert.deepEqual(result.cleared, [COOKIE], "the dead cookie is removed from the browser");
     assert.match(result.forwarded, /theme=dark/, "other cookies are untouched");
   }
@@ -77,25 +77,42 @@ test("a long session split over several cookies is refused as a whole", async ()
   assert.equal(result.signedIn, false); assert.ok(result.cleared.length >= 2);
 });
 
-test("reading is re-checked once a minute, and a change checks at once", async () => {
-  let clock = 0, asked = 0, alive = true;
-  const ask = (method) => sessionIsRevoked("s-read", method, async () => { asked++; return { error: alive ? null : { status: 403, code: "session_not_found" } }; }, () => clock);
-  assert.equal(await ask("GET"), false); assert.equal(await ask("GET"), false); assert.equal(asked, 1);
-  alive = false; clock = READ_RECHECK_MS - 1; assert.equal(await ask("GET"), false);
-  assert.equal(await ask("POST"), true); assert.equal(await ask("GET"), true, "once known to be dead it stays dead");
-  alive = true; clock = 0; await ask("GET"); alive = false; clock += READ_RECHECK_MS; assert.equal(await ask("GET"), true);
+test("an ended session can read nothing more, from its very next request", async () => {
+  const phone = await signIn("u4"), laptop = await signIn("u4");
+  for (const path of ["/api/plan", "/app", "/app/contacts"]) assert.equal((await visit(phone.cookie, "GET", path)).signedIn, true);
+  live.delete(phone.session);
+  for (const path of ["/api/plan", "/app", "/app/contacts", "/login"]) for (const method of ["GET", "HEAD"]) {
+    const result = await visit(phone.cookie, method, path);
+    assert.equal(result.signedIn, false, `${method} ${path}`); assert.deepEqual(result.cleared, [COOKIE]);
+  }
+  assert.equal((await visit(laptop.cookie)).signedIn, true);
 });
 
-test("an auth outage or rate limit never signs a customer out", async () => {
+test("when the sign-in cannot be confirmed nothing is shown or changed, and nobody is signed out", async () => {
   const device = await signIn("u3"); outage = true;
-  try { const result = await visit(device.cookie, "POST"); assert.equal(result.signedIn, true); assert.deepEqual(result.cleared, []); }
-  finally { outage = false; }
-  assert.equal(await sessionIsRevoked("s-429", "POST", async () => ({ error: { status: 429 } })), false);
-  assert.equal(await sessionIsRevoked("s-throw", "POST", async () => { throw new TypeError("network"); }), false);
+  try {
+    for (const [method, path] of [["GET", "/api/plan"], ["GET", "/app"], ["POST", "/app"], ["PATCH", "/api/plan"], ["POST", "/login"]]) {
+      const result = await visit(device.cookie, method, path);
+      assert.equal(result.status, 503, `${method} ${path}`); assert.match(result.body, /Nothing was changed/); assert.deepEqual(result.cleared, []);
+    }
+    assert.equal((await visit(device.cookie, "GET", "/privacy")).status, 200, "public pages stay up");
+    assert.equal((await visit("", "GET", "/api/plan")).status, 200, "visitors and webhooks are unaffected");
+  } finally { outage = false; }
+  assert.equal((await visit(device.cookie)).signedIn, true, "and the same cookie works again afterwards");
 });
 
-test("a deleted or banned account is refused", async () => {
-  for (const code of ["user_not_found", "user_banned"]) assert.equal(await sessionIsRevoked(`s-${code}`, "POST", async () => ({ error: { status: 403, code } })), true);
+test("one dropped answer is retried; refusals, rate limits, hangs and errors are told apart", async () => {
+  const run = (...answers) => { let n = 0; return readSessionState(async () => { const a = answers[Math.min(n++, answers.length - 1)]; if (a instanceof Error) throw a; return a === "hang" ? new Promise(() => {}) : { error: a }; }, 20); };
+  const keepAlive = setInterval(() => {}, 5);
+  try {
+    assert.equal(await run(null), "live"); assert.equal(await run({ status: 503 }, null), "live"); assert.equal(await run("hang", null), "live");
+    assert.equal(await run({ status: 429 }), "unknown"); assert.equal(await run(new TypeError("network")), "unknown"); assert.equal(await run("hang"), "unknown");
+    assert.equal(await run({ status: 503 }, { status: 403, code: "session_not_found" }), "revoked");
+    assert.equal(await run({ name: "AuthSessionMissingError", status: 400 }), "revoked");
+    for (const code of ["user_not_found", "user_banned", "session_not_found", "bad_jwt"]) assert.equal(await run({ status: 403, code }), "revoked", code);
+  } finally { clearInterval(keepAlive); }
+  for (const path of ["/app", "/app/plan", "/api/plan", "/api"]) assert.equal(needsLiveSession(path), true, path);
+  for (const path of ["/", "/login", "/apply", "/privacy"]) assert.equal(needsLiveSession(path), false, path);
 });
 
 test("signed-out visitors and scheduled jobs cost no session check", async () => {
