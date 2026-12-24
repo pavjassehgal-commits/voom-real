@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
+import { assertReviewedVercelConfig } from './helpers/reviewed-vercel-config.mjs';
 import {readWorkerSchedule,renderWorkerCommand,validateInventory} from '../supabase/ops/validate-worker-schedules.mjs';
 
 const root=new URL('../',import.meta.url);
@@ -116,25 +117,8 @@ test('existing Vercel scheduling remains separate and is not duplicated in the m
   for(const job of vercel.crons)assert.ok(!config.workers.some(w=>w.path===job.path));
   assert.ok(vercel.crons.some(j=>j.path==='/api/cron/linkedin-publish'&&j.schedule==='*/5 * * * *'));
 });
-test('PR branch cannot auto-deploy and all existing Vercel settings remain unchanged',()=>{
-  const vercel=JSON.parse(read('vercel.json'));
-  assert.equal(vercel.git.deploymentEnabled['codex/scheduled-worker-config-drift'],false);
-  delete vercel.git.deploymentEnabled['codex/scheduled-worker-config-drift'];
-  // Later PR branches add only their own opt-out (Previews share Production data).
-  assert.equal(vercel.git.deploymentEnabled['fix/mara-automation-launch'],false);
-  delete vercel.git.deploymentEnabled['fix/mara-automation-launch'];
-  assert.equal(vercel.git.deploymentEnabled['fix/automation-mode-normalization'],false);
-  delete vercel.git.deploymentEnabled['fix/automation-mode-normalization'];
-  assert.equal(vercel.git.deploymentEnabled['codex/mara-launch-readiness'],false);
-  delete vercel.git.deploymentEnabled['codex/mara-launch-readiness'];
-  assert.deepEqual(vercel,{
-    git:{deploymentEnabled:Object.fromEntries([
-      'codex/linkedin-production-release','codex/linkedin-marketing-plan','codex/marketing-plan-action-handoff',
-      'codex/native-plan-video-generation','codex/youtube-owner-refresh-diagnostic','codex/youtube-canonical-oauth',
-      'codex/youtube-native-mp4-upload','codex/youtube-resumable-uploads','fix/instagram-token-renewal',
-    ].map(branch=>[branch,false]))},
-    crons:[{path:'/api/cron/weekly-plans',schedule:'0 3 * * *'},
-      {path:'/api/cron/trend-collection',schedule:'0 4 * * *'},
-      {path:'/api/cron/linkedin-publish',schedule:'*/5 * * * *'}],
-  });
+test('the reviewed branches cannot auto-deploy and no other Vercel setting exists',()=>{
+  const vercel=assertReviewedVercelConfig();
+  for(const branch of ['codex/scheduled-worker-config-drift','fix/mara-automation-launch','fix/automation-mode-normalization','codex/mara-launch-readiness'])
+    assert.equal(vercel.git.deploymentEnabled[branch],false,branch);
 });

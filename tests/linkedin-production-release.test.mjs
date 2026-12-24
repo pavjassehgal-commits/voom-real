@@ -1,6 +1,7 @@
 import './helpers/server-only-shim.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { assertReviewedVercelConfig } from './helpers/reviewed-vercel-config.mjs';
 import { access, readFile } from 'node:fs/promises';
 const { handleLinkedInCron } = await import('../lib/linkedin/cron.ts');
 
@@ -10,17 +11,10 @@ const request = authorization => new Request('https://example.test/api/cron/link
 });
 const secret = 'synthetic-cron-secret-not-a-real-credential';
 
-test('release preserves both production schedules and adds exactly one bounded LinkedIn schedule', async () => {
-  const config = JSON.parse(await read('vercel.json'));
-  assert.deepEqual(config.crons, [
-    { path: '/api/cron/weekly-plans', schedule: '0 3 * * *' },
-    { path: '/api/cron/trend-collection', schedule: '0 4 * * *' },
-    { path: '/api/cron/linkedin-publish', schedule: '*/5 * * * *' },
-  ]);
-  assert.deepEqual(config.git.deploymentEnabled, {
-    'codex/linkedin-production-release': false,
-    'codex/linkedin-marketing-plan': false,
-  });
+test('Production runs exactly the reviewed schedules, with one bounded LinkedIn schedule', async () => {
+  const config = assertReviewedVercelConfig();
+  assert.deepEqual(config.crons.filter(job => /linkedin/.test(job.path)), [{ path: '/api/cron/linkedin-publish', schedule: '*/5 * * * *' }]);
+  for (const branch of ['codex/linkedin-production-release', 'codex/linkedin-marketing-plan']) assert.equal(config.git.deploymentEnabled[branch], false);
   assert.equal('env' in config, false);
   assert.equal('build' in config, false);
 });

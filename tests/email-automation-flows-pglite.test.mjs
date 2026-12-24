@@ -858,7 +858,7 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   // main's 0059 (emergency pause) deliberately pauses active email flows, and 0072
   // (coordinator email-flow authorization) adds a before-insert trigger to the
   // flows table; both are checked on their own below.
-  for (const name of ["0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql", "0080_approval_safety.sql"]) {
+  for (const name of ["0050_approval_state_write_lockdown.sql", "0051_ai_request_rate_limits.sql", "0055_trend_intelligence.sql", "0056_trend_mara_workflow_context.sql", "0057_wikidata_event_source.sql", "0058_universal_trend_sources.sql", "0061_ai_usage_cost_tracking.sql", "0062_linkedin_personal.sql", "0063_native_plan_video_generation.sql", "0064_youtube_uploaded_video.sql", "0065_youtube_data_retention.sql", "0066_youtube_resumable_uploads.sql", "0067_youtube_upload_cleanup_fairness.sql", "0068_instagram_token_renewal.sql", "0069_youtube_deletion_delivery.sql", "0070_plan_slot_generation_leases.sql", "0071_automation_mode_entitlement_guard.sql", "0075_brand_kits.sql", "0078_instagram_callback_receipts.sql"]) {
     const hardening = stripSql(name);
     assert.doesNotMatch(hardening, /voom_email_flow/, `${name} never touches an email flow table`);
     assert.doesNotMatch(hardening, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/,
@@ -869,6 +869,10 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   // 0095-0100 (PostOnce TikTok) never touch email or cron and destroy nothing.
   // Their only `truncate` mentions are protective (revoking TRUNCATE and a
   // trigger that refuses it), so destruction is checked per statement here.
+  // 0100 revokes TRUNCATE on its named tables, then loops over privilege names to prove it is gone.
+  const HARDENING = [
+    "truncate, references, trigger, maintain on table public.draft_tiktok_provider_claims, public.postonce_connect_states, public.postonce_status_semantics, public.postonce_tiktok_connections, public.postonce_tiktok_publish_queue, public.postonce_webhook_events, public.postonce_tiktok_media_urls, public.postonce_tiktok_send_authorizations, public.postonce_tiktok_emergency_stop from service_role",
+  ];
   for (const name of ["0095_postonce_tiktok_provider.sql", "0096_postonce_partner_contract.sql", "0097_postonce_durable_media.sql", "0098_postonce_single_send_authorization.sql", "0099_postonce_service_role_grants.sql", "0100_postonce_service_role_hardening.sql"]) {
     const postOnce = stripSql(name);
     assert.doesNotMatch(postOnce, /voom_email_flow/, `${name} never touches an email flow table`);
@@ -876,7 +880,9 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
       `${name} never touches the Branded Email Engine tables`);
     assert.doesNotMatch(postOnce, /pg_cron|cron\.schedule/, `${name} schedules no cron`);
     assert.doesNotMatch(postOnce, /drop table|drop column|^\s*truncate\b|;\s*truncate\b/m, `${name} destroys nothing`);
-    assert.deepEqual([...postOnce.matchAll(/\btruncate\b[^;]*/g)].map((m) => m[0].trim()).filter((t) => !/^truncate on table public\.postonce_|^truncate on public\.postonce_/.test(t)), [],
+    // A quoted 'truncate' is a privilege name handed to has_table_privilege; nothing here runs SQL built from text.
+    if (postOnce.includes("'truncate'")) assert.doesNotMatch(postOnce, /\bexecute\s+(format|'|\$|[a-z_]+\s*(;|\|\|))/, `${name} runs no dynamic SQL`);
+    assert.deepEqual([...postOnce.replaceAll("'truncate'", "'privilege name'").matchAll(/\btruncate\b[^;]*/g)].map((m) => m[0].trim()).filter((t) => !/^truncate on table public\.postonce_|^truncate on public\.postonce_/.test(t) && !(name.startsWith('0100') && HARDENING.includes(t.replace(/\s+/g, ' ')))), [],
       `${name}: every truncate mention is a revoke or a refusal on its own PostOnce table`);
   }
   // 0059 (automation emergency pause/resume) may only PAUSE active flows; it
@@ -889,6 +895,14 @@ test("7. migrations 0040–0044 remain additive and owner-scoped", async () => {
   assert.doesNotMatch(pauseResume, /voom_email_identity|voom_email_brand|voom_email_asset|voom_email_suppression|voom_email_unsubscribe/);
   assert.doesNotMatch(pauseResume, /pg_cron|cron\.schedule/, "0059 schedules no cron");
   assert.doesNotMatch(pauseResume, /drop table|drop column|truncate/, "0059 destroys nothing");
+  // 0080 (approval safety) re-issues that same pause function: same single
+  // statement on email flows, and nothing else in the email tables.
+  const approvalSafety = stripSql("0080_approval_safety.sql");
+  assert.deepEqual(approvalSafety.match(/[^;]*voom_email[^;]*;/g)?.map((statement) => statement.replace(/^[\s\S]*?(?=update public\.voom_email_flows)/, "").replace(/\s+/g, " ").trim()),
+    ["update public.voom_email_flows set status = 'paused', paused_at = now() where owner_user_id = p_owner_user_id and status = 'active';"],
+    "0080 only pauses active flows");
+  assert.doesNotMatch(approvalSafety, /pg_cron|cron\.schedule/, "0080 schedules no cron");
+  assert.doesNotMatch(approvalSafety, /drop table|drop column|truncate/, "0080 destroys nothing");
   // 0072 (coordinator email-flow authorization, merged 2026-11-05) only adds a
   // before-insert trigger that refuses an unauthorized coordinator-created flow;
   // the table itself and every other email table stay as shipped.

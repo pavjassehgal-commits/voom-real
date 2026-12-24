@@ -82,7 +82,7 @@ test('every restricted-era PostOnce table revokes client roles and is read by th
   assert.ok(tables.has('postonce_tiktok_publish_queue') && tables.has('postonce_tiktok_connections') && tables.has('draft_tiktok_provider_claims'));
   const all = migrationFiles().filter((f) => f >= FIRST_EXPLICIT_GRANT_MIGRATION).map(read).join('\n');
   for (const [table, file] of tables) {
-    assert.match(all, new RegExp(`revoke all on table public\\.${table} from public, anon, authenticated`), `${file}: ${table} must revoke PUBLIC, anon and authenticated`);
+    assert.match(all, new RegExp(`revoke all on (table )?public\\.${table} from public, ?anon, ?authenticated\\b`), `${file}: ${table} must revoke PUBLIC, anon and authenticated`);
   }
   const uses = appTableAccess(tables);
   assert.ok(uses.length >= 10, `expected the known PostOnce reads, found ${uses.length}`);
@@ -90,10 +90,11 @@ test('every restricted-era PostOnce table revokes client roles and is read by th
   for (const use of uses) {
     for (const op of use.ops.length ? use.ops : ['select']) {
       const priv = op === 'upsert' ? 'insert' : op;
-      const granted = new RegExp(`grant ${priv}(\\s*\\([^)]*\\))? on table public\\.${use.table} to service_role`).test(all)
-        || new RegExp(`grant [a-z, ]*\\b${priv}\\b[a-z, ]* on table public\\.${use.table} to service_role`).test(all);
+      const granted = new RegExp(`grant ${priv}(\\s*\\([^)]*\\))? on (table )?public\\.${use.table} to service_role`).test(all)
+        || new RegExp(`grant all on (table )?public\\.${use.table} to service_role`).test(all)
+        || new RegExp(`grant [a-z, ]*\\b${priv}\\b[a-z, ]* on (table )?public\\.${use.table} to service_role`).test(all);
       // Every direct write must also read back (RETURNING / filters) under SELECT.
-      const readable = priv === 'select' || new RegExp(`grant select on table public\\.${use.table} to service_role`).test(all);
+      const readable = priv === 'select' || new RegExp(`grant all on (table )?public\\.${use.table} to service_role`).test(all) || new RegExp(`grant select on (table )?public\\.${use.table} to service_role`).test(all);
       if (!granted || !readable) missing.push(`${use.where} ${op} ${use.table}`);
     }
   }

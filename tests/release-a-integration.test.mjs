@@ -164,15 +164,18 @@ test('Approvals page: plan items reviewed in their own editor count once with th
 
 
 test('Wave 0 retains Release A navigation and refresh boundaries without Release B infrastructure', async () => {
-  const { execFileSync } = await import('node:child_process');
-  const baseline = '29c367c9aebeca4821ddcdd116a095a4571e9a59';
-  const unchanged = [
-    'app/app/(shell)/layout.tsx',
-    'components/voom/shell/Sidebar.tsx', 'components/voom/shell/BottomBar.tsx', 'components/voom/shell/nav.ts',
-    // Track A8a deliberately replaced the old create dialog with "Make one post".
-  ];
-  const cwd = new URL('..', import.meta.url);
-  for (const file of unchanged) assert.equal(source(file), execFileSync('git', ['show', `${baseline}:${file}`], { cwd, encoding: 'utf8' }), file);
+  // The shell has since been redesigned, so its boundaries are checked rather than its bytes.
+  const nav = await import('../components/voom/shell/nav.ts');
+  assert.deepEqual(nav.PRIMARY_NAV.map((item) => [item.id, item.n]), [['home', 'Home'], ['plan', 'Plan'], ['studio', 'Create'], ['library', 'Library'], ['results', 'Results'], ['brand', 'Brand']]);
+  assert.deepEqual(nav.UTILITY_NAV.map((item) => [item.id, item.n]), [['connections', 'Channels'], ['settings', 'Settings']]);
+  assert.deepEqual(nav.MOBILE_NAV.map((item) => item.id), ['home', 'plan', 'studio', 'library', 'results']);
+  assert.match(source('components/voom/shell/BottomBar.tsx'), /MOBILE_NAV\.map\(/);
+  assert.match(source('components/voom/shell/Sidebar.tsx'), /navFor\(/);
+  const layout = source('app/app/(shell)/layout.tsx');
+  assert.match(layout, /const business = await getBusinessRecord\(\);\s*if \(!business \|\| !business\.onboarding_completed\) \{\s*redirect\("\/app\/onboarding"\);\s*\}/);
+  assert.match(layout, /return <AppShell discovery=\{discovery\}>\{children\}<\/AppShell>;/);
+  for (const file of ['app/app/(shell)/layout.tsx', 'components/voom/shell/Sidebar.tsx', 'components/voom/shell/BottomBar.tsx', 'components/voom/shell/nav.ts'])
+    assert.doesNotMatch(source(file), /router\.refresh|RefreshOnDataChanged|CrossTabSync|location\.reload/, `${file} starts no refresh of its own`);
   // Wave 0 intentionally changes editor/schedule handlers, Plan attention reads
   // and the auth boundary. Behavioral tests cover these changes; their
   // behavior is covered by customer-editor-safety and wave0-attention-account.

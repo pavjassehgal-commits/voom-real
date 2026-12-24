@@ -269,6 +269,22 @@ test('only the three approved existing functions change; settlement, 0085 and 00
       assert.equal(reduced,oldBody,'apart from the allowlisted evidence additions, connection and token writes are byte-identical');
       continue;
     }
+    // 0104 (resumable uploads) keeps this function whole under a private name and puts a wrapper in front of it.
+    if(row.proname==='attach_tiktok_uploaded_video'){
+      const kept=row.signature.replace(row.proname,`${row.proname}_pre_direct`);
+      assert.equal(bySignature.get(kept),row.definition.replace(row.proname,`${row.proname}_pre_direct`),'the original attach logic is unchanged apart from its name');
+      assert.match(bySignature.get(row.signature),/return public\.attach_tiktok_uploaded_video_pre_direct\(p_owner,p_draft,p_version,p_path,p_name,p_bytes\);/);
+      for(const role of ['anon','authenticated','service_role'])assert.equal((await db.query('select has_function_privilege($1,$2,$3) as ok',[role,`public.${kept}`,'execute'])).rows[0].ok,false,`${role} cannot bypass the wrapper`);
+      continue;
+    }
+    // 0117 lets a published row go only once its account no longer exists; nothing else in the guard moves.
+    if(row.signature==='tiktok_publish_queue_guard()'){
+      const allowed="old.status = 'published' and exists (select 1 from auth.users u where u.id = old.owner_user_id) then";
+      const guard=bySignature.get(row.signature);
+      assert.equal(guard.split(allowed).length-1,1);
+      assert.equal(guard.replace(allowed,"old.status = 'published' then"),row.definition,'only the account-deletion exception is added');
+      continue;
+    }
     assert.equal(bySignature.get(row.signature),row.definition,row.signature);
   }
 });

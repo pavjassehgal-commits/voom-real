@@ -70,7 +70,8 @@ test('0103 replaces ONLY the private-only settings condition, and only in the tw
 
 test('PGlite: 0103 forward then rollback — definitions, privileges and the stop are exactly 0098\'s again', async () => {
   const pre = await createSupabaseLite({ stopBefore: '0103' });
-  const { db: x } = await createSupabaseLite();
+  // Up to and including 0103: 0105 later replaces begin_postonce_tiktok_send (see the next test).
+  const { db: x } = await createSupabaseLite({ stopBefore: '0104' });
   const defs = async (on) => (await on.query(`select p.proname, md5(p.prosrc) h, pg_get_functiondef(p.oid) def, coalesce(p.proacl::text,'') acl
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any($1) order by 1`, [FNS])).rows;
   const all = async (on) => (await on.query(`select p.oid::regprocedure::text s, md5(p.prosrc) h, coalesce(p.proacl::text,'') acl
@@ -102,6 +103,14 @@ test('PGlite: 0103 forward then rollback — definitions, privileges and the sto
     await x.close();
     await pre.db.close();
   }
+});
+
+test('0105 kept every 0103 safeguard: its replacement contains the whole one-shot path, line for line and in order', () => {
+  const later = fnText(read('supabase/migrations/0105_postonce_customer_release.sql'), 'begin_postonce_tiktok_send').split('\n').map((l) => l.trim());
+  const start = later.indexOf("if q.id is null or a.owner_user_id <> p_owner or a.draft_id <> q.draft_id");
+  assert.ok(start > 0);
+  const own = fnText(M0103, 'begin_postonce_tiktok_send').split('\n').map((l) => l.trim());
+  assert.deepEqual(later.slice(start), own.slice(own.indexOf(later[start])), 'the one-shot authorization path is unchanged');
 });
 
 test('PGlite: 0103 refuses to apply while the emergency stop is released', async () => {

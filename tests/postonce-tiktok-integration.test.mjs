@@ -841,7 +841,25 @@ test('boundary: only the unscheduled pilot route reaches the worker (via lib/pos
     }
     assert.ok(!/postonce\/(tiktok-(publish-worker|reconcile|sender)|webhook)/.test(text), `${file} must not reach the PostOnce worker`);
   }
-  assert.deepEqual(pilotImporters, [PILOT_ROUTE], 'the pilot route is the one application entry point to sending');
+  // Customer routes may ask lib/postonce/pilot whether this owner is allowed (read-only); only the pilot route can send.
+  const GATES = {
+    'app/api/integrations/postonce/callback/route.ts': ['isPostOncePilotOwnerAllowed'],
+    'app/api/integrations/postonce/connect/route.ts': ['isPostOncePilotOwnerAllowed'],
+    'app/api/integrations/postonce/status/route.ts': ['isPostOncePilotOwnerAllowed'],
+    'app/api/social-drafts/[id]/tiktok-post/route.ts': ['isPostOnceAppStopReleased', 'isPostOncePilotOwnerAllowed'],
+  };
+  assert.deepEqual(pilotImporters.sort(), [PILOT_ROUTE, ...Object.keys(GATES)].sort(), 'no other file reaches the pilot module');
+  for (const [file, names] of Object.entries(GATES)) {
+    const text = await read(file);
+    const imports = [...text.matchAll(/import\s*\{([^}]*)\}\s*from "@\/lib\/postonce\/pilot"/g)];
+    assert.equal(text.match(/postonce\/pilot/g).length, 1, `${file} imports it once, statically`);
+    assert.deepEqual(imports.flatMap((m) => m[1].split(',').map((n) => n.trim()).filter(Boolean)).sort(), names, `${file} uses only the permission checks`);
+  }
+  const senders = [];
+  for (const file of [...await sourceFiles('app/'), ...await sourceFiles('components/'), ...await sourceFiles('lib/')]) {
+    if (!file.startsWith('lib/postonce/') && /\b(runPostOnceTikTokPilot|createPostOncePilotSender)\b/.test(await read(file))) senders.push(file);
+  }
+  assert.deepEqual(senders, [PILOT_ROUTE], 'the pilot route is the one application entry point to sending');
   const webhook = await read('lib/postonce/webhook.ts');
   assert.ok(!/publish-worker|createPost\b|begin_postonce_tiktok_send/.test(webhook), 'the webhook module never sends');
   // The real reader is read-only and gated on adapter + routing configuration (none is set anywhere).
@@ -921,9 +939,9 @@ test('0097 corrections: one provider-owned TikTok rule, distinct unknown-outcome
   }
   // Plan cards, campaigns and plan reconcile read PostOnce on the server client.
   const read = await readFile(new URL('../lib/voom/workflow/read.ts', import.meta.url), 'utf8');
-  assert.match(read, /postOnceTikTokDraftLocks\(admin, ownerId, tiktokIds\)/);
+  assert.match(read, /postOnceTikTokDraftDetails\(admin, ownerId, tiktokIds\)/);
   const campaign = await readFile(new URL('../lib/campaign/server.ts', import.meta.url), 'utf8');
-  assert.match(campaign, /postOnceTikTokDraftLocks\(assetDb, ownerId, draftIds\)/);
+  assert.match(campaign, /postOnceTikTokDraftStates\(assetDb, ownerId, draftIds\)\.catch\(\(\) => \{\s*throw new Error\(\"campaign_queue_state_read_failed\"\)/, 'an uncertain read never unlocks');
   assert.match(campaign, /postOnceTikTokDraftLocks\(admin, ownerId, \[action\.draft_id\]\)/);
   const service = await readFile(new URL('../lib/voom/workflow/service.ts', import.meta.url), 'utf8');
   assert.match(service, /new Set<string>\(postOnceQueued\)/);

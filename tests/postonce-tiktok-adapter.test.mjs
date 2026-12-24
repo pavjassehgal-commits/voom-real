@@ -514,10 +514,11 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     // Plan channel eligibility: read-only configuration flag and connection/release summary (no sending).
     "lib/voom/workflow/channel-readiness.ts": ["config", "in-flight"],
     "lib/campaign/server.ts": ["in-flight"],
-    "app/api/integrations/postonce/connect/route.ts": ["config", "connect", "tiktok-adapter"],
-    "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "tiktok-adapter"],
-    "app/api/integrations/postonce/status/route.ts": ["config", "connect"],
-    "app/api/social-drafts/[id]/tiktok-post/route.ts": ["config", "post-sheet", "tiktok-adapter"],
+    // From pilot, these four customer routes take only the read-only "is this owner allowed" checks (asserted below).
+    "app/api/integrations/postonce/connect/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],
+    "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],
+    "app/api/integrations/postonce/status/route.ts": ["config", "connect", "pilot"],
+    "app/api/social-drafts/[id]/tiktok-post/route.ts": ["config", "pilot", "post-sheet", "tiktok-adapter"],
     // Draft screens: read-only PostOnce summary/release replaces "TikTok isn't connected" only when active.
     "app/app/(shell)/content/[id]/page.tsx": ["config", "connection-notice", "failure-copy", "in-flight"],
     "lib/voom/create-draft.ts": ["config", "connection-notice", "in-flight"],
@@ -553,12 +554,17 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     assert.ok(!text.includes("NEXT_PUBLIC_POSTONCE"), `${file} must not expose PostOnce config`);
   }
   assert.deepEqual(seen, ALLOWED);
+  for (const [file, modules] of Object.entries(ALLOWED)) {
+    if (!modules.includes("pilot") || file === "app/api/cron/postonce-tiktok-publish/route.ts") continue;
+    const names = [...(await read(file)).matchAll(/import\s*\{([^}]*)\}\s*from "@\/lib\/postonce\/pilot"/g)].flatMap((m) => m[1].split(",").map((n) => n.trim()).filter(Boolean));
+    assert.ok(names.length > 0 && names.every((n) => ["isPostOncePilotOwnerAllowed", "isPostOnceAppStopReleased"].includes(n)), `${file} takes only permission checks from pilot, not: ${names}`);
+  }
   const vercel = JSON.parse(await read("vercel.json"));
   assert.ok(!/postonce/i.test(JSON.stringify(vercel.crons ?? [])), "no PostOnce cron");
   const { git = {}, ...rest } = vercel;
   const { deploymentEnabled = {}, ...gitRest } = git;
   assert.ok(!/postonce/i.test(JSON.stringify({ ...rest, crons: undefined, git: gitRest })), "no other PostOnce config");
   const guarded = Object.entries(deploymentEnabled).filter(([branch]) => /postonce/i.test(branch));
-  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false], ["feature/postonce-pilot-safeguards", false]],
+  assert.deepEqual(guarded, [["feature/postonce-tiktok-adapter", false], ["feature/postonce-prod-integration", false], ["integration/postonce-publishing-off", false], ["feature/postonce-pilot-safeguards", false], ["release/postonce-customer-activation", false]],
     "the PostOnce branches are opted out of automatic deployments");
 });

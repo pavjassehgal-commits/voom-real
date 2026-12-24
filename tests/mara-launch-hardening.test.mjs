@@ -2,6 +2,7 @@ import './helpers/server-only-shim.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { assertReviewedVercelConfig } from './helpers/reviewed-vercel-config.mjs';
 
 const { instagramPublishReadiness } = await import('../lib/instagram/publish-readiness.ts');
 const { loadWorkflowSnapshot, todaySummary } = await import('../lib/voom/workflow/read.ts');
@@ -45,17 +46,11 @@ function fixture(conn = connection) {
 }
 
 test('PR branch opts out of automatic shared-credential Previews without altering Production, TikTok or schedules', async () => {
-  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const config = assertReviewedVercelConfig();
   assert.equal(config.git.deploymentEnabled['codex/mara-launch-readiness'], false);
   assert.equal(config.git.deploymentEnabled.main, undefined);
   assert.equal(config.git.deploymentEnabled['tiktok-sandbox'], undefined);
-  assert.equal(Object.keys(config.git.deploymentEnabled).length, 13);
   assert(Object.values(config.git.deploymentEnabled).every(value => value === false));
-  assert.deepEqual(config.crons, [
-    { path: '/api/cron/weekly-plans', schedule: '0 3 * * *' },
-    { path: '/api/cron/trend-collection', schedule: '0 4 * * *' },
-    { path: '/api/cron/linkedin-publish', schedule: '*/5 * * * *' },
-  ]);
 });
 
 for (const scenario of [
