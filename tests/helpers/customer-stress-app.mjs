@@ -47,9 +47,10 @@ export async function startStressApp(existing) {
   app.admin.storage = { from: () => ({
     async upload(path, bytes) { files.set(path, bytes); return { data: { path }, error: null }; },
     async remove(paths) { for (const path of paths) files.delete(path); return { data: [], error: null }; },
+    async createSignedUploadUrl(path) { return { data: { path, token: "t", signedUrl: `https://upload.invalid/${path}` }, error: null }; },
     async createSignedUrl(path) { return { data: { signedUrl: `https://signed.invalid/${path}` }, error: null }; },
     async createSignedUrls(paths) { return { data: paths.map((path) => ({ path, signedUrl: `https://signed.invalid/${path}`, error: null })), error: null }; },
-    async list(folder, { search } = {}) { return { data: [...files.keys()].filter((p) => p.startsWith(folder) && (!search || p.endsWith(search))).map((p) => ({ name: p.split("/").pop(), metadata: { size: files.get(p).length } })), error: null }; },
+    async list(folder, { search } = {}) { return { data: [...files.keys()].filter((p) => p.startsWith(folder) && (!search || p.endsWith(search))).map((p) => ({ name: p.split("/").pop(), created_at: app.fileTimes?.[p] ?? new Date().toISOString(), metadata: { size: files.get(p).length } })), error: null }; },
     async download(path) { return files.has(path) ? { data: new Blob([files.get(path)]), error: null } : { data: null, error: { message: "missing" } }; },
   }) };
   const q = async (sql, args = []) => (await db.query(sql, args)).rows;

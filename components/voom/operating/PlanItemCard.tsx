@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- private signed URLs expire and must bypass the public image optimizer */
 
+import { uploadPostAsset } from "@/lib/post/upload-client";
 import { failureText } from "@/lib/voom/failure-text";
 import { useEffect, useRef, useState } from "react";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
@@ -355,10 +356,8 @@ function InstagramPlanItemCard({
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (!file) return;
-            const form = new FormData();
-            form.set("file", file);
             void run("upload", async () => {
-              const response = await fetch(`/api/posts/${item.draftId}/asset`, { method: "POST", body: form });
+              const response = await uploadPostAsset(item.draftId, file, "own_asset");
               const body = await response.json() as { error?: string; message?: string };
               return response.ok ? { ok: true, message: body.message } : { ok: false, error: body.error };
             });

@@ -1,5 +1,6 @@
 "use client";
 
+import { uploadPostAsset } from "@/lib/post/upload-client";
 import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -321,13 +322,13 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     haptic("success", beginHapticGesture());
   }
 
-  async function send(url: string, init: RequestInit | undefined, action: string, okMessage: string) {
+  async function send(url: string | (() => Promise<Response>), init: RequestInit | undefined, action: string, okMessage: string) {
     setBusy(action);
     setError("");
     setNotice("");
     setCelebration("");
     try {
-      const response = await fetch(url, init);
+      const response = await (typeof url === "string" ? fetch(url, init) : url());
       const body = (await response.json().catch(() => ({}))) as { post?: Post; error?: string; code?: string; requestId?: string; message?: string; disclosure?: string };
       if (!response.ok) throw new Error(formatIngestionClientError({ error: body.error, code: body.code }, "That didn't work. Please retry."));
       if (body.post) {
@@ -502,10 +503,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
         return;
       }
     }
-    const form = new FormData();
-    form.set("file", file);
-    form.set("origin", origin);
-    await send(`${endpoint}/asset`, { method: "POST", body: form }, "upload", "Stored privately in Voom.");
+    await send(() => uploadPostAsset(postId, file, origin), undefined, "upload", "Stored privately in Voom.");
   }
 
   async function chooseSource(value: "own_asset" | "existing_content") {

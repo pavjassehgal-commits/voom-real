@@ -42,6 +42,8 @@ function mount(file, initialProps, fetch, sharedWindow) {
     if (name === 'next/navigation') return { useRouter: () => ({ push() {} }) };
     if (name === 'react/jsx-runtime') return jsx;
     if (name.endsWith('/data-changed')) return load('lib/voom/data-changed.ts');
+    if (name.endsWith('/post/upload-client')) return load('lib/post/upload-client.ts');
+    if (name === './asset.ts') return { POST_ASSET_MAX_BYTES: 20 * 1024 * 1024 };
     if (name.endsWith('/voom/modal')) return { useModal: () => ({ open: (node) => opened.push(node), close() {} }) };
     if (name.endsWith('/voom/store')) return { useVoomState: () => ({ timeZone: 'Asia/Dubai', ownerId: 'A' }), useVoom: () => ({ timeZone: 'Asia/Dubai' }), useIgConnectedOptional: () => null };
     // The real error note, so an announced error is really announced.

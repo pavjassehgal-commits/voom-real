@@ -514,6 +514,8 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     // Plan channel eligibility: read-only configuration flag and connection/release summary (no sending).
     "lib/voom/workflow/channel-readiness.ts": ["config", "in-flight"],
     "lib/campaign/server.ts": ["in-flight"],
+    // Deleting a campaign refuses while a PostOnce send may be under way (read-only).
+    "lib/campaign/delete.ts": ["in-flight"],
     // From pilot, these four customer routes take only the read-only "is this owner allowed" checks (asserted below).
     "app/api/integrations/postonce/connect/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],
     "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],

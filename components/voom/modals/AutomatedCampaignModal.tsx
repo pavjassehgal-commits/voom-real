@@ -16,6 +16,7 @@ import { actionStateTone } from "@/lib/campaign/status";
 import { formatLocalTimeInput, isoToLocalDate, localToUtcIso } from "@/lib/voom/timezone";
 import type { CampaignDeliveryView } from "@/lib/voom/types";
 import { GlassVideo, HoldButton } from "@/components/voom/interaction";
+import { uploadPostAsset } from "@/lib/post/upload-client";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { Icon } from "../icons";
 import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
@@ -635,10 +636,7 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
     if (!file) return;
     setBusy("upload"); setErr(""); setNote("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("origin", action.channel === "instagram_reel" ? "existing_content" : "own_asset");
-      const response = await fetch(`/api/posts/${encodeURIComponent(instagram.draftId)}/asset`, { method: "POST", body: form });
+      const response = await uploadPostAsset(instagram.draftId, file, action.channel === "instagram_reel" ? "existing_content" : "own_asset");
       const data = await response.json() as { error?: string; message?: string };
       if (!response.ok) setErr(data.error ?? "That media could not be uploaded.");
       else { setNote(data.message ?? "Media stored privately in this campaign."); onChanged(); }

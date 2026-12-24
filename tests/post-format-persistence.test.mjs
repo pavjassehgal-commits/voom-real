@@ -108,7 +108,11 @@ test("a visual upload does not overwrite the selected format", async () => {
   // sent, so the draft's persisted format wins.
   const uploadBody = editor.slice(editor.indexOf("async function uploadFile("), editor.indexOf("async function chooseFormat("));
   assert.ok(uploadBody.length > 0, "uploadFile precedes chooseFormat");
-  assert.deepEqual([...uploadBody.matchAll(/form\.set\("([a-z_]+)"/g)].map((match) => match[1]), ["file", "origin"]);
+  assert.match(uploadBody, /uploadPostAsset\(postId, file, origin\)/);
+  const upload = await read("lib/post/upload-client.ts");
+  assert.deepEqual([...upload.matchAll(/form\.set\("([a-z_]+)"/g)].map((match) => match[1]), ["file", "origin"]);
+  assert.match(upload, /post\(\{ action: "complete", uploadId, name: file\.name\.slice\(-255\), origin \}\)/);
+  assert.doesNotMatch(upload, /format/);
   assert.doesNotMatch(editor, /form\.set\("format"/);
 
   // A user at 4:5 who uploads a square photo is still at 4:5 afterwards.
