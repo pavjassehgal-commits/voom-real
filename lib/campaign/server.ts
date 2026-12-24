@@ -659,7 +659,8 @@ export async function createSelfCampaign(
     return {
       ...base,
       concept: concept || title,
-      caption,
+      // Blank is left out, so the title stands in until the owner writes one.
+      caption: caption || undefined,
       ...(description ? { description } : {}),
       hashtags: [] as string[],
       content: {
@@ -836,7 +837,8 @@ export async function addCampaignAction(
       ? (input.script as unknown[]).filter((line): line is string => typeof line === "string")
           .map((line) => line.trim().slice(0, 400)).filter(Boolean).slice(0, 12)
       : [];
-    payload.caption = caption;
+    // Left out when blank: the database refuses empty post text and uses the title instead.
+    if (caption) payload.caption = caption;
     payload.concept = concept || title;
     if (description) payload.description = description;
     if (script.length) payload.script = script;

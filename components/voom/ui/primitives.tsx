@@ -127,7 +127,7 @@ export function IconBtn({
   return (
     <button
       className={cx(
-        "grid h-[38px] w-[38px] place-items-center rounded-[11px] text-text-2 transition",
+        "grid shrink-0 h-[38px] w-[38px] place-items-center rounded-[11px] text-text-2 transition",
         "hover:bg-surface-2 hover:text-text",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
         "active:scale-[0.96]",

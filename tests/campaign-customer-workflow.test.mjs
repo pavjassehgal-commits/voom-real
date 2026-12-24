@@ -120,6 +120,18 @@ test("an added action appears once, even when the answer is lost and the form re
   assert.equal((await c.view()).actions.length, 1);
 });
 
+test("a post without a caption is accepted, by hand or added later", async () => {
+  const posts = ["instagram_post", "instagram_reel", "instagram_story", "tiktok_video", "youtube_short", "youtube_video"];
+  for (const caption of [undefined, "", "   "]) {
+    const c = await campaign([{ channel: "instagram_post", title: "Blank caption", caption, scheduledFor: at(2) }], ["instagram", "tiktok", "youtube"]);
+    for (const channel of posts) {
+      const added = await out(await addRoute.POST(req({ channel, title: `Later ${channel}`, caption, scheduledFor: at(3) }), p({ id: c.id })));
+      assert.equal(added.status, 201, `${channel} ${JSON.stringify(caption)}: ${added.body.error}`);
+    }
+    assert.equal((await c.view()).actions.length, posts.length + 1);
+  }
+});
+
 test("deleting an unused campaign removes its drafts and emails, and keeps posts that have media", async () => {
   const c = await campaign();
   const post = await c.find("instagram_post");
