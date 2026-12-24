@@ -173,6 +173,22 @@ export async function getPostDraft(admin: AdminClient, ownerId: string, draftId:
   return toPostView(admin, ownerId, draft as Record<string, unknown>, await loadAssetRow(admin, ownerId, draftId));
 }
 
+/** Several posts in three reads instead of three per post. Posts that aren't the owner's are simply absent. */
+export async function getPostDrafts(admin: AdminClient, ownerId: string, draftIds: string[]): Promise<Map<string, PostView>> {
+  if (draftIds.length === 0) return new Map();
+  const [drafts, assets, calendar] = await Promise.all([
+    admin.from("mara_drafts").select(DRAFT_COLUMNS).eq("owner_user_id", ownerId).in("id", draftIds),
+    admin.from(POST_ASSET_TABLE).select(ASSET_COLUMNS).eq("owner_user_id", ownerId).in("draft_id", draftIds),
+    admin.from("content_calendar_items").select("id,source_draft_id").eq("owner_user_id", ownerId).in("source_draft_id", draftIds),
+  ]);
+  if (drafts.error || assets.error) throw new Error("post_drafts_read_failed");
+  const assetByDraft = new Map(((assets.data ?? []) as Record<string, unknown>[]).map((row) => [String(row.draft_id), row]));
+  const calendarByDraft = new Map(((calendar.data ?? []) as Record<string, unknown>[]).map((row) => [String(row.source_draft_id), String(row.id)]));
+  const views = await Promise.all(((drafts.data ?? []) as Record<string, unknown>[]).map((draft) =>
+    toPostView(admin, ownerId, draft, assetByDraft.get(String(draft.id)) ?? null, calendarByDraft.get(String(draft.id)) ?? null).catch(() => null)));
+  return new Map(views.flatMap((view) => view ? [[view.id, view] as const] : []));
+}
+
 /**
  * Strict owner-scoped read used by ingestion. The ordinary Post Studio reads
  * intentionally keep their existing nullable behavior; an upload needs to
@@ -218,6 +234,8 @@ export function normalizeMediaBrief(value: unknown): string | null {
 
 export async function toPostView(
   admin: AdminClient, ownerId: string, draft: Record<string, unknown>, asset: Record<string, unknown> | null,
+  /** Left out: looked up here. */
+  knownCalendarItemId?: string | null,
 ): Promise<PostView> {
   const kind = isPostDraftKind(draft.kind) ? draft.kind : "instagram_post";
   const hasVisual = asset?.status === "uploaded" && typeof asset.storage_path === "string";
@@ -234,7 +252,7 @@ export async function toPostView(
   // post_draft_assets has no format column, so nothing is read back from one.
   const format = decodeDraftFormat(draft.channel as string | undefined);
   const state = internalPostState({ status: String(draft.status ?? "draft"), scheduledAt, hasVisual });
-  const calendarItemId = await findCalendarItemId(admin, ownerId, String(draft.id));
+  const calendarItemId = knownCalendarItemId !== undefined ? knownCalendarItemId : await findCalendarItemId(admin, ownerId, String(draft.id));
   const mediaBriefRaw = typeof draft.media_brief === "string" ? draft.media_brief : "";
   return {
     id: String(draft.id),

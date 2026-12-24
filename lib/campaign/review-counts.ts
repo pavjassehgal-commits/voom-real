@@ -34,7 +34,7 @@ export async function countCampaignItemsToReview(admin: SupabaseClient, ownerId:
     read("instagram_publish_queue", "draft_id,status", "draft_id", drafts),
     read("youtube_publish_queue", "draft_id,status", "draft_id", drafts),
     read("tiktok_publish_queue", "draft_id,status", "draft_id", drafts),
-    read("post_draft_assets", "draft_id", "draft_id", drafts),
+    read("post_draft_assets", "draft_id,status,storage_path", "draft_id", drafts),
     postOnceTikTokDraftStates(admin, ownerId, drafts),
   ]);
   const status = (list: Row[], key: string, value = "status") => new Map(list.map((row) => [String(row[key]), String(row[value])]));
@@ -43,7 +43,8 @@ export async function countCampaignItemsToReview(admin: SupabaseClient, ownerId:
   for (const [draftId, lock] of postOnce) tiktokStatus.set(draftId, lock);
   // Oldest first, so the newest send is the one kept.
   const sendStatus = status([...sends].sort((a, b) => String(a.updated_at ?? "").localeCompare(String(b.updated_at ?? ""))), "campaign_id", "internal_status");
-  const hasMedia = new Set(assets.map((row) => String(row.draft_id)));
+  // A picture or video counts once it is really stored, as in the post editor.
+  const hasMedia = new Set(assets.filter((row) => row.status === "uploaded" && row.storage_path).map((row) => String(row.draft_id)));
 
   for (const action of actions) {
     const channel = String(action.channel), draftId = String(action.draft_id ?? ""), emailId = String(action.email_campaign_id ?? "");

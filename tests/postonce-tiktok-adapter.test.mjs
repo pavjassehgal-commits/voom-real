@@ -516,6 +516,8 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     "lib/campaign/server.ts": ["in-flight"],
     // Deleting a campaign refuses while a PostOnce send may be under way (read-only).
     "lib/campaign/delete.ts": ["in-flight"],
+    // Counts what waits for review; only reads whether a send may have reached TikTok.
+    "lib/campaign/review-counts.ts": ["in-flight"],
     // From pilot, these four customer routes take only the read-only "is this owner allowed" checks (asserted below).
     "app/api/integrations/postonce/connect/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],
     "app/api/integrations/postonce/callback/route.ts": ["config", "connect", "pilot", "tiktok-adapter"],

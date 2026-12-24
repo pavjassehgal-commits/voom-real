@@ -12,7 +12,7 @@ import {
   confirmedAutomationMode,
   type AutomationModeValue,
 } from "@/lib/voom/automation";
-import { getPostDraft, approvePostDraft } from "@/lib/post/server-data";
+import { approvePostDraft, getPostDraft, getPostDrafts, type PostView } from "@/lib/post/server-data";
 import { postApprovalBlockers, composePostCaption } from "@/lib/post/core";
 import { cancelPublishItem } from "@/lib/instagram/publish-queue";
 import { evaluateAutopilotRecommendation } from "@/lib/mara/autopilot-safety";
@@ -943,7 +943,6 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
       status: typeof value.productionStatus === "string" ? value.productionStatus : null,
     });
   }
-  const postViews = new Map<string, Awaited<ReturnType<typeof getPostDraft>>>();
   let assetDb: Admin = db;
   try { assetDb = createAdminClient(); } catch { /* authenticated read remains a safe fallback */ }
   // PostOnce sends that may have reached TikTok (migration 0097) lock exactly like
@@ -952,10 +951,7 @@ export async function readAutomatedCampaign(db: Db, ownerId: string, id: string)
   const postOnceStates = await postOnceTikTokDraftStates(assetDb, ownerId, draftIds).catch(() => {
     throw new Error("campaign_queue_state_read_failed");
   });
-  await Promise.all(draftIds.map(async (draftId) => {
-    const post = await getPostDraft(assetDb, ownerId, draftId).catch(() => null);
-    postViews.set(draftId, post);
-  }));
+  const postViews = await getPostDrafts(assetDb, ownerId, draftIds).catch(() => new Map<string, PostView>());
 
   const latestSend = new Map<string, string>();
   const sendRows = [...(sendsResult.data ?? [])].sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")));

@@ -172,6 +172,30 @@ test("the quick review count always matches the campaign's own count", async () 
   await assert.rejects(countCampaignItemsToReview({ from: () => broken }, c.owner.id, [c.id]), /read_failed/);
 });
 
+test("opening a campaign takes the same few reads however many posts it has", async () => {
+  const { readAutomatedCampaign } = await import("../lib/campaign/server.ts");
+  const { getPostDraft, getPostDrafts } = await import("../lib/post/server-data.ts");
+  const posts = (n) => Array.from({ length: n }, (_, i) => ({ channel: "instagram_post", title: `P${i}`, caption: `c${i}`, scheduledFor: at(2 + i / 10) }));
+  const reads = async (n) => {
+    const c = await campaign(posts(n), ["instagram"]);
+    let tables = 0; const from = app.admin.from;
+    app.admin.from = function (...args) { tables += 1; return from.apply(this, args); };
+    try { assert.equal((await readAutomatedCampaign(app.admin, c.owner.id, c.id)).actions.length, n); } finally { app.admin.from = from; }
+    return tables;
+  };
+  assert.equal(await reads(8), await reads(1));
+  const c = await campaign(posts(2), ["instagram"]);
+  const ids = (await c.view()).actions.map((action) => action.draft_id);
+  await c.media({ draft_id: ids[0] });
+  const together = await getPostDrafts(app.admin, c.owner.id, ids);
+  for (const id of ids) {
+    const alone = await getPostDraft(app.admin, c.owner.id, id), batched = together.get(id);
+    for (const view of [alone, batched]) if (view.visual) view.visual.previewUrl = Boolean(view.visual.previewUrl);
+    assert.deepEqual(batched, alone, "the batch returns exactly what one read returns");
+  }
+  assert.equal((await getPostDrafts(app.admin, (await s.customer()).id, ids)).size, 0, "another account gets nothing");
+});
+
 test("deleting an unused campaign removes its drafts and emails, and keeps posts that have media", async () => {
   const c = await campaign();
   const post = await c.find("instagram_post");
