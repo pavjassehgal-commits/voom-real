@@ -1,4 +1,5 @@
 import './helpers/server-only-shim.mjs';
+import { creditActivity } from "./helpers/credit-activity.mjs";
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { registerHooks } from 'node:module';
@@ -42,7 +43,8 @@ test('manual TikTok: attach valid bytes, save copy, reopen and receive owner-sco
   const response=await PATCH(new Request('https://local.invalid/api/social-drafts/'+ID,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({caption:'Edited manual caption',contentVersion:Number(after.content_version)})}),context);
   assert.equal(response.status,200,JSON.stringify(await response.clone().json()));
   const reopened=await (await get()).json();assert.equal(reopened.draft.caption,'Edited manual caption');assert.match(reopened.draft.asset.previewUrl,/signed=test-only/);assert.equal(reopened.draft.status,'draft');
-  for(const table of ['tiktok_publish_queue','youtube_publish_queue','instagram_publish_queue','voom_credit_ledger','mara_media_generations'])assert.equal((await rows(`select count(*)::int n from ${table}`))[0].n,0,table);
+  for(const table of ['tiktok_publish_queue','youtube_publish_queue','instagram_publish_queue','mara_media_generations'])assert.equal((await rows(`select count(*)::int n from ${table}`))[0].n,0,table);
+  assert.equal(await creditActivity(db),0,'no credit activity');
 });
 test('manual upload cannot access another owner or expose their preview',async t=>{const admin=await fixture(t);await upload();const old=await asset();globalThis.__wave0TikTok.user={id:OTHER};assert.equal((await get()).status,404);assert.equal((await upload()).response.status,404);assert.deepEqual(await asset(),old);assert.equal(admin.objects.size,1);});
 for(const [label,bytes,name,status] of [['fake',new Uint8Array([1,2,3]),'fake.mp4',400],['truncated',mp4().slice(0,16),'short.mp4',400],['MOV',mp4(),'clip.mov',400],['oversize',(()=>{const b=new Uint8Array(4*1024*1024+1);b.set(mp4());return b;})(),'large.mp4',413]])test(`manual TikTok rejects ${label} before storage`,async t=>{const admin=await fixture(t);assert.equal((await upload(bytes,name)).response.status,status);assert.equal(admin.objects.size,0);assert.equal(await asset(),undefined);});

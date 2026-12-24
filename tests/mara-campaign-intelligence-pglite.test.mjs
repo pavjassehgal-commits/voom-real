@@ -14,6 +14,7 @@
  */
 import "./helpers/server-only-shim.mjs";
 
+import { creditActivity } from "./helpers/credit-activity.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -383,8 +384,7 @@ test("campaign generation sends zero emails, publishes zero Instagram posts and 
   const media = await one("select count(*)::int as n from public.mara_media_generations where owner_user_id = $1", [OWNER_A]);
   assert.equal(media.n, 0, "no paid image or video generation was created");
 
-  const credits = await one("select count(*)::int as n from public.voom_credit_ledger where owner_user_id = $1", [OWNER_A]);
-  assert.equal(credits.n, 0, "no media credit was reserved or spent");
+  assert.equal(await creditActivity(db, OWNER_A), 0, "no media credit was reserved or spent");
 
   const assets = await one(`
     select count(*)::int as n from public.post_draft_assets a

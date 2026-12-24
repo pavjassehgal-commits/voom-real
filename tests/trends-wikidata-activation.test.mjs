@@ -4,6 +4,7 @@
  * The Wikidata response is a fixture of the two rows the public Query Service
  * returned on 2026-10-12; no network, staging or production access.
  */
+import "./helpers/fixed-clock.mjs?at=2026-10-13T06:30:00Z"; // the sample data carries real dates and expires
 import "./helpers/server-only-shim.mjs";
 
 import assert from "node:assert/strict";

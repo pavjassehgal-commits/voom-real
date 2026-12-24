@@ -1,4 +1,5 @@
 import "./helpers/server-only-shim.mjs";
+import { assertReviewedMigrations } from "./helpers/reviewed-migrations.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -137,7 +138,7 @@ test("0061 applies to a fresh database without changing existing credit ledger r
     // 0062 follows 0061 directly; the newest file is Brand Kit v2 (0075, merged 2026-11-01).
     assert.equal(applied[applied.indexOf("0061_ai_usage_cost_tracking.sql") + 1], "0062_linkedin_personal.sql");
     assert.ok(applied.includes("0080_approval_safety.sql"), "approval safety remains applied");
-    assert.deepEqual(applied.slice(-12), ["0087_new_account_starter_images.sql", "0091_google_only_admission.sql", "0093_admin_plan_credit_grants.sql", "0094_google_self_service_connect.sql", "0095_postonce_tiktok_provider.sql", "0096_postonce_partner_contract.sql", "0097_postonce_durable_media.sql", "0098_postonce_single_send_authorization.sql", "0099_postonce_service_role_grants.sql", "0100_postonce_service_role_hardening.sql", "0102_instagram_granted_scopes.sql", "0103_postonce_public_send_authorization.sql"], "0087 starter funding, Google admission (0091, 0094), 0093 admin grants, PostOnce TikTok (0095-0100) and 0102 Instagram granted scopes are the newest checked-in migrations, in order");
+    assertReviewedMigrations(applied);
     const after = await db.query(`
       select generation_id, media_type, credits, source, status
       from public.voom_credit_ledger

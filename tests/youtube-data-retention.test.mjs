@@ -1,4 +1,5 @@
 import './helpers/server-only-shim.mjs';
+import { creditActivity } from "./helpers/credit-activity.mjs";
 import './helpers/youtube-deletion-transport-shim.mjs';
 import assert from 'node:assert/strict';
 import test,{before,after} from 'node:test';
@@ -89,7 +90,7 @@ test('erases only owner YouTube API data, including published evidence; preserve
   assert.equal((await q('select provider_ref from mara_drafts where id=$1',[DA]))[0].provider_ref,null);
   assert.equal(await count('post_draft_assets'),1);assert.equal(await count('youtube_erased_publications'),1);
   assert.equal(await count('youtube_publish_queue',B),1);assert.equal(await count('youtube_connections',B),1);
-  assert.equal((await q('select count(*)::int n from voom_credit_ledger'))[0].n,0);
+  assert.equal(await creditActivity(db),0);
 });
 test('repeated erasure is idempotent and revocation stores ciphertext only',async t=>{
   const admin=await fixture(t);await privacy.eraseYouTubeData(admin,A);await privacy.eraseYouTubeData(admin,A);
@@ -354,7 +355,8 @@ test('migration installs over existing connection and credit records without del
     await local.db.query("insert into voom_credit_ledger(owner_user_id,generation_id,media_type,credits,source,status) values($1,'preserve-credit','video',40,'user_request','settled')",[A]);
     const before=await local.db.query('select * from voom_credit_ledger');
     await local.applyPending();
-    assert.deepEqual((await local.db.query('select * from voom_credit_ledger')).rows,before.rows);
+    // 0087 and 0093 add two funding columns; everything a row already held is unchanged.
+    assert.deepEqual((await local.db.query('select * from voom_credit_ledger')).rows,before.rows.map(row=>({...row,starter_credits_used:0,admin_credits_used:0})));
     const [row]=(await local.db.query('select channel_id,channel_title,authorization_checked_at,authorization_epoch from youtube_connections')).rows;
     assert.equal(row.channel_id,'keep-channel');assert.equal(row.channel_title,'Keep title');assert.equal(row.authorization_checked_at,null);assert.match(row.authorization_epoch,/^[a-f0-9-]{36}$/);
     assert.equal((await local.db.query('select count(*)::int n from youtube_privacy_controls')).rows[0].n,0);

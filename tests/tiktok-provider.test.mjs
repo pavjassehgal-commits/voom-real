@@ -36,6 +36,7 @@
  */
 import "./helpers/server-only-shim.mjs";
 
+import { assertReviewedMigrations } from "./helpers/reviewed-migrations.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -1545,6 +1546,7 @@ test("migration 0049 applies cleanly, creates the four tables, and every one has
   );
   assert.deepEqual(tables.map((row) => row.table_name), [
     "tiktok_connection_secrets", "tiktok_connections", "tiktok_oauth_states", "tiktok_publish_queue",
+    "tiktok_upload_schema_restore", "tiktok_upload_sessions", // 0104, resumable uploads
   ]);
   for (const table of tables.map((row) => row.table_name)) {
     const rls = await one("select relrowsecurity from pg_class where oid = $1::regclass", [`public.${table}`]);
@@ -2595,26 +2597,20 @@ test("migration 0049 is additive: it creates only tiktok_* objects and schedules
   assert.doesNotMatch(sql, /pg_cron|cron\.job|pgmq/i, "no cron is configured by the migration itself");
 });
 
-test("rolling-plan channel assignment requires no database migration", async (t) => {
-  const { execSync } = await import("node:child_process");
-  const ls = (cmd) => execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim().split("\n").filter(Boolean).sort();
-  let mainFiles;
-  let current;
-  try {
-    mainFiles = ls("git ls-tree -r --name-only main -- supabase/migrations/");
-    current = ls("git ls-files supabase/migrations/").concat(ls("git ls-files --others --exclude-standard supabase/migrations/")).sort();
-  } catch {
-    t.skip("git history with a `main` branch is unavailable in this checkout");
-    return;
+test("rolling-plan channel assignment stays server-owned: only the reviewed migrations touch a plan slot's fields", async () => {
+  // The slot/channel fields may only be coupled to SQL by these files, and no
+  // reviewed migration may be removed, renamed or edited.
+  assertReviewedMigrations();
+  const { readdir } = await import("node:fs/promises");
+  const coupled = [];
+  for (const file of (await readdir("supabase/migrations")).filter((name) => name.endsWith(".sql")).sort()) {
+    if (/source_plan_item_key|planChannelAssignments|channel assignment/i.test(await readFile(`supabase/migrations/${file}`, "utf8"))) coupled.push(file);
   }
-  // Future unrelated migrations are allowed (Trend Intelligence, Brand Kit v2 and main's
-  // 0059-0070 all ship their own). This regression concerns only the rolling-plan
-  // slot-assignment change: it must remain server-owned and must not add SQL coupling to
-  // its slot/channel fields.
-  const added = current.filter((file) => !mainFiles.includes(file));
-  const addedSql = (await Promise.all(added.map(async (file) => [file, await readFile(file, "utf8")])))
-    .filter(([, body]) => /source_plan_item_key|planChannelAssignments|channel assignment/i.test(body));
-  const removed = mainFiles.filter((file) => !current.includes(file));
-  assert.deepEqual(addedSql, [], "no new migration was needed for server-owned slot assignment");
-  assert.deepEqual(removed, [], "all pre-existing migrations remain untouched");
+  assert.deepEqual(coupled, [
+    "0013_weekly_plan_recommendations.sql",
+    "0029_workflow_timezone_and_slots.sql",
+    "0063_native_plan_video_generation.sql",
+    "0110_plan_slot_attempts.sql",
+    "0115_plan_slot_definite_recovery.sql",
+  ], "no other migration is coupled to slot assignment");
 });

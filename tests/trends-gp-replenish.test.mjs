@@ -4,6 +4,7 @@
  * real generation validation with the deterministic AI fixture.
  * Local PGlite only; no network, staging or production access.
  */
+import "./helpers/fixed-clock.mjs?at=2026-10-13T06:30:00Z"; // the sample data carries real dates and expires
 import "./helpers/server-only-shim.mjs";
 
 import assert from "node:assert/strict";

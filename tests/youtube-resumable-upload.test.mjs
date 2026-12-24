@@ -1,4 +1,5 @@
 import './helpers/server-only-shim.mjs';
+import { creditActivity } from "./helpers/credit-activity.mjs";
 import assert from 'node:assert/strict';
 import test,{before,after} from 'node:test';
 import {registerHooks} from 'node:module';
@@ -64,7 +65,7 @@ async function begin(bytes=video(),draft=D,key=randomUUID()) {
   const [row]=await q('select * from youtube_upload_sessions where id=$1',[result.body.upload.id]);return row;
 }
 const attach=async(ctx,bytes=video(),draft=D)=>{const u=await begin(bytes,draft);ctx.objects.set(u.storage_path,bytes);const r=await action({action:'complete',uploadId:u.id},draft);assert.equal(r.status,200,JSON.stringify(r.body));return u;};
-const noJobs=async()=>{for(const table of ['youtube_publish_queue','tiktok_publish_queue','instagram_publish_queue','linkedin_publish_queue','voom_credit_ledger','mara_media_generations'])assert.equal((await q(`select count(*)::int n from ${table}`))[0].n,0,table);};
+const noJobs=async()=>{for(const table of ['youtube_publish_queue','tiktok_publish_queue','instagram_publish_queue','linkedin_publish_queue','mara_media_generations'])assert.equal((await q(`select count(*)::int n from ${table}`))[0].n,0,table);assert.equal(await creditActivity(db),0,'no credit activity');};
 for(const draft of [D,S])test(`direct ${draft===D?'video':'Short'} >4MiB attaches exact private draft, keeps text/time/settings, no publishing/credits`,async t=>{
   const c=await fixture(t),before=(await q('select * from mara_drafts where id=$1',[draft]))[0],bytes=video({},5*1024*1024);
   const u=await attach(c,bytes,draft),after=(await q('select * from mara_drafts where id=$1',[draft]))[0];
@@ -182,7 +183,7 @@ test('migration upgrade and guarded rollback/reapplication preserve existing cre
     await sql("insert into mara_drafts(id,owner_user_id,conversation_id,kind,channel,title,content) values($1,$2,$3,'instagram_post','Instagram','Original','Keep')",[D,A,conversation.id]);
     await sql("insert into post_draft_assets(owner_user_id,draft_id,storage_path,display_name,mime_type,byte_size,origin,status) values($1,$2,$3,'original.png','image/png',200,'uploaded_asset','uploaded')",[A,D,`${A}/post-assets/original.png`]);
     await sql("insert into voom_credit_ledger(owner_user_id,generation_id,media_type,credits,source,status) values($1,'synthetic-prior-settled','video',40,'user_request','settled')",[A]);
-    const before=await sql('select to_jsonb(a) row from post_draft_assets a'),credits=await sql('select to_jsonb(c) row from voom_credit_ledger c'),bucket=await sql("select to_jsonb(b) row from storage.buckets b where id='mara-media'");
+    const before=await sql('select to_jsonb(a) row from post_draft_assets a'),credits=(await sql('select to_jsonb(c) row from voom_credit_ledger c')).map(({row})=>({row:{...row,starter_credits_used:0,admin_credits_used:0}})),bucket=await sql("select to_jsonb(b) row from storage.buckets b where id='mara-media'");
     await local.applyPending();assert.deepEqual(await sql('select to_jsonb(a) row from post_draft_assets a'),before);assert.deepEqual(await sql('select to_jsonb(c) row from voom_credit_ledger c'),credits);assert.deepEqual(await sql("select to_jsonb(b) row from storage.buckets b where id='mara-media'"),bucket);
     const rollback=await readFile(new URL('../supabase/rollbacks/0066_youtube_resumable_uploads.sql',import.meta.url),'utf8');await local.db.exec(rollback);
     assert.equal((await sql("select prosrc from pg_proc where oid='public.attach_youtube_uploaded_video(uuid,uuid,bigint,text,text,bigint)'::regprocedure"))[0].prosrc,original);

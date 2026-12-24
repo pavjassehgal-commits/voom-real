@@ -9,6 +9,7 @@
  * network, credential or remote database. The model reply is simulated and
  * labelled.
  */
+import "./helpers/fixed-clock.mjs?at=2026-10-11T18:30:00Z"; // the sample data carries real dates and expires
 import "./helpers/server-only-shim.mjs";
 
 import assert from "node:assert/strict";

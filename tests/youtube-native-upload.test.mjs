@@ -1,4 +1,5 @@
 import './helpers/server-only-shim.mjs';
+import { creditActivity } from "./helpers/credit-activity.mjs";
 import assert from 'node:assert/strict';
 import test, {before, after} from 'node:test';
 import {registerHooks} from 'node:module';
@@ -50,8 +51,9 @@ async function queued(status='scheduled',extra={}) {
   await q(`insert into youtube_publish_queue(owner_user_id,draft_id,youtube_format,title,privacy_status,made_for_kids,scheduled_at,status,idempotency_key${keys.map(k=>','+k).join('')}) values($1,$2,'video','Original title','private',false,'2099-01-01',$3,'ytpub_native_upload_test'${args.map((_,i)=>',$'+(i+4)).join('')})`,[OWNER,VIDEO,status,...args]);
 }
 const assertNoSideEffects=async()=>{
-  for(const table of ['youtube_publish_queue','tiktok_publish_queue','instagram_publish_queue','linkedin_publish_queue','voom_credit_ledger','mara_media_generations'])
+  for(const table of ['youtube_publish_queue','tiktok_publish_queue','instagram_publish_queue','linkedin_publish_queue','mara_media_generations'])
     assert.equal((await q(`select count(*)::int as n from ${table}`))[0].n,0,table);
+  assert.equal(await creditActivity(db),0,'no credit activity');
 };
 for(const id of [VIDEO,SHORT])test(`${id===VIDEO?'standard video':'Short'}: authenticated MP4 attaches to exact draft, stays private and unapproved, no credits or jobs`,async t=>{
   const admin=await fixture(t),before=await draft(id),bytes=mp4(id===VIDEO?{width:1280,height:720}:{});
@@ -96,7 +98,7 @@ test('replacement revokes approval and stale synthetic declaration; cancels only
   assert.equal(after.content_meta.containsSyntheticMedia,undefined);assert.equal(after.content_meta.maraGeneratedVideo,true);
   for(const key of ['title','content','proposed_publish_at'])assert.deepEqual(after[key],before[key]);
   assert.equal((await q('select status from youtube_publish_queue'))[0].status,'cancelled');
-  assert.equal((await q('select count(*)::int as n from voom_credit_ledger'))[0].n,0);
+  assert.equal(await creditActivity(db),0);
 });
 for(const status of ['uploading','provider_processing','published'])test(`reject media replacement after worker owns ${status} job`,async t=>{
   const admin=await fixture(t);await upload();

@@ -5,7 +5,7 @@ import {createSupabaseLite} from './helpers/pglite-supabase.mjs';
 const {processTransactionalEmail}=await import('../lib/transactional-email/core.ts');
 let db;
 const A='00000000-0000-4000-8000-000000000074',B='00000000-0000-4000-8000-000000000075';
-before(async()=>{({db}=await createSupabaseLite());await db.exec('alter table auth.users add column email_confirmed_at timestamptz, add column confirmation_sent_at timestamptz');});
+before(async()=>{({db}=await createSupabaseLite());await db.exec('alter table auth.users add column confirmation_sent_at timestamptz');});
 after(async()=>{await db?.close();});
 beforeEach(async()=>{
   await db.exec('truncate voom_transactional_emails cascade; truncate voom_auth_email_limits; delete from auth.users');
