@@ -27,7 +27,7 @@
  * worker's own cron boundary so the next tick can claim them. No aggressive
  * retry loop exists anywhere in this flow.
  */
-import { stoppedMessage } from "@/lib/voom/publish-stopped";
+import { stoppedMessage } from "../voom/publish-stopped.ts";
 
 /** Durable publishing states persisted on public.tiktok_publish_queue. */
 export const TIKTOK_PUBLISH_STATES = [

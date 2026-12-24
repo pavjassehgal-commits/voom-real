@@ -15,7 +15,7 @@
  * retry derived from the attempt clock instead (`now + 5 minutes`) lands after
  * the tick that was supposed to pick it up and silently costs a whole cadence.
  */
-import { stoppedMessage } from "@/lib/voom/publish-stopped";
+import { stoppedMessage } from "../voom/publish-stopped.ts";
 
 /** Durable publishing states persisted on public.instagram_publish_queue. */
 export const PUBLISH_STATES = [

@@ -24,7 +24,7 @@
  * a quota hold parks the item at the next Pacific reset WITHOUT consuming
  * the attempt budget — the provider's daily budget is not the item's fault.
  */
-import { stoppedMessage } from "@/lib/voom/publish-stopped";
+import { stoppedMessage } from "../voom/publish-stopped.ts";
 
 /** Durable publishing states persisted on public.youtube_publish_queue. */
 export const YOUTUBE_PUBLISH_STATES = [

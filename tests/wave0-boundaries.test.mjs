@@ -22,6 +22,7 @@ const REVIEWED_LATER={
   'lib/instagram/publish-flow.ts':'029773a9c2f0f1fd921f0af5a9e861b5831621d43f3a78d008f3cb0b763f21a4', // a lost write after publishing is confirmed, never resent (stress hardening)
   'lib/instagram/publish-queue.ts':'230e6fbe370ba425dc1901ff02b83a3f33e1cb0cf16bfd3baa2c550ec8fc57e1', // an uncertain post keeps its container (stress hardening)
   'lib/instagram/publish-worker.ts':'fc0a6611df50cf4a3e302aecff1044810b2d7f37dfab514d99d3d621e09045d0', // an uncertain post keeps its claim (stress hardening)
+  'lib/tiktok/publish-flow.ts':'918f725812b88c6f987581032e11dfc80a976e841276843fae6d6b642a377c75', // the last failed try no longer promises another
 };
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const statements=sql=>sql.replace(/^\s*--.*$/gm,'').replace(/\n\s*\n/g,'\n');
