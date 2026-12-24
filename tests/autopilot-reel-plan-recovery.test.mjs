@@ -1,3 +1,5 @@
+// Counts a full week from today, so it starts at noon; tests/late-evening-plan.test.mjs covers the last hour of the day.
+import "./helpers/fixed-clock.mjs?at=2026-12-24T12:00:00Z";
 import assert from 'node:assert/strict';
 const REPO=process.cwd(); await import(`${REPO}/tests/helpers/server-only-shim.mjs`);
 const {createSupabaseLite}=await import(`${REPO}/tests/helpers/pglite-supabase.mjs`); const {nativeVideoDb}=await import(`${REPO}/tests/helpers/native-video-db.mjs`);

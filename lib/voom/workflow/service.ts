@@ -236,7 +236,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   // empty note. Otherwise read this week's saved context once for the run.
   const weeklyNote = input.weeklyNote !== undefined ? normalizeWeeklyNote(input.weeklyNote)
     : activePlan ? noteFromSummary(activePlan.source_summary, noteWeek) : '';
-  const anchorDate = cadenceAnchorDate(activePlan?.created_at, timeZone, localDate(now, timeZone));
+  const anchorDate = cadenceAnchorDate(activePlan?.created_at, timeZone, localDate(now, timeZone), now);
   // An explicit Replenish fills only dates that keep every rolling 7-day
   // window within the cadence, using the same evaluation as scheduled runs
   // (published, approved and later-scheduled work all count). Coordinator runs

@@ -1,3 +1,5 @@
+// Counts a full week from today, so it starts at noon; tests/late-evening-plan.test.mjs covers the last hour of the day.
+import "./helpers/fixed-clock.mjs?at=2026-12-24T12:00:00Z";
 import './helpers/server-only-shim.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

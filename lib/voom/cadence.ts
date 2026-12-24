@@ -9,7 +9,7 @@
  * instead of creating duplicates.
  */
 
-import { addDays, daysBetween, localDate, weekdayIndex } from "./timezone.ts";
+import { addDays, daysBetween, localDate, localMinutes, weekdayIndex } from "./timezone.ts";
 
 export const CADENCES = ["daily", "5x_week", "3x_week", "weekly"] as const;
 export type Cadence = (typeof CADENCES)[number];
@@ -103,14 +103,19 @@ function weeklySlotOffsets(cadence: Cadence, horizonDays: number): number[] {
 /**
  * The cadence anchor for an account: the local date its active plan started,
  * or `today` when there is no plan yet (the first Build starts on today).
+ * A plan started too late in the evening to post anything that day starts
+ * tomorrow instead: otherwise a weekly plan's only date is skipped, and a new
+ * customer gets an empty plan and waits a week for the first post.
  * The planner and the coordinator both resolve it here so they always agree.
  */
-export function cadenceAnchorDate(planCreatedAt: unknown, timeZone: string, today: string): string {
-  if (typeof planCreatedAt !== "string") return today;
-  const instant = new Date(planCreatedAt);
-  if (Number.isNaN(instant.getTime())) return today;
-  const anchor = localDate(instant, timeZone);
-  return anchor <= today ? anchor : today;
+export function cadenceAnchorDate(planCreatedAt: unknown, timeZone: string, today: string, now?: Date): string {
+  const created = typeof planCreatedAt === "string" ? new Date(planCreatedAt) : null;
+  const instant = created && !Number.isNaN(created.getTime()) ? created : now;
+  if (!instant) return today;
+  const started = localDate(instant, timeZone);
+  if (started > today) return today;
+  const tooLateToday = resolveSlotMinutes({ contentType: "post", index: 0, isToday: true, nowMinutes: localMinutes(instant, timeZone) }) === null;
+  return tooLateToday ? addDays(started, 1) : started;
 }
 
 export const CONTENT_TYPES = ["post", "reel", "story"] as const;

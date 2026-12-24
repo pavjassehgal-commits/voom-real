@@ -435,7 +435,7 @@ export async function buildMarketingState(
     now: now.toISOString(),
     todayLocalDate: today,
     cadenceCommitments,
-    cadenceAnchorDate: cadenceAnchorDate((activePlan as { created_at?: unknown } | null)?.created_at, tz, today),
+    cadenceAnchorDate: cadenceAnchorDate((activePlan as { created_at?: unknown } | null)?.created_at, tz, today, now),
     horizonStart,
     horizonEnd,
     cadence,

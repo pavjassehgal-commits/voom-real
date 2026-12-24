@@ -4,6 +4,8 @@
  * no connection; TikTok through PostOnce is plannable. Real workflow code and
  * real SQL (PGlite). No provider, media or publishing call is possible.
  */
+// Counts a full week from today, so it starts at noon; tests/late-evening-plan.test.mjs covers the last hour of the day.
+import "./helpers/fixed-clock.mjs?at=2026-12-24T12:00:00Z";
 import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
