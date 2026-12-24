@@ -7,6 +7,7 @@ import * as jsx from 'react/jsx-runtime';
 import {importApp} from './helpers/rendered-surface.mjs';
 const setup=await importApp('lib/voom/setup.ts');
 const data=await importApp('lib/voom/onboardingData.ts');
+const failure=await importApp('lib/voom/failure-text.ts');
 
 test('an unavailable first-week build keeps saved setup incomplete and retryable, with no extra generation',async()=>{
  const owner='77777777-7777-4777-8777-777777777777';
@@ -25,6 +26,7 @@ test('an unavailable first-week build keeps saved setup incomplete and retryable
    if(name==='react')return {useState:state,useRef:value=>{const [ref]=state({current:value});return ref;},useEffect:fn=>effects.push(fn)};
    if(name==='next/navigation')return {useRouter:()=>({replace:value=>destinations.push(value)})};
    if(name.endsWith('/setup'))return setup;
+   if(name.endsWith('/failure-text'))return failure;
    if(name.endsWith('/onboardingData'))return data;
    if(name.endsWith('/setup-actions'))return {saveSetupProgress:async()=>{calls.push('progress');return {ok:true};},prepareSetupWeek:async()=>{calls.push('prepare');return {ok:true};},completeSetupWeek:async()=>{calls.push('complete');return {ok:true};}};
    return {FORM:{field:'',area:''},ChannelGlyph:()=>null,VoomLogo:()=>null,BrandAssetsEditor:()=>null};

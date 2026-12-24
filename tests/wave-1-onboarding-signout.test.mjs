@@ -7,6 +7,7 @@ import * as jsx from 'react/jsx-runtime';
 import {importApp} from './helpers/rendered-surface.mjs';
 const setup=await importApp('lib/voom/setup.ts');
 const data=await importApp('lib/voom/onboardingData.ts');
+const failure=await importApp('lib/voom/failure-text.ts');
 const {signOutAcrossTabs}=await importApp('lib/voom/account-boundary.ts');
 const A='77777777-7777-4777-8777-777777777777',B='88888888-8888-4888-8888-888888888888';
 const tick=()=>new Promise(setImmediate);
@@ -28,6 +29,7 @@ function surface(step,{waitSave=false,saveFails=false,logoutFails=false}={}){
    if(name==='react')return {useState:state,useRef:value=>{const [ref]=state({current:value});return ref;},useEffect:fn=>effects.push(fn)};
    if(name==='next/navigation')return {useRouter:()=>({replace:href=>calls.push(href)})};
    if(name.endsWith('/setup'))return setup;
+   if(name.endsWith('/failure-text'))return failure;
    if(name.endsWith('/onboardingData'))return data;
    if(name.endsWith('/workflow-counts'))return {workflowCountStore:{setOwner:owner=>calls.push(['counts',owner])}};
    if(name.endsWith('/account-boundary'))return {signOutAcrossTabs:(logout,owner,navigate)=>signOutAcrossTabs(logout,owner,navigate,()=>({postMessage:message=>calls.push(message),close(){}}))};

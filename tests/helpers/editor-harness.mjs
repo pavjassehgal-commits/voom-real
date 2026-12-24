@@ -26,6 +26,7 @@ const attention = await importApp('lib/voom/attention.ts');
 const presentation = await importApp('lib/voom/workflow/presentation.ts');
 const automation = await importApp('lib/voom/automation.ts');
 const cx = await importApp('lib/voom/cx.ts');
+const failureText = await importApp('lib/voom/failure-text.ts');
 export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
   const slots = [], effects = [], cleanups = [];
   let cursor = 0, closes = 0, backs = 0;
@@ -78,6 +79,7 @@ export function editor(file, props, fetch, timeZone = 'Asia/Dubai') {
       if (name.endsWith('/workflow/presentation')) return presentation;
       if (name.endsWith('/automation')) return automation;
       if (name.endsWith('/cx')) return cx;
+      if (name.endsWith('/failure-text')) return failureText;
       // Confirmed-state flashes are visual only; the controls stay named stubs.
       if (name.endsWith('/voom/interaction')) return new Proxy({}, {get:(_,key)=>key==='useFlash'?()=>[null,()=>{}]:stub(key)});
       if (name.endsWith('/editor-schedule')) return schedule;

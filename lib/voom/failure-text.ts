@@ -7,7 +7,8 @@ export const CONNECTION_LOST = "The connection dropped before Voom could finish.
  * browser error ("Failed to fetch", "Unexpected token '<'") is never shown raw.
  */
 export function failureText(reason: unknown, fallback: string): string {
-  if (reason instanceof TypeError || reason instanceof SyntaxError || (typeof DOMException !== "undefined" && reason instanceof DOMException)) return CONNECTION_LOST;
-  if (!(reason instanceof Error) || !reason.message) return fallback;
-  return /unexpected response was received|Server Components render/i.test(reason.message) ? CONNECTION_LOST : reason.message;
+  const { name, message } = (typeof reason === "object" && reason !== null ? reason : {}) as { name?: unknown; message?: unknown };
+  if (["TypeError", "SyntaxError", "AbortError", "NetworkError", "TimeoutError"].includes(String(name)) || (typeof DOMException !== "undefined" && reason instanceof DOMException)) return CONNECTION_LOST;
+  if (typeof message !== "string" || !message) return fallback;
+  return /unexpected response was received|Server Components render/i.test(message) ? CONNECTION_LOST : message;
 }
