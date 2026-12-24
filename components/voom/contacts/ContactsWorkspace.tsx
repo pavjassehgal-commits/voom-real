@@ -121,12 +121,13 @@ export function ContactsWorkspace({
   const pageContacts = filteredContacts.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const monthPrefix = new Date().toISOString().slice(0, 7);
   const addedThisMonth = contacts.filter((c) => c.created_at.startsWith(monthPrefix)).length;
+  const partial = contacts.length < summary.total;
   const unsubscribedShare = summary.total ? Math.round((summary.unsubscribed / summary.total) * 1000) / 10 : 0;
 
   return (
     <div className="min-w-0">
       <div className="mb-5 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Total contacts" value={summary.total.toLocaleString("en-US")} hint={`${addedThisMonth} added this month`} icon={<Icon name="contacts" size={21} />} />
+        <KpiCard label="Total contacts" value={summary.total.toLocaleString("en-US")} hint={partial && addedThisMonth === contacts.length ? `Over ${addedThisMonth} added this month` : `${addedThisMonth} added this month`} icon={<Icon name="contacts" size={21} />} />
         <KpiCard label="Email subscribers" value={summary.emailSubscribers.toLocaleString("en-US")} hint="Consent: subscribed" tone="green" icon={<Icon name="mail" size={21} />} />
         <KpiCard label="Audiences" value={audiences.length} hint="Saved groups you can send to" icon={<Icon name="target" size={21} />} />
         <KpiCard label="Unsubscribed" value={summary.unsubscribed.toLocaleString("en-US")} hint={`${unsubscribedShare}% of contacts · ${summary.unknownConsent} with unknown consent`} tone="coral" icon={<Icon name="x" size={21} />} />
@@ -135,7 +136,7 @@ export function ContactsWorkspace({
       <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Contacts views">
           <TabButton active={tab === "contacts"} onClick={() => setTab("contacts")}>
-            Contacts <span className="text-[12.5px] font-normal text-text-3">{contacts.length.toLocaleString("en-US")}</span>
+            Contacts <span className="text-[12.5px] font-normal text-text-3">{summary.total.toLocaleString("en-US")}</span>
           </TabButton>
           <TabButton active={tab === "audiences"} onClick={() => setTab("audiences")}>
             Audiences <span className="text-[12.5px] font-normal text-text-3">{audiences.length}</span>
@@ -162,6 +163,10 @@ export function ContactsWorkspace({
             : <button type="button" className={BTN.primary} onClick={() => open(<AudienceEditorModal contacts={contacts} onDone={refresh} />)}><Icon name="plus" size={16} /> New audience</button>}
         </div>
       </div>
+
+      {tab === "contacts" && partial ? (
+        <p className="mb-3 text-[13.5px] text-text-2">Showing your newest {contacts.length.toLocaleString("en-US")} of {summary.total.toLocaleString("en-US")} contacts. Search and filters look through these.</p>
+      ) : null}
 
       {tab === "contacts" ? (
         <ContactsTab
@@ -372,8 +377,8 @@ function Breakdowns({ contacts, summary, audiences, audienceSizes }: {
       <BreakdownCard title="Top audiences" hint={audiences.length ? "Eligible contacts per saved audience." : "No audiences yet."}>
         {topAudiences.map((a) => <Bar key={a.id} label={a.name} count={audienceSizes[a.id] ?? 0} total={summary.total} color="var(--brand)" />)}
       </BreakdownCard>
-      <BreakdownCard title="Where contacts come from" hint={`All ${summary.total.toLocaleString("en-US")} contacts by how they were added.`}>
-        {sources.map(([source, count]) => <Bar key={source} label={sourceLabel(source)} count={count} total={summary.total} color="var(--brand)" />)}
+      <BreakdownCard title="Where contacts come from" hint={`${contacts.length < summary.total ? "Your newest" : "All"} ${contacts.length.toLocaleString("en-US")} contacts by how they were added.`}>
+        {sources.map(([source, count]) => <Bar key={source} label={sourceLabel(source)} count={count} total={contacts.length} color="var(--brand)" />)}
       </BreakdownCard>
     </div>
   );

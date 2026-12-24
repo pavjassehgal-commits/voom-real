@@ -15,6 +15,7 @@
  * retry derived from the attempt clock instead (`now + 5 minutes`) lands after
  * the tick that was supposed to pick it up and silently costs a whole cadence.
  */
+import { stoppedMessage } from "@/lib/voom/publish-stopped";
 
 /** Durable publishing states persisted on public.instagram_publish_queue. */
 export const PUBLISH_STATES = [
@@ -375,7 +376,7 @@ export type PublishFailureKey = keyof typeof PUBLISH_FAILURES;
 export function resolveFailure(key: PublishFailureKey, attempts: number): PublishFailure {
   const failure = PUBLISH_FAILURES[key];
   if (failure.retryable && attempts >= MAX_PUBLISH_ATTEMPTS) {
-    return { ...failure, status: "failed", retryable: false };
+    return { ...failure, status: "failed", retryable: false, message: stoppedMessage(failure.message, attempts) };
   }
   return { ...failure };
 }

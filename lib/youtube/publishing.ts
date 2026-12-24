@@ -24,6 +24,7 @@
  * a quota hold parks the item at the next Pacific reset WITHOUT consuming
  * the attempt budget — the provider's daily budget is not the item's fault.
  */
+import { stoppedMessage } from "@/lib/voom/publish-stopped";
 
 /** Durable publishing states persisted on public.youtube_publish_queue. */
 export const YOUTUBE_PUBLISH_STATES = [
@@ -400,7 +401,7 @@ export type YouTubeFailureKey = keyof typeof YOUTUBE_PUBLISH_FAILURES;
 export function resolveYouTubeFailure(key: YouTubeFailureKey, attempts: number): YouTubePublishFailure {
   const failure: YouTubePublishFailure = { ...YOUTUBE_PUBLISH_FAILURES[key] };
   if (failure.retryable && !failure.quotaHold && attempts >= MAX_YOUTUBE_PUBLISH_ATTEMPTS) {
-    return { ...failure, status: "failed", retryable: false };
+    return { ...failure, status: "failed", retryable: false, message: stoppedMessage(failure.message, attempts) };
   }
   return failure;
 }

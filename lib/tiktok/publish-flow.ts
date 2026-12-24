@@ -50,6 +50,7 @@ import {
   TIKTOK_API_CALL_ALLOWANCE_MS,
   TIKTOK_WORKER_PERIOD_MS,
   nextTikTokCronBoundaryAfter,
+  TIKTOK_PUBLISH_FAILURES,
   resolveTikTokFailure,
   tiktokChunkPlan,
   tiktokChunkWindow,
@@ -215,7 +216,8 @@ export async function runTikTokPublishFlow(
     await ports
       .markFailed(item, {
         code: resolved.code,
-        message,
+        // Out of tries: the caller's words may promise a resume that won't come.
+        message: !resolved.retryable && TIKTOK_PUBLISH_FAILURES[key as TikTokFailureKey]?.retryable ? resolved.message : message,
         status: resolved.status,
         retryAt,
       })

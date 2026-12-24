@@ -20,13 +20,6 @@ export interface ContactsLoadResult {
   summary: ContactsSummary;
 }
 
-const EMPTY_SUMMARY: ContactsSummary = {
-  total: 0,
-  emailSubscribers: 0,
-  unsubscribed: 0,
-  unknownConsent: 0,
-};
-
 /**
  * Load all data the /app/contacts page needs in one server-side round trip.
  * Owner-scoped via auth.uid(). Returns null if there is no session.
@@ -40,7 +33,11 @@ export async function loadContactsPage(): Promise<ContactsLoadResult | null> {
   // Pull up to 500 contacts and 200 audiences for the workspace.
   // The owner-scoping here is the same predicate that RLS uses; doing it
   // explicitly in the query keeps the payload small and predictable.
-  const [contactsRes, audiencesRes] = await Promise.all([
+  const count = (status?: ContactRecord["email_status"]) => {
+    const query = db.from("contacts").select("id", { count: "exact", head: true }).eq("owner_id", user.id);
+    return status ? query.eq("email_status", status) : query;
+  };
+  const [contactsRes, audiencesRes, ...counts] = await Promise.all([
     db
       .from("contacts")
       .select("*")
@@ -53,12 +50,17 @@ export async function loadContactsPage(): Promise<ContactsLoadResult | null> {
       .eq("owner_id", user.id)
       .order("created_at", { ascending: false })
       .limit(200),
+    // The totals describe every contact, not only the ones loaded above.
+    count(), count("subscribed"), count("unsubscribed"), count("unknown"),
   ]);
+  // "Could not read" must never look like "you have none".
+  if (contactsRes.error || audiencesRes.error || counts.some((result) => result.error || typeof result.count !== "number")) throw new Error("contacts_unavailable");
 
   const contacts = (contactsRes.data ?? []) as ContactRecord[];
   const audiences = (audiencesRes.data ?? []) as AudienceRecord[];
 
-  const summary = computeSummary(contacts);
+  const [total, emailSubscribers, unsubscribed, unknownConsent] = counts.map((result) => result.count as number);
+  const summary: ContactsSummary = { total, emailSubscribers, unsubscribed, unknownConsent };
 
   // Audience sizes — reuse resolveAudienceContacts so we never duplicate
   // the eligibility rules in UI code. We run them in parallel for speed.
@@ -71,23 +73,4 @@ export async function loadContactsPage(): Promise<ContactsLoadResult | null> {
   );
 
   return { userId: user.id, contacts, audiences, audienceSizes, summary };
-}
-
-function computeSummary(contacts: ContactRecord[]): ContactsSummary {
-  if (contacts.length === 0) return EMPTY_SUMMARY;
-  const s: ContactsSummary = {
-    total: contacts.length,
-    emailSubscribers: 0,
-    unsubscribed: 0,
-    unknownConsent: 0,
-  };
-  for (const c of contacts) {
-    // SMS marketing was removed from the active product; the workspace KPIs
-    // describe the active email channel only. The historical sms_status
-    // column stays stored on contact rows and is never counted or deleted.
-    if (c.email_status === "subscribed") s.emailSubscribers++;
-    if (c.email_status === "unsubscribed") s.unsubscribed++;
-    if (c.email_status === "unknown") s.unknownConsent++;
-  }
-  return s;
 }

@@ -27,6 +27,7 @@
  * worker's own cron boundary so the next tick can claim them. No aggressive
  * retry loop exists anywhere in this flow.
  */
+import { stoppedMessage } from "@/lib/voom/publish-stopped";
 
 /** Durable publishing states persisted on public.tiktok_publish_queue. */
 export const TIKTOK_PUBLISH_STATES = [
@@ -491,7 +492,7 @@ export type TikTokFailureKey = keyof typeof TIKTOK_PUBLISH_FAILURES;
 export function resolveTikTokFailure(key: TikTokFailureKey, attempts: number): TikTokPublishFailure {
   const failure: TikTokPublishFailure = { ...TIKTOK_PUBLISH_FAILURES[key] };
   if (failure.retryable && attempts >= MAX_TIKTOK_PUBLISH_ATTEMPTS) {
-    return { ...failure, status: "failed", retryable: false };
+    return { ...failure, status: "failed", retryable: false, message: stoppedMessage(failure.message, attempts) };
   }
   return failure;
 }
