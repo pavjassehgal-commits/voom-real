@@ -61,6 +61,8 @@ export function assertReviewedVercelConfig() {
   assert.deepEqual(config, {
     git: { deploymentEnabled: Object.fromEntries(REVIEWED_BRANCH_OPT_OUTS.map((branch) => [branch, false])) },
     crons: REVIEWED_CRONS,
-  }, "vercel.json holds exactly the reviewed schedules and branch opt-outs, and nothing else");
+    // Beside the database, which is in Mumbai (ap-south-1).
+    regions: ["bom1"],
+  }, "vercel.json holds exactly the reviewed schedules, region and branch opt-outs, and nothing else");
   return config;
 }
