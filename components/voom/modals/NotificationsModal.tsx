@@ -14,11 +14,12 @@ import { campaignReviewText, type CampaignReview, type VoomUpdate } from "@/lib/
 interface AttentionResponse {
   ownerId?: string;
   attention?: { approvals: AttentionEntry[]; problems: AttentionEntry[]; mediaWaits: AttentionEntry[]; counts: { needsYou: number } };
-  /** null: could not be read. Absent: not sent. */
-  updates?: VoomUpdate[] | null;
-  campaignReviews?: CampaignReview[] | null;
   error?: string;
 }
+
+/** What happened lately. Null parts could not be read. */
+interface News { updates: VoomUpdate[] | null; campaignReviews: CampaignReview[] | null }
+const NO_NEWS: News = { updates: null, campaignReviews: null };
 
 /**
  * Real notifications from the ONE shared attention model (the same one the
@@ -32,7 +33,9 @@ export function NotificationsModal() {
   const generation = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
   const router = useRouter();
-  const [model, setModel] = useState<{ needsYou: AttentionEntry[]; waiting: AttentionEntry[]; total: number; campaigns: CampaignReview[]; updates: VoomUpdate[]; partial: boolean } | null>(null);
+  const [model, setModel] = useState<{ needsYou: AttentionEntry[]; waiting: AttentionEntry[]; total: number } | null>(null);
+  /** Undefined while it is still loading: the counts above never wait for it. */
+  const [news, setNews] = useState<News | undefined>(undefined);
   const [error, setError] = useState("");
 
   const cancelRead = useCallback(() => { generation.current++; activeRead.current?.abort(); }, []);
@@ -42,22 +45,21 @@ export function NotificationsModal() {
     activeRead.current?.abort();
     const controller = new AbortController(); activeRead.current = controller;
     const timer = setTimeout(() => controller.abort(), 15_000);
-    setModel(null); setError("");
+    setModel(null); setError(""); setNews(undefined);
+    void fetch("/api/voom/workflow?view=updates", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as News & { ownerId?: string };
+        return response.ok && ownerId && body.ownerId === ownerId ? { updates: body.updates ?? null, campaignReviews: body.campaignReviews ?? null } : NO_NEWS;
+      })
+      .catch(() => NO_NEWS)
+      .then((next) => { if (ticket === generation.current) setNews(next); });
     try {
       const response = await fetch("/api/voom/workflow?view=badges", { cache: "no-store", signal: controller.signal });
       const body = await response.json() as AttentionResponse;
       if (ticket !== generation.current || controller.signal.aborted) return;
       if (!response.ok || !body.attention || !ownerId || body.ownerId !== ownerId) throw new Error(body.error ?? "Notifications couldn't load. Please retry.");
       // Problems first (something stopped), then decisions waiting on you.
-      const needsYou = [...body.attention.problems, ...body.attention.approvals];
-      // A post the shared model already lists is not repeated under Recent.
-      const listed = new Set(needsYou.map((entry) => entry.draftId).filter(Boolean));
-      setModel({
-        needsYou, waiting: body.attention.mediaWaits, total: body.attention.counts.needsYou,
-        campaigns: body.campaignReviews ?? [],
-        updates: (body.updates ?? []).filter((update) => !update.draftId || !listed.has(update.draftId)),
-        partial: body.updates === null || body.campaignReviews === null,
-      });
+      setModel({ needsYou: [...body.attention.problems, ...body.attention.approvals], waiting: body.attention.mediaWaits, total: body.attention.counts.needsYou });
       setError("");
     } catch (reason) {
       if (ticket !== generation.current) return;
@@ -80,11 +82,16 @@ export function NotificationsModal() {
 
   const items = model?.needsYou ?? null;
   const first = items?.[0] ?? null;
-  const campaigns = model?.campaigns ?? [], updates = model?.updates ?? [];
-  const quiet = campaigns.length === 0 && !updates.some((update) => update.tone === "problem") && !model?.partial;
+  // A post the shared model already lists is not repeated under Recent.
+  const listed = new Set(model?.needsYou.map((entry) => entry.draftId).filter(Boolean));
+  const campaigns = model && news?.campaignReviews || [];
+  const updates = (model && news?.updates || []).filter((update) => !update.draftId || !listed.has(update.draftId));
+  const partial = Boolean(news && (news.updates === null || news.campaignReviews === null));
+  // "All caught up" is only said once everything was read and nothing waits.
+  const quiet = Boolean(news) && !partial && campaigns.length === 0 && !updates.some((update) => update.tone === "problem");
   return (
     <ModalShell>
-      <ModalHead title="Notifications" sub={error ? "Counts unavailable" : !model ? "Checking what needs you…" : model.total ? `${model.total} need${model.total === 1 ? "s" : ""} you` : quiet ? "Nothing waiting" : "Recent activity"} onClose={close} />
+      <ModalHead title="Notifications" sub={error ? "Counts unavailable" : !model ? "Checking what needs you…" : model.total ? `${model.total} need${model.total === 1 ? "s" : ""} you` : !news ? "Checking what needs you…" : quiet ? "Nothing waiting" : "Recent activity"} onClose={close} />
       <ModalBody className="flex flex-col gap-2.5">
         {error && <div role="alert" className="rounded-xl border border-red/35 bg-red/10 px-3.5 py-2.5 text-sm text-red">{error}</div>}
         {!error && items === null && <p className="py-6 text-center text-sm text-text-3">Checking what needs you…</p>}
@@ -129,7 +136,8 @@ export function NotificationsModal() {
         {updates.map((update) => (
           <Row key={update.key} icon={update.tone === "problem" ? "warn" : "check"} tone={update.tone} title={update.title} detail={update.detail} onClick={() => go(update.href)} />
         ))}
-        {model?.partial && <p className="px-1 text-[12.5px] text-text-3">Recent activity couldn&apos;t load. What needs you above is complete.</p>}
+        {model && !news && <p className="px-1 text-[12.5px] text-text-3" role="status">Checking recent activity…</p>}
+        {model && partial && <p className="px-1 text-[12.5px] text-text-3">Recent activity couldn&apos;t load. What needs you above is complete.</p>}
         {model && model.waiting.length > 0 && (
           <p className="rounded-2xl border border-line bg-surface-2 px-3.5 py-2.5 text-[12.5px] text-text-2">
             {model.waiting.length} item{model.waiting.length === 1 ? " is" : "s are"} waiting for media. Nothing is needed from you; {model.waiting.length === 1 ? "it stays" : "they stay"} held until the visual exists.

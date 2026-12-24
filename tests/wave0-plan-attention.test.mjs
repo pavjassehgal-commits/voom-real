@@ -52,12 +52,30 @@ test('real Plan component: failed refresh offers Retry and no stale count claim'
 });
 
 test('notification bell content refreshes on changes and cannot accept an older or wrong-owner response',async()=>{
- const requests=[];const ui=editor('components/voom/modals/NotificationsModal.tsx',{},()=>{const d=deferred();requests.push(d);return d.promise;});await ui.settle();
+ const requests=[],news=[];const ui=editor('components/voom/modals/NotificationsModal.tsx',{},(url)=>{const d=deferred();(String(url).endsWith('view=updates')?news:requests).push(d);return d.promise;});await ui.settle();
  ui.event('voom:data-changed');await ui.settle();
  const payload=(ownerId,n)=>new Response(JSON.stringify({ownerId,attention:{approvals:[],problems:[],mediaWaits:[],counts:{needsYou:n}}}));
  requests[1].resolve(payload('A',2));await ui.settle();assert.equal(ui.all().find(n=>n.props.title==='Notifications').props.sub,'2 need you');
  requests[0].resolve(payload('A',9));await ui.settle();assert.equal(ui.all().find(n=>n.props.title==='Notifications').props.sub,'2 need you');
  ui.event('voom:data-changed');await ui.settle();requests[2].resolve(payload('B',99));await ui.settle();assert.equal(ui.all().find(n=>n.props.title==='Notifications').props.sub,'Counts unavailable');ui.unmount();
+});
+
+test('the bell says "all caught up" only when everything was read, and ignores older or wrong-owner news',async()=>{
+ const update=(key,tone,draftId=null)=>({key,tone,draftId,title:`Title ${key}`,detail:'Detail',href:'/app/plan',at:null});
+ const counts=(problems=[])=>new Response(JSON.stringify({ownerId:'A',attention:{approvals:[],problems,mediaWaits:[],counts:{needsYou:problems.length}}}));
+ const news=(updates,campaignReviews=[],ownerId='A',status=200)=>new Response(JSON.stringify({ownerId,updates,campaignReviews}),{status});
+ const show=async(feed,problems)=>{const ui=editor('components/voom/modals/NotificationsModal.tsx',{},async(url)=>String(url).endsWith('view=updates')?feed():counts(problems));await ui.settle();await ui.settle();const text=ui.text();ui.unmount();return text;};
+ assert.match(await show(()=>news([])),/all caught up/);
+ assert.doesNotMatch(await show(()=>new Promise(()=>{})),/all caught up/,'still loading');
+ assert.match(await show(()=>new Promise(()=>{})),/Checking recent activity/);
+ for(const feed of [()=>news(null),()=>news([],null),()=>news([],[],'B'),()=>news([],[],'A',503),()=>Promise.reject(new Error('offline'))]){
+  const text=await show(feed);assert.doesNotMatch(text,/all caught up/);assert.match(text,/Recent activity couldn/);
+ }
+ const waiting=await show(()=>news([],[{id:'c',name:'Winter',waiting:2}]));assert.doesNotMatch(waiting,/all caught up/);assert.doesNotMatch(waiting,/couldn/);
+ const requests=[];const ui=editor('components/voom/modals/NotificationsModal.tsx',{},(url)=>{if(!String(url).endsWith('view=updates'))return Promise.resolve(counts());const d=deferred();requests.push(d);return d.promise;});await ui.settle();
+ const rows=()=>ui.all().filter(n=>n.props.update||String(n.props.title??'').startsWith('Title ')).map(n=>n.props.title);
+ ui.event('voom:data-changed');await ui.settle();requests[1].resolve(news([update('new','good')]));await ui.settle();await ui.settle();assert.deepEqual(rows(),['Title new']);
+ requests[0].resolve(news([update('old','problem')]));await ui.settle();await ui.settle();assert.deepEqual(rows(),['Title new']);ui.unmount();
 });
 
 test('partial Replenish refreshes saved recommendations instead of applying an older response snapshot',async()=>{

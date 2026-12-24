@@ -59,10 +59,15 @@ test('badges: one attention model; compatibility count equals deduplicated appro
   assert.equal(response.status, 200);
   assert.deepEqual(body.attention.counts, { approvals: 2, mediaWaits: 1, problems: 2, needsYou: 4, scheduledNext7: null });
   assert.equal(body.pendingApprovalCount, body.attention.counts.approvals);
-  assert.deepEqual([body.updates, body.campaignReviews], [null, null], 'unreadable news is reported as missing and never blocks the counts');
+  assert.equal('updates' in body, false, 'the badge every page loads never waits for the bell\'s news');
   assert.ok(!kinds().includes('scheduled') && !kinds().includes('standalone') && !kinds().includes('social'));
   assert.deepEqual(state.calls.find(([kind]) => kind === 'feed'), ['feed', 'owner-a', false], 'pending and failed cards, signed-in owner only');
   assert.ok(state.calls.every(([, owner]) => owner === 'owner-a'));
+  state.calls.length = 0;
+  const news = await call('?view=updates');
+  assert.equal(news.status, 200);
+  assert.deepEqual(await news.json(), { ownerId: 'owner-a', updates: null, campaignReviews: null }, 'unreadable news is reported as missing, never as empty');
+  assert.deepEqual(state.calls, [], 'and it reads none of the plan again');
 });
 
 test('calendar: bounded window reads, standalone payload, no attention work', async () => {
@@ -99,6 +104,7 @@ test('calendar: a standalone read failure fails closed with a truthful 503; sign
   reset();
   state.user = null;
   assert.equal((await call('?view=badges')).status, 401);
+  assert.equal((await call('?view=updates')).status, 401);
   assert.equal(state.calls.length, 0);
 });
 

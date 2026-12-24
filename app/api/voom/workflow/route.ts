@@ -21,22 +21,27 @@ export async function GET(request: Request) {
     const admin = createAdminClient();
     const url = new URL(request.url);
     const scope = url.searchParams.get("view");
-    const [snapshot, socialItems, actions, updates, campaignReviews] = await Promise.all([
+    if (scope === "updates") {
+      // The open bell's extra news, asked for separately so it never slows the
+      // badge every page loads. Null means "couldn't be read", never "nothing".
+      const [updates, campaignReviews] = await Promise.all([
+        loadUpdates(admin, user.id).catch(() => null),
+        loadCampaignReviews(admin, user.id, (id) => readAutomatedCampaign(admin, user.id, id)).catch(() => null),
+      ]);
+      return Response.json({ ownerId: user.id, updates, campaignReviews }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const [snapshot, socialItems, actions] = await Promise.all([
       loadWorkflowSnapshot(admin, user.id),
       scope === "badges" ? [] : listSocialCalendarItems(admin, user.id),
       // Open and failed decision cards: both can need the owner.
       scope === "badges" ? loadApprovalFeed(admin, user.id) : null,
-      // The bell's extra news never decides a count: if it can't be read, the
-      // counts still load and the bell says the news is missing (null).
-      scope === "badges" ? loadUpdates(admin, user.id).catch(() => null) : undefined,
-      scope === "badges" ? loadCampaignReviews(admin, user.id, (id) => readAutomatedCampaign(admin, user.id, id)).catch(() => null) : undefined,
     ]);
     // One attention model for the badge and the bell. `pendingApprovalCount`
     // stays for older clients and now equals the deduplicated approvals count.
     const attention = actions ? limitAttention(attentionFromReads(snapshot, actions)) : undefined;
     const pendingApprovalCount = attention ? attention.counts.approvals : null;
     if (scope !== "calendar") {
-      return Response.json({ ownerId: scope === "badges" ? user.id : undefined, snapshot, socialItems, pendingApprovalCount, attention, updates, campaignReviews }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ownerId: scope === "badges" ? user.id : undefined, snapshot, socialItems, pendingApprovalCount, attention }, { headers: { "Cache-Control": "no-store" } });
     }
     // Calendar: every date-ranged read is bounded to the visible local window.
     const window = calendarWindow(url.searchParams.get("from"), url.searchParams.get("until"), snapshot.today);
