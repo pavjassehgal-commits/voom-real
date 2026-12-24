@@ -3,6 +3,18 @@ const baseline='f588ec15164b08ce866f9fc662842602da3909fe';
 // Files of the frozen set that a later, separately released change edited: the
 // exact reviewed bytes. Any further edit fails here until it is reviewed too.
 const REVIEWED_LATER={
+  'app/api/cron/email-flows/route.ts':'b3d6f820d258df38abae904ae2f28c64be195ee439d7d2f84fe633ef4f24cf69', // records a safe failure code
+  'app/api/cron/instagram-performance/route.ts':'8f554c864a97e97d4e62cbd9fafd6423541f93dcfc1253351fe82f6a16212767', // records a safe failure code
+  'app/api/cron/instagram-publish/route.ts':'8e754028f7599bd04c1e7d2074a52d44a83574fedbb5e0ae043b8940040e587c', // records a safe failure code
+  'app/api/cron/media-generation/route.ts':'1d9a9f44729cd112c82f92f4c9c7d970be43764a50c1e3f218820dc4fc81ea7d', // records a safe failure code
+  'app/api/cron/tiktok-publish/route.ts':'4adc85d66f301e0000be0b7d5f7ae67ccb455e31ec496d9e830aebed4953741d', // records a safe failure code
+  'app/api/cron/tiktok-reconcile/route.ts':'391d5cb21922754984a013f611e37ffc7af2c624de033c4dfc92d4a82099677c', // records a safe failure code
+  'app/api/cron/transactional-email/route.ts':'209e85d08d0be54e044d2ce6e47567966d0d882f9d47e4ec38377b04ba5754de', // records a safe failure code
+  'app/api/cron/trend-collection/route.ts':'0412fa5dcb33f9405b715cbfeddc362f008c1c6293256c62952c61004d11708e', // records a safe failure code
+  'app/api/cron/weekly-plans/route.ts':'b1f1d62f437d914168ec1e2656e36f714099379e5189dce68962b3ef86c0a6a4', // records a safe failure code
+  'app/api/cron/youtube-performance/route.ts':'8bd1b7e72e914be1d3c6e7d93bc6f1b6644d3f97e5ec0cf91c3d53408dfa8bd7', // records a safe failure code
+  'app/api/cron/youtube-publish/route.ts':'bf0a9b29ebd186ac0818bcf58d0c8c256ac4efed43d526dc5b834acef1ab6f26', // records a safe failure code
+  'app/api/cron/youtube-reconcile/route.ts':'0fc67d163d5f7acb0cf70d9a88eda3e7c43ffed398e4aa11a668948cde4da6f7', // records a safe failure code
   'lib/billing/entitlement-guard.ts':'e73ee34cf2c31d46b21f6f8801ca628be550d10b346b2fb6ceefb8146b7a17a3', // starter pictures (Wave 2.1) and gifted credits
   'lib/billing/ledger.ts':'748152fee8d2937e1b9860fb1aa2f209be215a8ff9c6724017c8baeaa4b7fac3', // weekly review, starter pictures and gifted credits
   'lib/billing/plans.ts':'8be953b76d0abd207e3f3e12fa9c4cc0117b112d494dd2bb1ca2cea469dee780', // starter Assisted and gifted-credit pictures on Free

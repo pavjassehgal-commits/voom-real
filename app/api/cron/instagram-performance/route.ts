@@ -1,5 +1,6 @@
 import { runInstagramPerformanceSync } from "@/lib/performance/sync";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 /** Matches the other workers; the sync also enforces its own wall-clock budget. */
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
   try {
     const result = await runInstagramPerformanceSync();
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("instagram-performance", error);
     return Response.json({ error: "Performance collection could not complete safely." }, { status: 503 });
   }
 }

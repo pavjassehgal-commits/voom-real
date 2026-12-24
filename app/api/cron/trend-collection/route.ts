@@ -1,6 +1,7 @@
 import { runDailyTrendJob } from "@/lib/trends/daily-job";
 import { createTrendAdminRpcClient } from "@/lib/trends/supabase-rpc";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -40,7 +41,8 @@ export async function GET(request: Request) {
       breach: report.retention?.breach ?? null,
     }));
     return Response.json(report, { status: report.healthy ? 200 : 503, headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("trend-collection", error);
     console.error("[trend-collection] failed safely");
     return Response.json({ error: "Trend collection could not complete safely." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

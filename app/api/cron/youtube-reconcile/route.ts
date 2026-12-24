@@ -3,6 +3,7 @@ import { bearerMatches } from "@/utils/bearer-auth";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { cleanupYouTubeUploads } from "@/lib/youtube/upload-server";
 import { runYouTubePrivacyMaintenance } from "@/lib/youtube/privacy";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -38,11 +39,13 @@ export async function GET(request: Request) {
     });
     // A storage-cleanup outage must retain media, not interrupt publishing.
     const uploadCleanup = await cleanupYouTubeUploads(createAdminClient()).catch(()=>({deferred:true}));
+    if (privacy.operatorAttention) logWorkerFailure("youtube-reconcile", new Error("youtube_privacy_operator_attention"));
     return Response.json({ ...result, privacy, uploadCleanup }, {
       status: privacy.operatorAttention ? 503 : 200,
       headers: { "Cache-Control": "no-store" },
     });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("youtube-reconcile", error);
     return Response.json({ error: "YouTube reconciliation could not complete safely." }, { status: 503 });
   }
 }

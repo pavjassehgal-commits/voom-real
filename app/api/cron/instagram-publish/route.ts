@@ -1,5 +1,6 @@
 import { runInstagramPublishing } from "@/lib/instagram/publish-worker";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 /**
@@ -37,7 +38,8 @@ export async function GET(request: Request) {
   try {
     const result = await runInstagramPublishing();
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("instagram-publish", error);
     return Response.json({ error: "Instagram publishing could not complete safely." }, { status: 503 });
   }
 }

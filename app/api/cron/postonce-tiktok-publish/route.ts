@@ -1,6 +1,7 @@
 import { runPostOnceTikTokPilot } from "@/lib/postonce/pilot";
 import { bearerMatches } from "@/utils/bearer-auth";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -26,7 +27,8 @@ export async function GET(request: Request) {
     const result = await runPostOnceTikTokPilot({ db: createAdminClient() });
     console.info("postonce_tiktok_pilot", JSON.stringify(result));
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("postonce-tiktok-publish", error);
     console.error("postonce_tiktok_pilot", JSON.stringify({ error: "postonce_pilot_run_failed" }));
     return Response.json({ error: "PostOnce pilot could not complete safely." }, { status: 503 });
   }

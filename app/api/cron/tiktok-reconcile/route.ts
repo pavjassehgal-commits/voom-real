@@ -1,5 +1,6 @@
 import { runTikTokReconciliation } from "@/lib/tiktok/reconcile";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -32,7 +33,8 @@ export async function GET(request: Request) {
   try {
     const result = await runTikTokReconciliation();
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("tiktok-reconcile", error);
     return Response.json({ error: "TikTok reconciliation could not complete safely." }, { status: 503 });
   }
 }

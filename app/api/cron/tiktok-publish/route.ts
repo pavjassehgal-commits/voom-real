@@ -1,5 +1,6 @@
 import { runTikTokPublishing } from "@/lib/tiktok/publish-worker";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 /**
@@ -34,7 +35,8 @@ export async function GET(request: Request) {
   try {
     const result = await runTikTokPublishing();
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("tiktok-publish", error);
     return Response.json({ error: "TikTok publishing could not complete safely." }, { status: 503 });
   }
 }

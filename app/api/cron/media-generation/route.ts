@@ -2,6 +2,7 @@ import { runVideoGenerationPoller, VIDEO_GENERATION_POLL_INTERVAL_MINUTES } from
 import { reconcilePendingCreditTransactions } from "@/lib/billing/ledger";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -33,7 +34,8 @@ export async function GET(request: Request) {
       { ...result, creditReconciliation, cadenceMinutes: VIDEO_GENERATION_POLL_INTERVAL_MINUTES },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
+  } catch (error) {
+    logWorkerFailure("media-generation", error);
     return Response.json({ error: "Media generation polling could not complete safely." }, { status: 503 });
   }
 }

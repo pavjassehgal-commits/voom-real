@@ -1,6 +1,7 @@
 import { runEmailFlowsFleet, EMAIL_FLOW_CRON_CADENCE_MINUTES } from "@/lib/email-flows/engine";
 import { isAuthorizedEmailFlowCron } from "@/lib/email-flows/cron-auth";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -44,7 +45,8 @@ export async function GET(request: Request) {
       { ...result, cadenceMinutes: EMAIL_FLOW_CRON_CADENCE_MINUTES },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
+  } catch (error) {
+    logWorkerFailure("email-flows", error);
     return Response.json({ error: "Email automation could not complete safely." }, { status: 503 });
   }
 }

@@ -1,5 +1,6 @@
 import { runYouTubePublishing } from "@/lib/youtube/publish-worker";
 import { bearerMatches } from "@/utils/bearer-auth";
+import { logWorkerFailure } from "@/utils/worker-diagnostics";
 
 export const runtime = "nodejs";
 /**
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
   try {
     const result = await runYouTubePublishing();
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    logWorkerFailure("youtube-publish", error);
     return Response.json({ error: "YouTube publishing could not complete safely." }, { status: 503 });
   }
 }

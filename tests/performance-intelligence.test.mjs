@@ -622,9 +622,12 @@ test("no publish or media-generation path is reachable from the performance sync
   assert.match(route, /runInstagramPerformanceSync/);
   assert.deepEqual(
     [...route.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]).sort(),
-    ["@/lib/performance/sync", "@/utils/bearer-auth"],
-    "the worker may only reach the read-only performance sync (plus the shared cron auth helper)",
+    ["@/lib/performance/sync", "@/utils/bearer-auth", "@/utils/worker-diagnostics"],
+    "the worker may only reach the read-only performance sync (plus the shared cron auth and logging helpers)",
   );
+  // The logging helper is inert too: it imports nothing at all.
+  const diagnostics = await readFile(new URL("../utils/worker-diagnostics.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(diagnostics, /^\s*import\b|\bimport\(|\brequire\(|^export .* from /m);
   // The shared auth helper is itself inert: it only reaches node:crypto.
   const bearer = await readFile(new URL("../utils/bearer-auth.ts", import.meta.url), "utf8");
   assert.deepEqual(
