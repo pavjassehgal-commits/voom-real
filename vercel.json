@@ -54,6 +54,10 @@
     {
       "path": "/api/cron/linkedin-publish",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/account-storage",
+      "schedule": "17 * * * *"
     }
   ]
 }
