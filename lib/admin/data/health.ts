@@ -1,6 +1,6 @@
 import "server-only";
 
-import { latestTimestamp, mapAvail, mergeFailures, rowsWithin, type Avail, type FailureItem, type ReportWindow } from "./common";
+import { isoOrNull, latestTimestamp, mapAvail, ok, unavailableFrom, mergeFailures, rowsWithin, type Avail, type FailureItem, type ReportWindow } from "./common";
 import { CONNECTIONS, connectionHealth, type ConnectionHealth } from "./connections";
 import { generationFailures } from "./mara";
 import { EMAIL_QUEUES, PUBLISHING_QUEUES, STUCK_AFTER_MS, queueBacklog, queueFailures, type Backlog, type QueueSpec } from "./publishing";
@@ -91,7 +91,24 @@ async function mediaBacklog(source: AdminReportSource, nowMs: number): Promise<A
   }));
 }
 
+/** From the scheduler's own log: that a call was MADE. What the work then did is shown as evidence above. */
+export type ScheduleRun = { job: string; schedule: string; active: boolean; runs: number; failures: number; lastStartedAt: string | null; lastStatus: string | null };
+const HISTORY_HOURS = 24;
+
+async function scheduleHistory(source: AdminReportSource): Promise<Avail<ScheduleRun[]>> {
+  if (!source.functions) return { state: "unavailable", reason: "error" };
+  try {
+    const { data, error } = await source.functions.workerHistory(HISTORY_HOURS);
+    if (error || !data) return unavailableFrom(error);
+    return ok(data.map((row) => ({
+      job: String(row.job ?? "unknown").slice(0, 80), schedule: String(row.schedule ?? "").slice(0, 40), active: row.active === true, runs: Number(row.runs) || 0, failures: Number(row.failures) || 0,
+      lastStartedAt: isoOrNull(row.last_started_at), lastStatus: typeof row.last_status === "string" ? row.last_status.slice(0, 20) : null,
+    })));
+  } catch { return { state: "unavailable", reason: "error" }; }
+}
+
 export type HealthReport = {
+  schedule: Avail<ScheduleRun[]>;
   window: ReportWindow;
   workers: WorkerEvidence[];
   connections: ConnectionHealth[];
@@ -100,7 +117,7 @@ export type HealthReport = {
 
 export async function getHealthReport(source: AdminReportSource, window: ReportWindow, nowMs: number): Promise<HealthReport> {
   const queues = [...PUBLISHING_QUEUES, ...EMAIL_QUEUES];
-  const [workers, connections, failures] = await Promise.all([
+  const [workers, connections, failures, schedule] = await Promise.all([
     Promise.all(
       EVIDENCE.map(async (spec) => {
         const [lastActivityAt, backlog] = await Promise.all([
@@ -119,6 +136,7 @@ export async function getHealthReport(source: AdminReportSource, window: ReportW
     ),
     Promise.all(CONNECTIONS.map((spec) => connectionHealth(source, spec, nowMs))),
     Promise.all([generationFailures(source, window, 25), ...queues.map((spec) => queueFailures(source, spec, window, 25))]),
+    scheduleHistory(source),
   ]);
-  return { window, workers, connections, failures: mergeFailures(failures, 25) };
+  return { schedule, window, workers, connections, failures: mergeFailures(failures, 25) };
 }

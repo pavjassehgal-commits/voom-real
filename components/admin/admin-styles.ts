@@ -248,6 +248,12 @@ export const ADMIN_CSS = `
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .voom-admin .adm-input--code { font-size: 14px; letter-spacing: 0.04em; }
+.voom-admin .adm-input--text { font-family: var(--adm-sans); font-size: 16px; letter-spacing: 0; min-height: 44px; }
+.voom-admin .adm-form-card { max-width: 560px; }
+.voom-admin .adm-form-card .adm-metric-source, .voom-admin .adm-details .adm-metric-source { margin: 0 0 14px; }
+.voom-admin .adm-details { max-width: 560px; margin-top: 12px; }
+.voom-admin .adm-details summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.voom-admin .adm-alert--ok { background: var(--adm-green-soft); color: var(--adm-green-ink); }
 .voom-admin .adm-input:focus { outline: none; border-color: var(--adm-violet); box-shadow: 0 0 0 3px var(--adm-violet-soft); }
 .voom-admin .adm-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;

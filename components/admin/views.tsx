@@ -9,6 +9,7 @@ import type { PlansReport } from "@/lib/admin/data/plans";
 import type { PublishingReport, QueueReport } from "@/lib/admin/data/publishing";
 import type { StatusCount } from "@/lib/admin/data/statuses";
 import { formatUtc, type AdminShellViewer } from "./AdminShell";
+import type { CostLine } from "@/lib/admin/data/costs";
 import { fmtDate, fmtDuration, fmtNumber, fmtWhen, humanize } from "./format";
 import { ADMIN_SECTIONS, adminSection } from "./sections";
 import {
@@ -94,6 +95,8 @@ export function OverviewView({ viewer, report, nowMs }: { viewer: AdminShellView
         <div className="adm-grid">
           <Metric label="Registered users" value={report.users} note="Supabase Auth accounts." />
           <Metric label="Businesses" value={fromAvail(plans, (p) => p.total)} note="One per workspace." />
+          <Metric label="New businesses" value={report.newBusinesses} note={`${report.window.label}.`} />
+          <Metric label="Posts created" value={report.posts} note={`${report.window.label}, by people and by MARA.`} />
           <Metric label="Free plan" value={fromAvail(plans, (p) => p.free)} />
           <Metric label="Pro plan" value={fromAvail(plans, (p) => p.pro)} />
           <Metric label="Max plan" value={fromAvail(plans, (p) => p.max)} note="Plans are entitlements, not billing." />
@@ -193,6 +196,8 @@ const CONNECTION_TONE: Record<string, Tone> = {
   expired: "amber",
   revoked: "red",
   error: "red",
+  permission_required: "amber",
+  reconnect_required: "amber",
   disconnected: "neutral",
   none: "neutral",
   unrecognized: "amber",
@@ -204,13 +209,15 @@ const CONNECTION_LABEL: Record<string, string> = {
   expired: "Expired",
   revoked: "Revoked",
   error: "Error",
+  permission_required: "Permission required",
+  reconnect_required: "Reconnect required",
   disconnected: "Disconnected",
   none: "Not connected",
   unrecognized: "Unrecognized",
   unavailable: "Unavailable",
 };
 
-function ConnectionPill({ state }: { state: { state: string; expiringSoon: boolean } }) {
+export function ConnectionPill({ state }: { state: { state: string; expiringSoon: boolean } }) {
   return (
     <span className="adm-nowrap">
       <Pill tone={CONNECTION_TONE[state.state] ?? "neutral"}>{CONNECTION_LABEL[state.state] ?? state.state}</Pill>
@@ -232,7 +239,7 @@ export function UsersView({ directory }: { directory: DirectoryPage }) {
   return (
     <>
       <PageHeader section={adminSection("users")} />
-      <Section title="Business directory" description="Newest first. Operational fields and connection metadata only — no email addresses or customer content.">
+      <Section title="Business directory" description="Newest first. Operational fields and connection metadata only — no email addresses or customer content. Open a business for its plan, credits and recent work; each visit is recorded.">
         <div className="adm-toolbar">
           <form className="adm-search" role="search" method="get" action="/admin/users">
             <label htmlFor="adm-business-search" className="adm-sr-only">
@@ -264,7 +271,7 @@ export function UsersView({ directory }: { directory: DirectoryPage }) {
             ]}
             rows={rows.value.map((row) => [
               <span key="n">
-                <strong>{row.name}</strong>
+                <Link className="adm-link" href={`/admin/users/${row.businessId}`} prefetch={false}><strong>{row.name}</strong></Link>
                 <span className="adm-cell-sub">Business created {fmtDate(row.businessCreatedAt)}</span>
               </span>,
               <Pill key="p" tone={row.plan === "max" || row.plan === "pro" ? "violet" : "neutral"}>
@@ -510,6 +517,57 @@ export function PublishingView({ report, nowMs }: { report: PublishingReport; no
   );
 }
 
+const usd = (value: number) => (value > 0 && value < 0.01 ? "< $0.01" : `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+
+function CostTable({ caption, lines }: { caption: string; lines: CostLine[] }) {
+  return (
+    <DataTable
+      caption={caption}
+      columns={[{ label: "Name" }, { label: "Operations", numeric: true }, { label: "Failed", numeric: true }, { label: "Estimated", numeric: true }, { label: "Reported", numeric: true }, { label: "No cost recorded", numeric: true }]}
+      rows={lines.map((line) => [humanize(line.key), fmtNumber(line.operations), fmtNumber(line.failed), usd(line.estimated), usd(line.observed), fmtNumber(line.unpriced)])}
+      empty="No AI work recorded in this window."
+    />
+  );
+}
+
+/** Voom's own costs. Three different facts about the same work, shown side by side and never summed. */
+function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
+  const { total, days } = costs;
+  const share = total.state === "ok" && total.value.operations ? `${((100 * total.value.failed) / total.value.operations).toFixed(1)}% of operations.` : undefined;
+  return (
+    <Section
+      title="What AI work costs Voom"
+      description={`${costs.window.label}, from the usage log. This is Voom's cost, not revenue: Voom records no payments.`}
+      aside={<WindowTabs basePath="/admin/plans" current={costs.window.key} windows={WINDOW_CHOICES} />}
+    >
+      <div className="adm-grid">
+        <Metric label="AI operations" value={fromAvail(total, (c) => c.operations)} />
+        <Metric label="Failed" value={fromAvail(total, (c) => c.failed)} note={share} />
+        <Metric label="Estimated cost" value={fromAvail(total, (c) => c.estimated)} format={usd} note="Voom's own estimate from list prices." />
+        <Metric label="Reported by provider" value={fromAvail(total, (c) => c.observed)} format={usd} note="Only providers that return a price with the answer." />
+        <Metric label="Confirmed charges" value={fromAvail(total, (c) => c.confirmed)} format={usd} note="Checked against a provider bill. Zero means none has been checked." />
+        <Metric label="No cost recorded" value={fromAvail(total, (c) => c.unpriced)} note="Not free: the cost is simply unknown." />
+      </div>
+      <h3 className="adm-subhead">By type of work</h3>
+      {costs.byCategory.state === "ok" ? <CostTable caption="Cost by type of work" lines={costs.byCategory.value} /> : <UnavailableCard reason={costs.byCategory.reason} what="Cost by type of work" />}
+      <h3 className="adm-subhead">By provider</h3>
+      {costs.byProvider.state === "ok" ? <CostTable caption="Cost by provider" lines={costs.byProvider.value} /> : <UnavailableCard reason={costs.byProvider.reason} what="Cost by provider" />}
+      <h3 className="adm-subhead">By day (UTC)</h3>
+      {days.state === "ok" ? (
+        <DataTable
+          caption="Cost by day"
+          columns={[{ label: "Day" }, { label: "Operations", numeric: true }, { label: "Estimated", numeric: true }]}
+          rows={days.value.map((day) => [fmtDate(day.day), fmtNumber(day.operations), usd(day.estimated)])}
+          empty="No AI work recorded in this window."
+        />
+      ) : (
+        <UnavailableCard reason={days.reason} what="Cost by day" />
+      )}
+      <p className="adm-metric-source">The three amounts describe the same work in different ways, so they are never added together.</p>
+    </Section>
+  );
+}
+
 /* ──────────────────────────────────────────────────────────────
    Plans & Credits
    ────────────────────────────────────────────────────────────── */
@@ -559,6 +617,15 @@ export function PlansView({ report }: { report: PlansReport }) {
           empty="No periods."
         />
       </Section>
+      <Section title="Credits on hold" description="Reserved for pictures and videos that haven't finished, across all accounts.">
+        <div className="adm-grid">
+          <Metric label="Open holds" value={fromAvail(report.holds, (h) => h.count)} />
+          <Metric label="Credits held" value={fromAvail(report.holds, (h) => h.credits)} />
+          <Metric label="Held over an hour" value={fromAvail(report.holds, (h) => h.olderThanHour)} note="Open the account to see whether one can be closed safely." />
+          <Metric label="Settlements still to finish" value={fromAvail(report.repairs, (r) => r.waiting)} note="Voom retries these by itself." />
+        </div>
+      </Section>
+      <AiCosts costs={report.costs} />
       <Section title={`Usage by media type — ${thisMonth.label.toLowerCase()}`}>
         {thisMonth.totals.state === "ok" ? (
           <RankedList caption="Media type" value={thisMonth.totals.value.byMediaType} unit="credits" />
@@ -586,9 +653,30 @@ export function HealthView({ report, nowMs }: { report: HealthReport; nowMs: num
     <>
       <PageHeader section={adminSection("health")} />
       <div className="adm-banner" role="note">
-        Voom does not yet record worker runs, so no worker is reported as healthy. Indicators below are evidence from the data workers write —
-        last activity, backlog and stale items.
+        Voom does not yet record worker outcomes, so no worker is reported as healthy. Below is evidence: when the scheduler made each call,
+        and what the workers wrote — last activity, backlog and stale items.
       </div>
+      <Section title="Scheduler history" description="Last 24 hours, from the scheduler's own log. It shows a call was made, not that the work behind it succeeded.">
+        {report.schedule.state !== "ok" ? (
+          <UnavailableCard reason={report.schedule.reason} what="Scheduler history" />
+        ) : (
+          <DataTable
+            caption="Scheduler history"
+            columns={[{ label: "Job" }, { label: "Schedule (UTC)" }, { label: "Calls", numeric: true }, { label: "Not sent", numeric: true }, { label: "Last call" }]}
+            rows={report.schedule.value.map((run) => [
+              <span key="j">
+                <strong>{run.job}</strong>
+                {run.active ? null : <span className="adm-cell-sub">Switched off</span>}
+              </span>,
+              <code key="s" className="adm-mono">{run.schedule}</code>,
+              fmtNumber(run.runs),
+              run.failures ? <Pill key="f" tone="red">{fmtNumber(run.failures)}</Pill> : "0",
+              <span key="l" className="adm-nowrap">{run.lastStartedAt ? fmtWhen(run.lastStartedAt, nowMs) : "None in 24 hours"}</span>,
+            ])}
+            empty="No scheduled jobs in this database."
+          />
+        )}
+      </Section>
       <Section title="Worker evidence">
         <DataTable
           caption="Worker evidence"
@@ -631,6 +719,7 @@ export function HealthView({ report, nowMs }: { report: HealthReport; nowMs: num
             { label: "Expired", numeric: true },
             { label: "Revoked", numeric: true },
             { label: "Error", numeric: true },
+            { label: "Needs reconnecting", numeric: true },
             { label: "Disconnected", numeric: true },
             { label: "Expiring ≤ 7 days", numeric: true },
             { label: "Past expiry, still connected", numeric: true },
@@ -644,12 +733,13 @@ export function HealthView({ report, nowMs }: { report: HealthReport; nowMs: num
                   fmtNumber(connection.summary.value.byStatus.expired),
                   fmtNumber(connection.summary.value.byStatus.revoked),
                   fmtNumber(connection.summary.value.byStatus.error),
+                  fmtNumber(connection.summary.value.byStatus.permission_required + connection.summary.value.byStatus.reconnect_required),
                   fmtNumber(connection.summary.value.byStatus.disconnected),
                   connection.hasExpirySignal ? fmtNumber(connection.summary.value.expiringSoon) : "n/a",
                   connection.hasExpirySignal ? fmtNumber(connection.summary.value.pastExpiryWhileConnected) : "n/a",
-                  fmtNumber(connection.summary.value.syncStale),
+                  connection.hasSync ? fmtNumber(connection.summary.value.syncStale) : "n/a",
                 ]
-              : [connection.label, <UnavailablePill key="u" reason={connection.summary.reason} />, "", "", "", "", "", "", ""],
+              : [connection.label, <UnavailablePill key="u" reason={connection.summary.reason} />, "", "", "", "", "", "", "", ""],
           )}
           empty="No providers."
         />
@@ -661,7 +751,7 @@ export function HealthView({ report, nowMs }: { report: HealthReport; nowMs: num
       <Section title="What would make this authoritative">
         <EmptyPanel title="Durable worker-run records (proposed, not built)">
           A service-only record of each worker run — start, finish, outcome, counts, sanitized error code and deployment — would let this page
-          report executing, succeeded, failed and no-op runs as facts. It needs a separately approved migration.
+          report succeeded, failed and no-op runs as facts. It needs a separately approved migration.
         </EmptyPanel>
       </Section>
     </>

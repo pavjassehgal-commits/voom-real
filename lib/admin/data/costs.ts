@@ -13,7 +13,7 @@ export type CostLine = { key: string; operations: number; failed: number; estima
 export type CostDay = { day: string; operations: number; estimated: number };
 export type CostReport = { window: ReportWindow; total: Avail<CostLine>; byCategory: Avail<CostLine[]>; byProvider: Avail<CostLine[]>; days: Avail<CostDay[]> };
 
-const CAP = 20000;
+const CAP = 10000;
 /** PostgREST returns numeric columns as numbers or strings; null means "not recorded". */
 const usd = (value: unknown): number | null => {
   if (value === null || value === undefined || value === "") return null;

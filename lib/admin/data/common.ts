@@ -40,13 +40,15 @@ export type Avail<T> = { state: "ok"; value: T; capped?: boolean; partial?: bool
 
 export const ok = <T>(value: T, capped = false): Avail<T> => (capped ? { state: "ok", value, capped: true } : { state: "ok", value });
 
-function unavailableFrom(error: unknown): Unavailable {
+export function unavailableFrom(error: unknown): Unavailable {
   const code = (error as { code?: unknown } | null)?.code;
   // 42P01: undefined table (Postgres); PGRST205: table not in the PostgREST schema cache.
   return { state: "unavailable", reason: code === "42P01" || code === "PGRST205" ? "not_deployed" : "error" };
 }
 
 export const DEFAULT_ROW_CAP = 5000;
+/** The database service answers with at most this many rows, whatever limit is asked for. */
+const SERVICE_PAGE = 1000;
 
 /** Exact row count. */
 export async function countRows<T extends ReportTable>(
@@ -73,9 +75,21 @@ export async function rowsWithin<T extends ReportTable>(
   cap = DEFAULT_ROW_CAP,
 ): Promise<Avail<ReportRow[]>> {
   try {
-    const { data, error } = await apply(source.select(table, columns)).limit(cap + 1);
-    if (error || !Array.isArray(data)) return unavailableFrom(error);
-    return data.length > cap ? ok(data.slice(0, cap), true) : ok(data);
+    if (cap < SERVICE_PAGE) {
+      const { data, error } = await apply(source.select(table, columns)).limit(cap + 1);
+      if (error || !Array.isArray(data)) return unavailableFrom(error);
+      return data.length > cap ? ok(data.slice(0, cap), true) : ok(data);
+    }
+    // Asking for more than a page returns one page with no warning, so larger reads are paged in a fixed order.
+    const rows: ReportRow[] = [];
+    for (let from = 0; from <= cap; from += SERVICE_PAGE) {
+      const { data, error } = await apply(source.select(table, columns))
+        .order("created_at", { ascending: true }).order("owner_user_id", { ascending: true }).range(from, from + SERVICE_PAGE - 1);
+      if (error || !Array.isArray(data)) return unavailableFrom(error);
+      rows.push(...data);
+      if (data.length < SERVICE_PAGE) break;
+    }
+    return rows.length > cap ? ok(rows.slice(0, cap), true) : ok(rows);
   } catch (error) {
     return unavailableFrom(error);
   }

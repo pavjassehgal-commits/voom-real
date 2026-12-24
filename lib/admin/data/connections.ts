@@ -44,6 +44,7 @@ export type ConnectionHealth = {
   key: ConnectionSpec["key"];
   label: string;
   hasExpirySignal: boolean;
+  hasSync: boolean;
   summary: Avail<{
     byStatus: Record<ConnectionStatus | "unrecognized", number>;
     expiringSoon: number;
@@ -59,6 +60,7 @@ export async function connectionHealth(source: AdminReportSource, spec: Connecti
     key: spec.key,
     label: spec.label,
     hasExpirySignal: spec.expiryColumn !== null,
+    hasSync: spec.hasSync !== false,
     summary: mapAvail(rows, (value) => {
       const byStatus = { connected: 0, expired: 0, revoked: 0, error: 0, permission_required: 0, reconnect_required: 0, disconnected: 0, unrecognized: 0 };
       let expiringSoon = 0;
