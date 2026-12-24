@@ -46,6 +46,19 @@ registerHooks({
         shortCircuit: true,
       };
     }
+    // Only the starter eligibility read is answered; every other server-role use stays unconfigured.
+    if (specifier === "@/utils/supabase/admin") {
+      return {
+        url: `data:text/javascript,${encodeURIComponent(`export function createAdminClient() {
+        return { rpc: async (name) => {
+          if (name !== 'starter_credit_state') throw new Error('supabase_admin_not_configured');
+          const eligible = globalThis.__STARTER_ELIGIBLE__ === true;
+          return { data: { eligible, remaining: eligible ? 15 : 0, used: 0 }, error: null };
+        }, from() { throw new Error('supabase_admin_not_configured'); }, get storage() { throw new Error('supabase_admin_not_configured'); } };
+      }`)}`,
+        shortCircuit: true,
+      };
+    }
     if (specifier === "@/utils/supabase/server") {
       return {
         url: `data:text/javascript,${encodeURIComponent(
@@ -318,6 +331,16 @@ for (const [plan, answer, expected] of [
     assert.equal(saved.automation_level, expected, "only a canonical, plan-included mode is ever written");
     assert.notEqual(saved.automation_level, "autopilot", "onboarding never activates Autopilot");
     assert.notEqual(saved.automation_level, answer === "autopilot" ? "x" : answer, "the raw answer is never stored");
+  });
+}
+
+for (const answer of ["MARA drafts, I approve", "autopilot"]) {
+  test(`onboarding on free with verified starter images: "${answer}" saves assisted, never Autopilot`, async (t) => {
+    globalThis.__STARTER_ELIGIBLE__ = true;
+    t.after(() => { delete globalThis.__STARTER_ELIGIBLE__; });
+    const fake = makeFakeDb(businessRow({ plan: "free", automation_level: null }));
+    assert.equal((await saveOnboarding(onboardingInput(answer))).ok, true);
+    assert.equal(fake.calls.businessesUpsert[0].automation_level, "assisted");
   });
 }
 

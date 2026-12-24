@@ -1,6 +1,5 @@
 import './helpers/server-only-shim.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { assertReviewedVercelConfig } from './helpers/reviewed-vercel-config.mjs';
 

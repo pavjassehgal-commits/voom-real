@@ -330,8 +330,10 @@ test("a failed website write can never fail onboarding — it surfaces as a noti
   assert.equal(result.notice, WEBSITE_NOT_SAVED_NOTICE);
   assert.equal(rpcFailed.completions[0].onboarding_completed, true);
 
+  // Manual needs no eligibility lookup, so only the website write is missing its server client here
+  // (with Assisted requested, the unverified lookup stops setup first: section 5).
   const noAdmin = makeFakes({ adminThrows: true });
-  const fallback = await saveOnboarding(onboardingPayload({ website: "https://beanandco.ae" }));
+  const fallback = await saveOnboarding(onboardingPayload({ website: "https://beanandco.ae", automationLevel: "manual" }));
   assert.equal(fallback.ok, true);
   assert.equal(fallback.notice, WEBSITE_NOT_SAVED_NOTICE);
   assert.equal(noAdmin.businessesUpsert.length, 1);
@@ -402,15 +404,12 @@ test("the legacy MARA drafts route is documented as retained, and the live actio
   assert.match(actions, /executeConfirmedAction/);
 });
 
-// ── 5. An unverified starter lookup never blocks setup or grants a mode ────
+// ── 5. An unverified starter lookup stops setup before anything is saved ───
 
-test("Free onboarding saves Assisted only when the starter lookup confirms it, and always completes", async () => {
+test("Free onboarding saves Assisted only when the starter lookup confirms it; an unverified lookup saves nothing and asks for a retry", async () => {
   for (const [label, options, expected] of [
     ["confirmed", { starter: { eligible: true, remaining: 15, used: 0 } }, "assisted"],
     ["not eligible", { starter: { eligible: false, remaining: 0, used: 0 } }, undefined],
-    ["lookup failed", { starter: null }, undefined],
-    ["malformed answer", { starter: { eligible: "yes" } }, undefined],
-    ["service unavailable", { adminThrows: true }, undefined],
   ]) {
     const calls = makeFakes(options);
     assert.deepEqual(await saveOnboarding(onboardingPayload()), { ok: true }, label);
@@ -418,12 +417,27 @@ test("Free onboarding saves Assisted only when the starter lookup confirms it, a
     assert.equal(calls.businessesUpsert[0].automation_level, expected, `${label}: no mode is guessed`);
     assert.equal(calls.completions[0].onboarding_completed, true, label);
   }
+  for (const [label, options] of [
+    ["lookup failed", { starter: null }],
+    ["malformed answer", { starter: { eligible: "yes" } }],
+    ["service unavailable", { adminThrows: true }],
+  ]) {
+    const calls = makeFakes(options);
+    assert.deepEqual(await saveOnboarding(onboardingPayload()), { ok: false, error: "Your account eligibility could not be verified. Retry safely." }, label);
+    assert.deepEqual([calls.businessesUpsert, calls.completions, calls.rpc], [[], [], []], `${label}: nothing was written, so a retry starts clean`);
+    const retry = makeFakes({ starter: { eligible: true, remaining: 15, used: 0 } });
+    assert.deepEqual(await saveOnboarding(onboardingPayload()), { ok: true }, `${label}: the retry completes`);
+    assert.equal(retry.businessesUpsert[0].automation_level, "assisted");
+  }
 });
 
 test("Free onboarding never saves Autopilot, whatever the lookup answers", async () => {
-  for (const options of [{ starter: { eligible: true, remaining: 15, used: 0 } }, { adminThrows: true }]) {
-    const calls = makeFakes(options);
+  for (const eligible of [true, false]) {
+    const calls = makeFakes({ starter: { eligible, remaining: eligible ? 15 : 0, used: 0 } });
     assert.deepEqual(await saveOnboarding(onboardingPayload({ automationLevel: "autopilot" })), { ok: true });
     assert.notEqual(calls.businessesUpsert[0].automation_level, "autopilot");
   }
+  const unverified = makeFakes({ adminThrows: true });
+  await saveOnboarding(onboardingPayload({ automationLevel: "autopilot" }));
+  assert.ok(unverified.businessesUpsert.every((row) => row.automation_level !== "autopilot"));
 });

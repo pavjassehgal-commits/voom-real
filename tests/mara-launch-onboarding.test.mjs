@@ -10,6 +10,8 @@ registerHooks({resolve(s,c,next){
   const doubles={
     'next/cache':'export function revalidatePath(){}',
     '@/lib/voom/server-data':'export async function getCurrentUser(){return {id:"'+OWNER+'"}}',
+    // The server's own eligibility read: the real function, on the same database, as the server role.
+    '@/utils/supabase/admin':'export function createAdminClient(){return globalThis.__launchOnboardingAdmin;}',
     '@/utils/supabase/server':'export async function createClient(){return globalThis.__launchOnboarding}',
   };
   return doubles[s]?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(doubles[s])}:next(s,c);
@@ -27,7 +29,13 @@ async function fixture(t,{plan='pro',exists=true,mode='manual',starter=false}={}
   await pg.exec(`set role authenticated;select set_config('request.jwt.claim.sub','${OWNER}',false);select set_config('request.jwt.claims','{"role":"authenticated","sub":"${OWNER}"}',false)`);
   globalThis.__launchOnboarding=nativeVideoDb(pg);
   globalThis.__launchOnboarding.auth={getClaims:async()=>({data:{claims:{sub:OWNER,email:'synthetic@example.invalid'}},error:null})};
-  t.after(async()=>{delete globalThis.__launchOnboarding;await pg.exec('reset role;rollback');});
+  globalThis.__launchOnboardingAdmin={async rpc(name,args){
+    assert.equal(name,'starter_credit_state','onboarding asks the server role for nothing else');
+    await pg.exec('set role service_role');
+    try{return {data:(await pg.query('select public.starter_credit_state($1) s',[args.p_owner_user_id])).rows[0].s,error:null};}
+    finally{await pg.exec('set role authenticated');}
+  }};
+  t.after(async()=>{delete globalThis.__launchOnboarding;delete globalThis.__launchOnboardingAdmin;await pg.exec('reset role;rollback');});
 }
 const business=async()=>(await pg.query('select * from businesses where owner_user_id=$1',[OWNER])).rows[0];
 
@@ -40,8 +48,8 @@ test('real onboarding action updates an existing Pro business under authenticate
 for(const starter of [false,true])for(const exists of [false,true])test(`Free onboarding cannot escalate (${exists?'existing':'new'} business, ${starter?'starter images':'no starter images'}), and direct browser writes remain blocked`,async t=>{
   await fixture(t,{plan:'free',exists,starter});
   assert.deepEqual(await saveOnboarding(input({automationLevel:'autopilot'})),{ok:true});
-  const row=await business();assert.equal(row.plan,'free');// Only the database's own default may give a new starter account Assisted.
-  if(starter&&!exists)assert.equal(row.automation_level,'assisted');else assert(!['assisted','autopilot'].includes(row.automation_level));assert.equal(row.allow_automatic_paid_media,false);
+  const row=await business();assert.equal(row.plan,'free');// Only a verified starter account may have Assisted, and nobody on Free gets Autopilot.
+  if(starter)assert.equal(row.automation_level,'assisted');else assert(!['assisted','autopilot'].includes(row.automation_level));assert.equal(row.allow_automatic_paid_media,false);
   const db=globalThis.__launchOnboarding;
   for(const patch of [...(starter?[]:[{automation_level:'assisted'}]),{automation_level:'autopilot'},{allow_automatic_paid_media:true},{plan:'max'}]){
     const result=await db.from('businesses').update(patch).eq('owner_user_id',OWNER).select('id').maybeSingle();assert(result.error,'browser escalation was accepted');

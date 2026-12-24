@@ -39,8 +39,15 @@ registerHooks({
     if (specifier === "@/utils/supabase/server") {
       return { url: `data:text/javascript,${encodeURIComponent("export async function createClient() { return globalThis.__VOOM_FAKE_SUPABASE__; }")}`, shortCircuit: true };
     }
+    // Only the starter eligibility read is answered; every other server-role use stays unconfigured.
     if (specifier === "@/utils/supabase/admin") {
-      return { url: `data:text/javascript,${encodeURIComponent("export function createAdminClient() { throw new Error('supabase_admin_not_configured'); }")}`, shortCircuit: true };
+      return { url: `data:text/javascript,${encodeURIComponent(`export function createAdminClient() {
+        return { rpc: async (name) => {
+          if (name !== 'starter_credit_state') throw new Error('supabase_admin_not_configured');
+          const eligible = globalThis.__STARTER_ELIGIBLE__ === true;
+          return { data: { eligible, remaining: eligible ? 15 : 0, used: 0 }, error: null };
+        }, from() { throw new Error('supabase_admin_not_configured'); }, get storage() { throw new Error('supabase_admin_not_configured'); } };
+      }`)}`, shortCircuit: true };
     }
     return nextResolve(specifier, context);
   },
