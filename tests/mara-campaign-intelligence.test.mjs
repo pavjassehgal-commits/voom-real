@@ -744,7 +744,7 @@ test("the campaign workspace shows MARA's approach, one timeline, editing and re
   const modal = await read("components/voom/modals/AutomatedCampaignModal.tsx");
   assert.match(modal, /MARA&apos;s approach|MARA's approach/);
   assert.match(modal, /Written by MARA/);
-  assert.match(modal, /Deterministic plan/);
+  assert.match(modal, /Built from a template/);
   assert.match(modal, /Regenerate draft with MARA/);
   assert.match(modal, /Edit draft/);
   assert.match(modal, /method: "PATCH"/, "editing patches one action");

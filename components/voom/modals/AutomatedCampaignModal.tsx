@@ -232,18 +232,25 @@ export function AutomatedCampaignModal({ campaignId, initial }: { campaignId: st
             </p>
           </div>
         </Card>
+        {view.counts.executed === 0 && (
+          <div className="mt-5 flex justify-center">
+            <HoldButton tone="danger" hint="Posts with media stay in your Library" busy={deleting} busyLabel="Deleting…" onConfirm={deleteCampaign}>
+              Delete campaign
+            </HoldButton>
+          </div>
+        )}
       </ModalBody>
-      <ModalFoot className="justify-between">
-        {view.counts.executed === 0 ? (
-          <HoldButton tone="danger" hint="Posts with media stay in your Library" busy={deleting} busyLabel="Deleting…" onConfirm={deleteCampaign}>
-            Delete campaign
-          </HoldButton>
-        ) : <span />}
+      <ModalFoot>
         <Btn variant="ghost" onClick={close}>Close</Btn>
       </ModalFoot>
     </ModalShell>
   );
 }
+
+/** Instagram's publishing queue in the owner's words; anything new reads as in progress, never as done. */
+const QUEUE_LABELS: Record<string, string> = {
+  scheduled: "Scheduled", published: "Published", failed: "Publishing failed", cancelled: "Not scheduled",
+};
 
 /**
  * "MARA's approach" — a compact, human-readable strategy block. The full
@@ -269,7 +276,7 @@ function StrategyBlock({ view }: { view: AutomatedCampaignView }) {
         <Icon name="spark" size={16} className="flex-none text-brand" />
         <b className="text-[13.5px]">MARA&apos;s approach</b>
         <Tag tone={strategy?.source === "mara" ? "t-brand" : "t-grey"}>
-          {strategy?.source === "mara" ? "Written by MARA" : "Deterministic plan"}
+          {strategy?.source === "mara" ? "Written by MARA" : "Built from a template"}
         </Tag>
       </div>
       <p className="mt-2 text-[13px] leading-[1.6] text-text-2">{summary}</p>
@@ -651,8 +658,8 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
   return (
     <div className="space-y-2.5 rounded-xl border border-line bg-surface-2 p-3">
       <div className="flex flex-wrap gap-1.5">
-        <Tag tone={instagram.draftStatus === "approved" ? "t-green" : instagram.draftStatus === "rejected" ? "t-red" : "t-amber"}>Draft {instagram.draftStatus}</Tag>
-        {instagram.queueStatus ? <Tag tone="t-blue">Queue: {instagram.queueStatus}</Tag> : null}
+        <Tag tone={instagram.draftStatus === "approved" ? "t-green" : instagram.draftStatus === "rejected" ? "t-red" : "t-amber"}>{instagram.draftStatus === "approved" ? "Approved" : instagram.draftStatus === "rejected" ? "Rejected" : "Draft"}</Tag>
+        {instagram.queueStatus ? <Tag tone="t-blue">{QUEUE_LABELS[instagram.queueStatus] ?? "Publishing in progress"}</Tag> : null}
         {instagram.needsVisual ? <Tag tone="t-amber">Needs media before publishing</Tag> : <Tag tone="t-green">Media attached</Tag>}
         {instagram.productionStatus && <Tag tone="t-blue">{productionLabel(instagram.productionStatus)}</Tag>}
         {plan && <Tag tone="t-grey">{plan === "free" ? "Free · upload only" : `${plan[0].toUpperCase()}${plan.slice(1)} · ${remaining ?? "—"} credits`}</Tag>}
@@ -719,7 +726,7 @@ function SocialDetails({ action, timeZone }: { action: CampaignActionView; timeZ
     <div className="space-y-2.5 rounded-xl border border-line bg-surface-2 p-3">
       <div className="flex flex-wrap gap-1.5">
         <Tag tone={social.draftStatus === "approved" ? "t-green" : social.draftStatus === "rejected" ? "t-red" : "t-amber"}>
-          Draft {social.draftStatus}
+          {social.draftStatus === "approved" ? "Approved" : social.draftStatus === "rejected" ? "Rejected" : "Draft"}
         </Tag>
         <Tag tone="t-amber">{social.publishStateLabel}</Tag>
         {social.needsAsset ? <Tag tone="t-amber">No video attached yet</Tag> : <Tag tone="t-green">Video attached</Tag>}

@@ -122,7 +122,7 @@ export default function CampaignsPage() {
           error ? null : <CardsLoading />
         ) : automated.length === 0 && unavailable === 0 ? (
           <EmptyState
-            icon="spark"
+            icon="target"
             title="No campaigns yet"
             reason="Pick your channels, then give MARA a goal, a short idea and dates and it will build the full sequence for you to approve. Or choose Create myself and write the actions yourself. Neither sends or publishes anything."
             action={
