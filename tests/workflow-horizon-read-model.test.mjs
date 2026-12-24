@@ -30,6 +30,7 @@
  * No media is generated, nothing is approved, scheduled, queued or published.
  */
 import "./helpers/server-only-shim.mjs";
+import { createFakeCreditLedger } from "./helpers/credit-ledger-fake.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -106,6 +107,8 @@ function createAdminClient(tables) {
     tables,
     writes,
     from: (table) => new Query(table),
+    // Read-only credit lookups; anything else stays unavailable.
+    rpc: async (name, args) => (await createFakeCreditLedger(tables).rpc(name, args)) ?? { data: null, error: { message: `unexpected RPC ${name}` } },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: `https://preview.invalid/${path}` })), error: null }) }) },
     // Write traps: the shared read model must never mutate anything.
     insert: refuse("insert"),

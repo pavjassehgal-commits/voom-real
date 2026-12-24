@@ -65,7 +65,9 @@ test("1. the Google action asks Supabase for a Google URL returning to our callb
   const redirectTo = new URL(options.redirectTo);
   assert.equal(redirectTo.origin, "https://voom.test", "returns to the configured site, not the request origin");
   assert.equal(redirectTo.pathname, "/auth/callback");
-  assert.equal(redirectTo.searchParams.get("next"), "/app");
+  // Byte-exact with the provider allowlist: no query. The callback itself
+  // defaults to /app (google-public-callback covers that landing).
+  assert.equal(options.redirectTo, "https://voom.test/auth/callback");
   assert.match(landed ?? "", /^https:\/\/accounts\.google\.com\//, "the browser is sent to the URL Supabase returned");
 
   doubles.reset({ oauthError: { message: "Unsupported provider: provider is not enabled", code: "validation_failed", status: 400 } });

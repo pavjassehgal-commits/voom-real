@@ -10,9 +10,12 @@ import { createSupabaseLite } from "./helpers/pglite-supabase.mjs";
 
 const OWNER = "7b1d2c3e-0000-4000-8000-000000000071";
 
-async function db() {
+// Accounts from before the starter-image launch (0087) hold no starter receipt.
+async function db({ starter = false } = {}) {
   const { db: pg } = await createSupabaseLite();
-  await pg.query("insert into auth.users(id) values ($1)", [OWNER]);
+  await pg.query("insert into auth.users(id, created_at) values ($1, $2)", [OWNER, starter ? new Date().toISOString() : "2020-01-01T00:00:00Z"]);
+  const { rows } = await pg.query("select public.starter_credit_state($1) as state", [OWNER]);
+  assert.equal(rows[0].state.eligible, starter);
   return pg;
 }
 
@@ -26,13 +29,14 @@ async function asOwner(pg, fn) {
 const setMode = (pg, value) => pg.query("update public.businesses set automation_level = $2 where owner_user_id = $1", [OWNER, value]);
 const mode = async (pg) => (await pg.query("select automation_level from public.businesses where owner_user_id = $1", [OWNER])).rows[0].automation_level;
 
-for (const [plan, allowed, refused] of [
+for (const [plan, allowed, refused, starter] of [
   ["free", ["manual"], ["assisted", "autopilot"]],
+  ["free", ["manual", "assisted"], ["autopilot"], true],
   ["pro", ["manual", "assisted"], ["autopilot"]],
   ["max", ["manual", "assisted", "autopilot"], []],
 ]) {
-  test(`${plan}: a client may store only ${allowed.join("/")} (or an inert onboarding answer); never a forged value`, async () => {
-    const pg = await db();
+  test(`${plan}${starter ? " with starter images" : ""}: a client may store only ${allowed.join("/")} (or an inert onboarding answer); never a forged value`, async () => {
+    const pg = await db({ starter });
     await pg.query("insert into public.businesses(owner_user_id, brand_name, plan, automation_level) values ($1, 'Owner', $2, null)", [OWNER, plan]);
     await asOwner(pg, async () => {
       for (const value of refused) await assert.rejects(setMode(pg, value), /automation_mode_not_entitled/, `${plan} refuses ${value}`);
@@ -62,6 +66,16 @@ test("a new client-created business can only start Manual or unset", async () =>
     await assert.rejects(pg.query("insert into public.businesses(owner_user_id, brand_name, automation_level) values ($1, 'x', 'assisted')", [OWNER]), /automation_mode_not_entitled/);
     await pg.query("insert into public.businesses(owner_user_id, brand_name, automation_level) values ($1, 'x', 'manual')", [OWNER]);
     assert.equal(await mode(pg), "manual");
+  });
+});
+
+test("a new business on a starter account defaults to Assisted and still cannot be created as Autopilot", async () => {
+  const pg = await db({ starter: true });
+  await asOwner(pg, async () => {
+    await assert.rejects(pg.query("insert into public.businesses(owner_user_id, brand_name, automation_level) values ($1, 'x', 'autopilot')", [OWNER]), /automation_mode_not_entitled/);
+    await assert.rejects(pg.query("insert into public.businesses(owner_user_id, brand_name, allow_automatic_paid_media) values ($1, 'x', true)", [OWNER]), /automatic_paid_media_not_entitled/);
+    await pg.query("insert into public.businesses(owner_user_id, brand_name) values ($1, 'x')", [OWNER]);
+    assert.equal(await mode(pg), "assisted");
   });
 });
 

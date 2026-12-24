@@ -26,6 +26,7 @@
  *   Instagram idempotency guarantees are preserved, not regressed.
  */
 import "./helpers/server-only-shim.mjs";
+import { createFakeCreditLedger } from "./helpers/credit-ledger-fake.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
@@ -137,6 +138,8 @@ function createFakeAdmin(tables) {
     writes,
     tables,
     from: (table) => new Query(table),
+    // Read-only credit lookups; anything else stays unavailable.
+    rpc: async (name, args) => (await createFakeCreditLedger(tables).rpc(name, args)) ?? { data: null, error: { message: `unexpected RPC ${name}` } },
     storage: {
       from: () => ({
         createSignedUrl: async (path) => ({ data: { signedUrl: `https://signed.invalid/${path}` } }),

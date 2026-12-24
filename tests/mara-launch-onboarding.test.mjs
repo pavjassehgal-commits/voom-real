@@ -19,9 +19,10 @@ let pg;
 before(async()=>{({db:pg}=await createSupabaseLite());});
 after(()=>pg?.close());
 const input=overrides=>({displayName:'Alex',brandName:'Synthetic Coffee',brandDescription:'An independent café.',industry:'Restaurant / Café',targetCustomer:['Local residents'],mainGoal:'Awareness',brandPersonality:['Friendly'],preferredChannels:['Instagram','LinkedIn'],monthlyAdBudget:'Organic only',contentFrequency:'Daily',automationLevel:'MARA drafts, I approve',publishingPermission:'Yes — always ask first',website:'',...overrides});
-async function fixture(t,{plan='pro',exists=true,mode='manual'}={}){
+// A starter receipt exists only for accounts created after 0087.
+async function fixture(t,{plan='pro',exists=true,mode='manual',starter=false}={}){
   await pg.exec('begin');
-  await pg.query('insert into auth.users(id) values($1)',[OWNER]);
+  await pg.query('insert into auth.users(id,created_at) values($1,$2)',[OWNER,starter?new Date().toISOString():'2020-01-01T00:00:00Z']);
   if(exists)await pg.query("insert into businesses(owner_user_id,plan,automation_level,publishing_permission) values($1,$2,$3,'Existing consent')",[OWNER,plan,mode]);
   await pg.exec(`set role authenticated;select set_config('request.jwt.claim.sub','${OWNER}',false);select set_config('request.jwt.claims','{"role":"authenticated","sub":"${OWNER}"}',false)`);
   globalThis.__launchOnboarding=nativeVideoDb(pg);
@@ -36,12 +37,13 @@ test('real onboarding action updates an existing Pro business under authenticate
   const after=await business();assert.equal(after.id,before.id);assert.equal(after.plan,'pro');assert.equal(after.automation_level,'assisted');assert.equal(after.onboarding_completed,true);assert.equal(after.allow_automatic_paid_media,false);
   assert.equal((await pg.query('select count(*)::int n from businesses')).rows[0].n,1);
 });
-for(const exists of [false,true])test(`Free onboarding cannot escalate (${exists?'existing':'new'} business), and direct browser writes remain blocked`,async t=>{
-  await fixture(t,{plan:'free',exists});
+for(const starter of [false,true])for(const exists of [false,true])test(`Free onboarding cannot escalate (${exists?'existing':'new'} business, ${starter?'starter images':'no starter images'}), and direct browser writes remain blocked`,async t=>{
+  await fixture(t,{plan:'free',exists,starter});
   assert.deepEqual(await saveOnboarding(input({automationLevel:'autopilot'})),{ok:true});
-  const row=await business();assert.equal(row.plan,'free');assert(!['assisted','autopilot'].includes(row.automation_level));
+  const row=await business();assert.equal(row.plan,'free');// Only the database's own default may give a new starter account Assisted.
+  if(starter&&!exists)assert.equal(row.automation_level,'assisted');else assert(!['assisted','autopilot'].includes(row.automation_level));assert.equal(row.allow_automatic_paid_media,false);
   const db=globalThis.__launchOnboarding;
-  for(const patch of [{automation_level:'assisted'},{automation_level:'autopilot'},{allow_automatic_paid_media:true},{plan:'max'}]){
+  for(const patch of [...(starter?[]:[{automation_level:'assisted'}]),{automation_level:'autopilot'},{allow_automatic_paid_media:true},{plan:'max'}]){
     const result=await db.from('businesses').update(patch).eq('owner_user_id',OWNER).select('id').maybeSingle();assert(result.error,'browser escalation was accepted');
   }
 });

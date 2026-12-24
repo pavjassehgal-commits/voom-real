@@ -123,7 +123,9 @@ test("owner ID with the wrong verified email is refused", () => run(async c => {
   c.user.email = "someone-else@example.test"; assert.equal((await POST(request())).status, 403); assert.equal(c.adminCalls, 0);
 }));
 test("the actual owner's RLS lookup cannot cross to another owner's connection", () => run(async c => {
-  c.row.owner_user_id = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  assert.notEqual(other, target.owner);
+  c.row.owner_user_id = other;
   assert.equal((await POST(request())).status, 409); assert.equal(c.adminCalls, 0);
 }));
 test("GET cannot refresh or consume the diagnostic", () => run(async c => {

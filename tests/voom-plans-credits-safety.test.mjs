@@ -161,16 +161,20 @@ test("Production Plans + Credits Safety Guard", async (t) => {
     const refund = await admin.rpc("refund_media_credits", { p_owner_user_id: ownerId, p_generation_id: "g9" });
     assert.equal(refund.data.refunded, true);
     
-    // Retry same ID after refund fails to double-charge or re-reserve!
-    // The idempotent reserve_media_credits doesn't re-reserve if it exists, it returns already = true.
-    // Wait, if it returns already=true, does it block retry? Let's check what it does.
+    // A refunded id is spent (0087): reusing it is refused, so it can neither
+    // charge again nor pass as an existing reservation for free work.
+    const row = () => db.query("select status, credits from public.voom_credit_ledger where owner_user_id = $1 and generation_id = 'g9'", [ownerId]).then((result) => result.rows);
+    const before = await row();
+    assert.deepEqual(before, [{ status: "refunded", credits: 5 }]);
     const res2 = await reserveCredits(admin, { ownerId, planId: "max", credits: 5, mediaType: "image", source: "user_request", generationId: "g9" });
-    assert.equal(res2.ok, true);
-    assert.equal(res2.already, true);
-    
-    // But since it's refunded, it's not charged!
-    const summary = await admin.rpc("voom_plan_allowance", { p_owner_user_id: ownerId });
-    // Not explicitly testing the summary value here, just that it doesn't double-charge.
+    assert.equal(res2.ok, false);
+    assert.equal(res2.reason, "invalid");
+    assert.notEqual(res2.already, true);
+    assert.deepEqual(await row(), before, "the refused retry changed nothing");
+
+    // A new attempt uses a new id and is charged once.
+    const fresh = await reserveCredits(admin, { ownerId, planId: "max", credits: 5, mediaType: "image", source: "user_request", generationId: "g9-retry" });
+    assert.equal(fresh.ok, true);
   });
 
 });

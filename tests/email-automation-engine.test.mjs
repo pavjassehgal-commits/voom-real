@@ -20,6 +20,8 @@
  */
 import "./helpers/server-only-shim.mjs";
 
+// Read-only balance lookups; every reserve/settle/refund still counts as a call.
+import { CREDIT_READ_RPCS } from "./helpers/credit-ledger-fake.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -165,7 +167,7 @@ function createAdmin(tables, rpcImpl) {
     from(table) { return new Query(table); },
     rpc(name, args = {}) {
       rpcCalls.push({ name, args });
-      if (/media|credit|seedream|seedance|openrouter|reserve/i.test(name)) mediaCalls.push(name);
+      if (/media|credit|seedream|seedance|openrouter|reserve/i.test(name) && !CREDIT_READ_RPCS.has(name)) mediaCalls.push(name);
       const pending = Promise.resolve(rpcImpl(name, args, store));
       // The real client returns a builder: awaitable, and also .single().
       return {

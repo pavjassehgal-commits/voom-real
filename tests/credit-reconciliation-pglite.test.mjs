@@ -90,7 +90,7 @@ async function setup() {
   const { db } = await createSupabaseLite();
   for (const [id, plan] of [[OWNER_A, "max"], [OWNER_B, "max"]]) {
     await db.query("insert into auth.users (id) values ($1)", [id]);
-    await db.query("insert into public.businesses (owner_user_id, plan) values ($1, $2)", [id, plan]);
+    await db.query("insert into public.businesses (owner_user_id, plan, automation_level, allow_automatic_paid_media) values ($1, $2, 'autopilot', true)", [id, plan]);
   }
   return { db, admin: liteAdmin(db) };
 }

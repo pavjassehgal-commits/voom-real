@@ -37,7 +37,8 @@ import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createFakeCreditLedger, waitFor } from "./helpers/credit-ledger-fake.mjs";
+import { CREDIT_READ_RPCS, createFakeCreditLedger, waitFor } from "./helpers/credit-ledger-fake.mjs";
+import { SYNTHETIC_CHANNEL_ENV, connectionRows } from "./helpers/channel-connections.mjs";
 import { planSlotLeaseRpc } from "./helpers/plan-slot-leases.mjs";
 
 // MARA copy is the free internal planning step; it is answered by the fake
@@ -57,6 +58,7 @@ const tz = await import("../lib/voom/timezone.ts");
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
+Object.assign(process.env, SYNTHETIC_CHANNEL_ENV);
 const OWNER = "owner-demoshop";
 const TZ = "Asia/Dubai";
 // 2026-09-12 09:00 Dubai (05:00 UTC): a deterministic "today".
@@ -195,7 +197,8 @@ function createFakeAdmin(tables) {
       if (this.insertRows) {
         const out = [];
         for (const incoming of this.insertRows) {
-          const row = { id: nextId(this.table), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...incoming };
+          const row = { id: nextId(this.table), created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+            ...(this.table === "mara_drafts" ? { content_version: 1 } : {}), ...incoming };
           writes.push({ table: this.table, op: this.upsertOptions ? "upsert" : "insert", row });
           if (this.upsertOptions?.onConflict) {
             const keys = this.upsertOptions.onConflict.split(",").map((key) => key.trim());
@@ -252,6 +255,26 @@ function createFakeAdmin(tables) {
     }
   }
 
+  /**
+   * Migration 0112's one-transaction attachment: the generation completes and
+   * its bytes attach together, and only for the version the click paid for.
+   * The real SQL is covered by workflow-image-atomic-attachment.
+   */
+  function completeImage(args) {
+    const own = (table, id) => (tables.get(table) ?? []).find((row) => row.owner_user_id === args.p_owner && row.id === id);
+    const draft = own("mara_drafts", args.p_draft), generation = own("mara_media_generations", args.p_generation);
+    const assets = tables.get("post_draft_assets");
+    const asset = assets.find((row) => row.owner_user_id === args.p_owner && row.draft_id === args.p_draft);
+    if (!draft || generation?.draft_id !== args.p_draft || generation.media_type !== "image") return { data: false, error: null };
+    if (generation.status !== "processing" || draft.status === "rejected" || draft.content_version !== args.p_version
+      || (asset?.storage_path ?? null) !== args.p_previous_path) return { data: false, error: null };
+    const stored = { storage_path: args.p_path, display_name: args.p_name, mime_type: args.p_mime, byte_size: args.p_bytes, origin: "uploaded_asset", status: "uploaded" };
+    if (asset) Object.assign(asset, stored);
+    else assets.push({ id: nextId("post_draft_assets"), owner_user_id: args.p_owner, draft_id: args.p_draft, ...stored });
+    Object.assign(generation, { status: "completed", storage_path: args.p_path, mime_type: args.p_mime, byte_size: args.p_bytes, provider: args.p_provider, provider_status: "completed", error_code: null });
+    return { data: true, error: null };
+  }
+
   return {
     writes, rpcs, tables, ledger,
     rows: (table) => tables.get(table) ?? [],
@@ -262,7 +285,11 @@ function createFakeAdmin(tables) {
       // publish, queue or credit RPC; they are served and not recorded here.
       const lease = leaseRpc(name, args);
       if (lease) return lease;
-      rpcs.push({ name, args });
+      // Looking a balance up is not spending it: the three read-only lookups are
+      // recorded in `ledger.reads`. Every other RPC, credit writes included, is
+      // recorded here, so an empty `rpcs` still means nothing was changed.
+      if (!CREDIT_READ_RPCS.has(name)) rpcs.push({ name, args });
+      if (name === "complete_workflow_image_generation") return completeImage(args);
       return (await ledger.rpc(name, args)) ?? { data: null, error: null };
     },
     storage: {
@@ -290,12 +317,15 @@ function seedAccount(options = {}) {
       industry: "Fintech", target_customer: ["SMB founders"], main_goal: "Grow awareness", brand_personality: ["Confident"],
       preferred_channels: ["Instagram"], content_frequency: options.cadence ?? "3x per week",
       automation_level: options.mode ?? "manual", timezone: TZ, onboarding_completed: true,
-      ...(options.plan ? { plan: options.plan } : {}),
+      plan: options.plan ?? "free",
     }],
     profiles: [{ user_id: OWNER, display_name: "DemoShop" }],
     marketing_plans: [], mara_drafts: [], mara_conversations: [], mara_media_generations: [],
     post_draft_assets: [], mara_pending_actions: [], mara_tool_runs: [], content_calendar_items: [],
     instagram_publish_queue: [],
+    // Automated planning needs a usable connection (synthetic, no credentials).
+    ...connectionRows(OWNER, ["Instagram"]),
+    ...(options.starter ? { voom_credit_ledger: [{ id: "starter", owner_user_id: OWNER, generation_id: `starter_image_trial:v1:${OWNER}`, credits: 15, source: "grant", status: "granted", created_at: NOW.toISOString() }] } : {}),
   })));
 }
 
@@ -519,7 +549,7 @@ test("3c. runOwnerWorkflow reads the SAVED mode — no caller can run a Manual a
   // The mode comes from the saved row, through the one effective-mode rule:
   // confirmation and plan entitlement can only NARROW it (unconfirmed -> Manual,
   // Free -> Manual, Pro -> at most Assisted). See effectiveAutomationMode.
-  assert.match(source, /const mode = effectiveAutomationMode\(business\.automation_level, planId\);/, "the mode comes from the saved row");
+  assert.match(source, /const mode = effectiveAutomationMode\(business\.automation_level, planId, planId === "free" && business\.automation_level === "assisted" \? \(await loadStarterCreditState\(admin,input\.ownerId\)\)\.eligible : false\);/, "the mode comes from the saved row, narrowed by plan and starter eligibility");
   assert.doesNotMatch(source, /mode = "autopilot"/, "nothing ever widens a run to Autopilot");
   assert.match(source, /if \(!mayAutomaticallyGeneratePaidMedia\(context\.mode, context\.trigger\)\)/, "the ensureMedia port carries the guard");
 
@@ -533,6 +563,22 @@ test("3c. runOwnerWorkflow reads the SAVED mode — no caller can run a Manual a
   assert.equal(run.stage, "planning_only");
   assert.equal(run.created, 3);
   assertNoPaidOrAutomaticSideEffects(free, run);
+
+  // The one Free exception: a new account holding the starter receipt keeps its
+  // saved Assisted. It is still planning-only, and still spends nothing.
+  resetNetwork();
+  const trial = seedAccount({ mode: "assisted", cadence: "3x per week", starter: true });
+  const trialRun = await service.runOwnerWorkflow(trial, { ownerId: OWNER, now: NOW, trigger: "replenish", mediaDeps: fakeMediaDeps });
+  assert.equal(trialRun.mode, "assisted");
+  assert.equal(trialRun.stage, "planning_only");
+  assert.deepEqual(trial.ledger.calls, [], "no starter credit was touched");
+  assertNoPaidOrAutomaticSideEffects(trial, trialRun, { allowApprovalRequests: true });
+  // The same receipt never unlocks Autopilot.
+  resetNetwork();
+  const forged = seedAccount({ mode: "autopilot", cadence: "3x per week", starter: true });
+  const forgedRun = await service.runOwnerWorkflow(forged, { ownerId: OWNER, now: NOW, trigger: "replenish", mediaDeps: fakeMediaDeps });
+  assert.notEqual(forgedRun.mode, "autopilot");
+  assertNoPaidOrAutomaticSideEffects(forged, forgedRun, { allowApprovalRequests: true });
   const route = await read("app/api/plan/route.ts");
   assert.doesNotMatch(route, /"assisted" as const|"autopilot" as const|\bmode\s*[:=]/, "the route no longer computes or passes a mode");
   assert.doesNotMatch(route, /automation_level/, "the route does not read the mode at all");
@@ -664,7 +710,7 @@ test("5a. an explicit Create with MARA click in Manual (Pro) starts exactly ONE 
   // for a still-draft post — there is none, so nothing is enqueued or cancelled.
   assert.deepEqual(
     db.rpcs.map((call) => call.name).filter((name) => !name.endsWith("_media_credits")),
-    ["record_ai_usage_attempt", "cancel_instagram_publish_queue_item"],
+    ["record_ai_usage_attempt", "complete_workflow_image_generation", "cancel_instagram_publish_queue_item"],
   );
   const ledgerRows = db.ledger.rows();
   assert.equal(ledgerRows.length, 1);
@@ -783,6 +829,6 @@ test("6. Replenish copy is truthful per mode and the Manual card never implies f
     read("components/voom/today/TodayDashboard.tsx"),
   ]);
   assert.match(today, /normalizeAutomationMode\(data\.business\.automation_level\)/, "Today passes the authoritative saved mode");
-  assert.match(dashboard, /<AutomationMode compact showPlanSummary=\{false\} initial=\{automationMode\}/, "Today keeps mode changing compact");
+  assert.match(dashboard, /<AutomationMode starterEligible=\{starterEligible\} compact showPlanSummary=\{false\} initial=\{automationMode\}/, "Today keeps mode changing compact");
   assert.doesNotMatch(today + dashboard, /finished media|media automatically/i, "Today never implies a plan already produced media");
 });

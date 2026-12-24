@@ -131,9 +131,11 @@ const fakeAdmin = {
   from: (table) => new Query(table),
   async rpc(name) {
     state.rpcCalls.push(name);
-    if (name === "reserve_media_credits") return { data: { ok: true, remaining: 100, allowance: 150, used: 5 }, error: null };
+    if (name === "reserve_media_credits") return { data: { ok: true, remaining: 100, allowance: 150, used: 5, starterFunded: false }, error: null };
     if (name === "refund_media_credits") return { data: { refunded: true }, error: null };
     if (name === "settle_media_credits") return { data: { settled: true }, error: null };
+    if (name === "starter_credit_state") return { data: { eligible: false, remaining: 0, used: 0 }, error: null };
+    if (name === "admin_credit_state") return { data: { eligible: false, granted: 0, used: 0, remaining: 0 }, error: null };
     return { data: null, error: null };
   },
 };

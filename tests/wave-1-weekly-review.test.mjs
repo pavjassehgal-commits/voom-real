@@ -119,9 +119,15 @@ test('final bulk approval is an explicit action; native consent remains individu
   assert.match(pure.finalApprovalUnavailable(row),/individual channel editor/);
 });
 test('strict credit summaries fail closed on unavailable or ambiguous ledger reads while legacy behavior stays compatible',async()=>{
-  const broken={from(){const q={select(){return q},eq(){return q},gte:async()=>({data:null,error:{code:'offline'}})};return q}};
-  await assert.rejects(()=>getCreditSummary(broken,OWNER,'pro',new Date(),{strict:true}),/credit_summary_unavailable/);
-  assert.equal((await getCreditSummary(broken,OWNER,'pro')).remaining,150);
+  const broken={from(){const q={select(){return q},eq(){return q},gte:async()=>({data:null,error:{code:'offline'}})};return q},rpc:async()=>({data:null,error:{code:'offline'}})};
+  await assert.rejects(()=>getCreditSummary(broken,OWNER,'pro',new Date(),{strict:true}),error=>error?.code==='offline'||/credit_summary_unavailable/.test(error?.message));
+  // An unread balance is never shown as a full one.
+  const legacy=await getCreditSummary(broken,OWNER,'pro');assert.equal(legacy.remaining,0);assert.equal(legacy.imageRemaining,0);assert.match(legacy.label,/Credits unavailable/);
+  const good={allowance:150,additional:0,used:5,ordinaryRemaining:145,starterRemaining:0,starterEligible:false,adminCreditEligible:false,bonusGranted:0,bonusUsed:0,bonusRemaining:0,remaining:145,imageRemaining:145};
+  const answering=data=>({rpc:async()=>({data,error:null})});
+  assert.equal((await getCreditSummary(answering(good),OWNER,'pro',new Date(),{strict:true})).remaining,145);
+  for(const bad of [{...good,remaining:150},{...good,used:-1},{...good,starterEligible:undefined},{...good,starterRemaining:5},{...good,bonusRemaining:9},{}])
+    await assert.rejects(()=>getCreditSummary(answering(bad),OWNER,'pro',new Date(),{strict:true}),/credit_summary_unavailable/,JSON.stringify(bad));
 });
 test('API denies absent or changed accounts and status never submits an unrecorded request',async()=>{
   globalThis.__weeklyUser=null;assert.equal((await route.GET(new Request('http://local/api'))).status,401);

@@ -33,11 +33,13 @@ test('default words batch preserves review authority without rereading picture q
  const {db}=await createSupabaseLite();try{
   const f=await weeklyFixture(db),admin=nativeVideoDb(db,{standalone:true}),queries={};
   const from=admin.from.bind(admin);admin.from=table=>{queries[table]=(queries[table]??0)+1;return from(table);};
+  // The balance is one read-only database function since 0087.
+  const rpc=admin.rpc.bind(admin);admin.rpc=(name,args)=>{queries[name]=(queries[name]??0)+1;return rpc(name,args);};
   const deps={snapshot:async()=>({today:'2099-01-01',planValidUntil:'2099-01-07',items:[{draftId:f.id,contentVersion:f.version,localDate:'2099-01-01',status:'planned',channel:'instagram',hasMedia:true,approvalGranted:false,queueStatus:null}]})};
   const input={action:'words',batchId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',items:[{id:f.id,version:f.version,fingerprint:f.fingerprint}],totalCredits:0};
   const result=await executeWeeklyReview(admin,f.owner,input,deps);assert.equal(result.results[0].state,'succeeded',JSON.stringify(result));
-  for(const table of ['businesses','post_draft_assets','voom_credit_ledger'])assert.equal(queries[table],1,table+' is only read during initial preflight');
+  for(const table of ['businesses','post_draft_assets','media_credit_balance'])assert.equal(queries[table],1,table+' is only read during initial preflight');
   const row=(await db.query('select * from mara_drafts where id=$1',[f.id])).rows[0];assert.equal(row.status,'draft');assert.equal(row.approved_content_version,null);assert.equal(row.content_meta.planWordsReview.fingerprint,f.fingerprint);assert.equal(row.content_meta.planWeeklyBatches[input.batchId].state,'done');
-  const replay=await executeWeeklyReview(admin,f.owner,input,deps);assert.equal(replay.replayed,true);assert.equal(queries.voom_credit_ledger,1);assert.deepEqual(admin.errors,[]);
+  const replay=await executeWeeklyReview(admin,f.owner,input,deps);assert.equal(replay.replayed,true);assert.equal(queries.media_credit_balance,1);for(const name of ['reserve_media_credits','settle_media_credits','refund_media_credits','voom_credit_ledger'])assert.equal(queries[name],undefined,name);assert.deepEqual(admin.errors,[]);
  }finally{await db.close();}
 });

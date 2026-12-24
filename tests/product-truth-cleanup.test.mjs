@@ -60,7 +60,7 @@ registerHooks({
 const { saveBrandSettings, saveOnboarding } = await import("../lib/voom/mutations.ts");
 const { brandFromBusiness, emptyBrand } = await import("../lib/voom/brand-state.ts");
 const { normalizeWebsiteUrl, WEBSITE_NOT_SAVED_NOTICE } = await import("../lib/voom/website.ts");
-const { Q_CHANNELS } = await import("../lib/voom/onboardingData.ts");
+const { Q_CHANNELS, onboardingChannels } = await import("../lib/voom/onboardingData.ts");
 const { SOCIAL_CHANNELS, SOCIAL_CHANNEL_LABELS } = await import("../lib/social/channels.ts");
 
 const HISTORICAL_CHANNELS = ["Instagram", "Facebook", "WhatsApp", "Google", "Paid ads"];
@@ -107,8 +107,8 @@ function onboardingPayload(overrides = {}) {
 }
 
 /** Fake user-scoped client (businesses/profiles upserts) + fake admin RPC. */
-function makeFakes({ rpcError = null, adminThrows = false } = {}) {
-  const calls = { businessesUpsert: [], completions: [], rpc: [], channelRpc: [] };
+function makeFakes({ rpcError = null, adminThrows = false, starter = { eligible: false, remaining: 0, used: 0 } } = {}) {
+  const calls = { businessesUpsert: [], completions: [], rpc: [], starterReads: 0, channelRpc: [] };
   let savedChannels = [...HISTORICAL_CHANNELS], savedOptOuts = [];
   globalThis.__VOOM_FAKE_SUPABASE__ = {
     async rpc(name, args) {
@@ -144,6 +144,8 @@ function makeFakes({ rpcError = null, adminThrows = false } = {}) {
     if (adminThrows) throw new Error("supabase_admin_not_configured");
     return {
       rpc: async (name, args) => {
+        // The read-only eligibility lookup is counted apart from the writers.
+        if (name === "starter_credit_state") { calls.starterReads += 1; return starter ? { data: starter, error: null } : { data: null, error: { message: "offline" } }; }
         calls.rpc.push({ name, args });
         return { data: null, error: rpcError };
       },
@@ -154,9 +156,14 @@ function makeFakes({ rpcError = null, adminThrows = false } = {}) {
 
 // ── 1. Channel vocabulary ──────────────────────────────────────────────────
 
-test("onboarding offers exactly the four supported V1 channels, from the canonical vocabulary", () => {
-  assert.deepEqual(Q_CHANNELS, ["Instagram", "TikTok", "YouTube", "Email"]);
-  assert.deepEqual(Q_CHANNELS, SOCIAL_CHANNELS.map((channel) => SOCIAL_CHANNEL_LABELS[channel]));
+test("Settings offers exactly the supported channels, from the canonical vocabulary", () => {
+  assert.deepEqual(Q_CHANNELS, ["Instagram", "TikTok", "YouTube", "LinkedIn", "Email"]);
+  for (const channel of SOCIAL_CHANNELS) assert.ok(Q_CHANNELS.includes(SOCIAL_CHANNEL_LABELS[channel]), channel);
+  // Onboarding leads with three, and keeps YouTube for owners who already use it.
+  const labels = (...args) => onboardingChannels(...args).map(({ label, available }) => { assert.equal(available, true); return label; });
+  assert.deepEqual(labels([]), ["Instagram", "TikTok", "LinkedIn"]);
+  assert.deepEqual(labels(["YouTube"]), ["Instagram", "TikTok", "LinkedIn", "YouTube"]);
+  assert.deepEqual(labels([], true), ["Instagram", "TikTok", "LinkedIn", "YouTube"]);
   for (const retired of ["Facebook", "WhatsApp", "Google", "Paid ads", "SMS"]) {
     assert.equal(Q_CHANNELS.includes(retired), false, `${retired} must not be offered`);
   }
@@ -215,16 +222,15 @@ test("onboarding wizard no longer fakes an email connection or misdescribes the 
   // The wizard cannot connect anything (the workspace does not exist until
   // Finish setup), so it must not offer an in-wizard Connect button.
   assert.doesNotMatch(wizard, /onConnect/);
-  // Brand Kit v2 (2026-10-24): the wizard leads with Instagram and TikTok and
-  // shows LinkedIn as coming soon; YouTube and Email stay available to
-  // existing accounts in Settings and on the Brand page, so the wizard must
-  // not describe them as unavailable either.
-  for (const name of ["Instagram", "TikTok"]) assert.match(wizard, new RegExp(`name: "${name}"`));
-  assert.match(wizard, /ONBOARDING_CHANNELS/);
+  // The wizard leads with Instagram, TikTok and LinkedIn; YouTube and Email
+  // stay available in Settings and on the Brand page, so the wizard must not
+  // describe them as unavailable either.
+  for (const name of ["Instagram", "TikTok", "LinkedIn"]) assert.match(wizard, new RegExp(`name: "${name}"`));
+  assert.match(wizard, /onboardingChannels\(onboard\.channels, hasYouTubeHistory\)/);
   assert.doesNotMatch(wizard, /name: "YouTube"|name: "Email"/, "the new flow does not list YouTube or Email rows");
   assert.match(wizard, /nothing is published anywhere until you approve it/);
   // Connection state comes from the real status endpoints, never assumed.
-  for (const channel of ["instagram", "tiktok"]) assert.match(wizard, new RegExp(`/api/integrations/${channel}/status`));
+  for (const channel of ["instagram", "tiktok", "linkedin"]) assert.match(wizard, new RegExp(`/api/integrations/${channel}/status`));
 });
 
 // ── 3. No stale "YouTube publishing is not implemented" claims ─────────────
@@ -394,4 +400,30 @@ test("the legacy MARA drafts route is documented as retained, and the live actio
   assert.match(drafts, /ONLY remaining entry point into `executeMaraTool`/);
   assert.match(drafts, /"approve_draft"/);
   assert.match(actions, /executeConfirmedAction/);
+});
+
+// ── 5. An unverified starter lookup never blocks setup or grants a mode ────
+
+test("Free onboarding saves Assisted only when the starter lookup confirms it, and always completes", async () => {
+  for (const [label, options, expected] of [
+    ["confirmed", { starter: { eligible: true, remaining: 15, used: 0 } }, "assisted"],
+    ["not eligible", { starter: { eligible: false, remaining: 0, used: 0 } }, undefined],
+    ["lookup failed", { starter: null }, undefined],
+    ["malformed answer", { starter: { eligible: "yes" } }, undefined],
+    ["service unavailable", { adminThrows: true }, undefined],
+  ]) {
+    const calls = makeFakes(options);
+    assert.deepEqual(await saveOnboarding(onboardingPayload()), { ok: true }, label);
+    assert.equal(calls.businessesUpsert.length, 1, label);
+    assert.equal(calls.businessesUpsert[0].automation_level, expected, `${label}: no mode is guessed`);
+    assert.equal(calls.completions[0].onboarding_completed, true, label);
+  }
+});
+
+test("Free onboarding never saves Autopilot, whatever the lookup answers", async () => {
+  for (const options of [{ starter: { eligible: true, remaining: 15, used: 0 } }, { adminThrows: true }]) {
+    const calls = makeFakes(options);
+    assert.deepEqual(await saveOnboarding(onboardingPayload({ automationLevel: "autopilot" })), { ok: true });
+    assert.notEqual(calls.businessesUpsert[0].automation_level, "autopilot");
+  }
 });

@@ -359,6 +359,21 @@ function makeAdmin(channel, options = {}) {
         });
         return { data: structuredClone(row), error: null };
       }
+      // Migration 0084: TikTok's Calendar and queue mirrors commit together, and
+      // only for the exact approved version and schedule the request reviewed.
+      if (name === "sync_approved_tiktok_draft") {
+        const draft = state.mara_drafts.find((row) => row.id === args.p_draft && row.owner_user_id === args.p_owner);
+        if (!draft || draft.status !== "approved" || draft.content_version !== args.p_version
+          || Date.parse(draft.proposed_publish_at) !== Date.parse(args.p_scheduled_at)) return { data: false, error: null };
+        const queued = state[PUBLISH_QUEUE.tiktok].find((row) => row.draft_id === args.p_draft);
+        if (["posting", "provider_processing", "published"].includes(queued?.status) || queued?.tiktok_publish_id) return { data: false, error: null };
+        const calendar = state.content_calendar_items.find((row) => row.source_draft_id === args.p_draft);
+        if (calendar) Object.assign(calendar, { title: draft.title, content: draft.content, publish_at: draft.proposed_publish_at, status: "scheduled" });
+        return admin.rpc(ENQUEUE_RPC.tiktok, {
+          p_owner_user_id: args.p_owner, p_draft_id: args.p_draft, p_calendar_item_id: calendar?.id ?? null,
+          p_title: args.p_title, p_privacy_level: args.p_fields?.privacyLevel ?? null, p_scheduled_at: args.p_scheduled_at, p_waiting_for_media: false,
+        }).error ? { data: false, error: null } : { data: true, error: null };
+      }
       return { data: null, error: { message: `unexpected test RPC ${name}` } };
     },
   };

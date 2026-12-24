@@ -6,6 +6,7 @@
  * paid media, publishing, email sends, or real content generation are used.
  */
 import "./helpers/server-only-shim.mjs";
+import { CREDIT_READ_RPCS, createFakeCreditLedger } from "./helpers/credit-ledger-fake.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planSlotLeaseRpc } from "./helpers/plan-slot-leases.mjs";
@@ -250,7 +251,7 @@ function createMemoryAdmin(seed = {}) {
         draft.source_plan_id = null; draft.source_plan_item_key = null;
         return { data: true, error: null };
       }
-      return leaseRpc(name, args) ?? { data: null, error: { message: "RPC not configured in this test" } };
+      return leaseRpc(name, args) ?? (CREDIT_READ_RPCS.has(name) ? await createFakeCreditLedger(tables).rpc(name, args) : null) ?? { data: null, error: { message: "RPC not configured in this test" } };
     },
     storage: { from: () => ({
       createSignedUrl: async () => ({ data: null, error: null }),
@@ -308,7 +309,8 @@ function structuredProvider(captured = []) {
 function adminSeed({ preferredChannels, connected = preferredChannels, drafts = [], plans = [], businessOverrides = {} }) {
   return {
     businesses: [businessRow(preferredChannels, businessOverrides)],
-    marketing_plans: plans,
+    // As the column does: source_summary is NOT NULL and defaults to an empty object.
+    marketing_plans: plans.map((plan) => ({ source_summary: {}, ...plan })),
     mara_drafts: drafts,
     mara_conversations: [],
     mara_pending_actions: [],
@@ -849,7 +851,11 @@ test("TikTok/YouTube approval never reports queued success when durable queue sy
       new RegExp(`${channel}_publish_enqueue_failed`),
     );
     assert.equal(admin.tables.get("mara_drafts")[0].status, "approved", "approval is durable even when queue sync needs retry");
-    assert.equal(admin.tables.get("content_calendar_items")[0].status, "scheduled", "calendar state is only a mirror, not publication");
+    // TikTok commits its Calendar and queue mirrors together, so a failed sync
+    // leaves neither. YouTube's Calendar entry is written first and only mirrors.
+    const calendar = admin.tables.get("content_calendar_items");
+    if (channel === "tiktok") assert.deepEqual(calendar, [], "TikTok never shows a Calendar entry its queue does not back");
+    else assert.equal(calendar[0].status, "scheduled", "calendar state is only a mirror, not publication");
     assert.equal(admin.tables.get(`${channel}_publish_queue`).length, 0, "failed sync never invents a queue row");
     const visible = await socialDrafts.getSocialDraft(admin, OWNER, id);
     assert.equal(visible.publishState, "approved", "approval alone never means published");
@@ -1711,7 +1717,9 @@ test("provider retries of ONE generation share one usage key; a new generation g
 // ── Single-flight generation against the real 0070 SQL (PGlite) ─────────────
 
 const { createSupabaseLite } = await import("./helpers/pglite-supabase.mjs");
-const LEASE_RPCS = new Set(["claim_plan_slot_generation", "plan_slot_lease_held", "release_plan_slot_generation"]);
+// The lease (0070) and attempt-receipt (0110, 0115) functions run as real SQL.
+const LEASE_RPCS = new Set(["claim_plan_slot_generation", "plan_slot_lease_held", "release_plan_slot_generation",
+  "begin_plan_slot_attempt", "finish_plan_slot_attempt", "mark_plan_slot_persisted"]);
 const RACE_OWNER = "5a1b2c3d-0000-4000-8000-000000000001";
 const RACE_PLAN = "5a1b2c3d-0000-4000-8000-0000000000aa";
 
@@ -1723,11 +1731,25 @@ async function raceFixture() {
     values ($1, $2, $3, 'active', 'Grow', 'Rolling plan', 'Daily', '2026-09-12', '2026-09-18')`, [RACE_PLAN, RACE_OWNER, business.rows[0].id]);
   const seed = adminSeed({ preferredChannels: ["TikTok"], plans: [{ id: RACE_PLAN, owner_user_id: RACE_OWNER, business_id: BUSINESS, status: "active", created_at: NOW.toISOString(), planned_posts: [] }] });
   seed.businesses[0].owner_user_id = RACE_OWNER;
+  Object.assign(seed, connectionRows(RACE_OWNER, ["TikTok"]));
   const admin = createMemoryAdmin(seed);
+  const conversation = (await db.query("insert into public.mara_conversations(owner_user_id) values ($1) returning id", [RACE_OWNER])).rows[0].id;
+  // 0110 closes a slot only once its draft exists, so a draft the workflow has
+  // stored is mirrored into the real table before that check runs. A slot with
+  // no stored draft stays absent and is refused by the real function.
+  const mirrorDraft = async (slot) => {
+    const stored = admin.tables.get("mara_drafts").filter((draft) => draft.owner_user_id === RACE_OWNER && draft.source_plan_item_key === slot);
+    for (const draft of stored) await db.query(`insert into public.mara_drafts(owner_user_id, conversation_id, kind, channel, title, content, source_plan_id, source_plan_item_key)
+      select $1, $2, $3, $4, $5, $6, $7, $8 where not exists (select 1 from public.mara_drafts where source_plan_id = $7 and source_plan_item_key = $8)`,
+    [RACE_OWNER, conversation, draft.kind, draft.channel, draft.title, draft.content, RACE_PLAN, slot]);
+  };
+  const memoryRpc = admin.rpc;
   admin.rpc = async (name, args) => {
+    if (CREDIT_READ_RPCS.has(name)) return memoryRpc(name, args);
     if (!LEASE_RPCS.has(name)) return { data: null, error: { message: "RPC not configured in this test" } };
+    if (name === "mark_plan_slot_persisted") await mirrorDraft(args.p_slot);
     const params = Object.values(args);
-    const placeholders = params.map((_, index) => `$${index + 1}`).join(", ");
+    const placeholders = Object.keys(args).map((key, index) => `${key} => $${index + 1}`).join(", ");
     try {
       const result = await db.query(name === "claim_plan_slot_generation"
         ? `select * from public.${name}(${placeholders})`
@@ -2044,13 +2066,19 @@ test("increased timeout on the real 0070 SQL: the lease runs ~334 s and a slow w
   };
   const stuck = await run(slow);
   assert.ok(observedSeconds >= 330 && observedSeconds <= 334, `lease length ${observedSeconds}s`);
-  assert.equal(takeover.created, 7);
-  assert.deepEqual(stuck.failures.map((failure) => failure.code), ["slot_lease_lost"]);
+  // 0110: the stuck worker's request may have been paid for, so nobody submits
+  // that slot again. The takeover plans the other six and reports the seventh.
+  assert.equal(takeover.created, 6);
+  assert.equal(takeover.failures.length, 1);
+  const uncertain = takeover.failures[0].slot;
+  const receipts = (await db.query("select slot_key, state from public.plan_slot_generation_attempts order by slot_key")).rows;
+  assert.deepEqual(receipts.filter((row) => row.state !== "done").map((row) => [row.slot_key.slice(0, 10), row.state]), [[uncertain, "uncertain"]]);
+  assert.deepEqual(stuck.failures.map((failure) => failure.code), ["slot_attempt_save_failed"], "its late answer is refused at the save");
   assert.equal(stuck.created, 0);
-  assert.equal(calls, 8, "one unavoidable call by the stuck worker, then one per slot");
+  assert.equal(calls, 7, "exactly one call per slot: the stuck worker's is never repeated");
   const drafts = admin.tables.get("mara_drafts").filter((draft) => draft.source_plan_id === RACE_PLAN);
-  assert.equal(drafts.length, 7);
-  assert.equal(new Set(drafts.map((draft) => draft.source_plan_item_key)).size, 7);
+  assert.equal(drafts.length, 6);
+  assert.equal(new Set(drafts.map((draft) => draft.source_plan_item_key)).size, 6);
 });
 
 // ── Authorization: forged and unconfirmed modes never act (PR #103 review) ──

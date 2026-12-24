@@ -57,9 +57,15 @@ test('claim expires days-late jobs even when their retry clock was moved to the 
 test('reasonable worker delay remains claimable; expired work cannot revive through raw or reviewed synchronization',async()=>{
  const timely=await seed({at:new Date(Date.now()-5*60_000).toISOString(),queue:'scheduled'});assert((await claim()).some(r=>r.id===timely.q));
  const expired=await seed({at:new Date(Date.now()-21*60_000).toISOString(),queue:'waiting_for_media'});await claim();
- await upsert(expired,(await qrow(expired)).scheduled_at.toISOString());
- await db.query('select public.sync_reviewed_post_calendar($1,$2,$3)',[OWNER,expired.id,expired.v]);
- await db.query("select public.enqueue_reviewed_instagram_post($1,$2,$3,null,'image','Reviewed caption',$4,false)",[OWNER,expired.id,expired.v,(await qrow(expired)).scheduled_at]);
+ // Everything but the bookkeeping timestamp must stay exactly as it was.
+ const settled=async()=>({...await qrow(expired),updated_at:null});const row=await settled(),at=row.scheduled_at;
+ // 0085: expiry withdraws the approved version itself, so every revival path is refused outright.
+ await upsert(expired,at.toISOString());assert.deepEqual(await settled(),row,'raw synchronization changes nothing');
+ await assert.rejects(db.query('select public.sync_reviewed_post_calendar($1,$2,$3)',[OWNER,expired.id,expired.v]),/approval_version_revoked/);
+ await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'autopilot')",[OWNER,expired.id,expired.v]),/approval_version_revoked/);
+ await db.query("select public.enqueue_reviewed_instagram_post($1,$2,$3,null,'image','Reviewed caption',$4,false)",[OWNER,expired.id,expired.v,at]);
+ assert.equal((await db.query('select count(*)::int n from public.content_calendar_items where source_draft_id=$1',[expired.id])).rows[0].n,0,'no Calendar entry returns');
+ assert.deepEqual(await settled(),row);
  assert.equal((await qrow(expired)).failure_code,'instagram_schedule_expired');assert.equal((await claim()).some(r=>r.id===expired.q),false);
 });
 test('retry beyond the approved deadline becomes terminal instead of extending the publishing window',async()=>{
@@ -100,25 +106,31 @@ test('Autopilot approval and synchronization cannot reactivate cancelled Instagr
  for(const status of ['draft','approved']){
   const d=await seed({status,queue:'cancelled'});const before=await qrow(d);
   for(let attempt=0;attempt<2;attempt++){
-   await db.query("select public.approve_reviewed_post($1,$2,$3,'autopilot')",[OWNER,d.id,d.v]);
-   assert.deepEqual(await qrow(d),before);
-   await upsert(d,FUTURE);
-   await db.query("select public.enqueue_reviewed_instagram_post($1,$2,$3,null,'image','Reviewed caption',$4,false)",[OWNER,d.id,d.v,FUTURE]);
-   assert.deepEqual(await qrow(d),before);
+   await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'autopilot')",[OWNER,d.id,d.v]),/approval_version_revoked/);
+   assert.deepEqual({...await qrow(d),updated_at:null},{...before,updated_at:null});
+   await upsert(d,FUTURE);assert.deepEqual({...await qrow(d),updated_at:null},{...before,updated_at:null});
+   const enqueue=()=>db.query("select public.enqueue_reviewed_instagram_post($1,$2,$3,null,'image','Reviewed caption',$4,false)",[OWNER,d.id,d.v,FUTURE]);
+   if(status==='draft')await assert.rejects(enqueue(),/approval_content_changed/);else await enqueue();
+   assert.deepEqual({...await qrow(d),updated_at:null},{...before,updated_at:null});
   }
  }
 });
-test('fresh explicit reviewed Instagram approval can reactivate cancelled work, not a time change',async()=>{
+test('only a new reviewed version with a fresh explicit approval can reactivate cancelled Instagram work',async()=>{
  const d=await seed({queue:'cancelled'});
  const before=await qrow(d);
  await assert.rejects(db.query("select public.approve_reviewed_post($1,$2,$3,'user')",[OWNER,d.id,d.v+1]),/approval_content_changed/);
  assert.deepEqual(await qrow(d),before);
- const approved=await approvePostDraft(admin,OWNER,d.id,{expectedContentVersion:d.v});
+ // The withdrawn version itself can never be approved again.
+ await assert.rejects(approvePostDraft(admin,OWNER,d.id,{expectedContentVersion:d.v}),/approval_version_revoked/);
+ assert.deepEqual(await qrow(d),before);
+ const saved=await savePostDraft(admin,OWNER,d.id,{caption:'Rewritten caption'},d.v);
+ assert(saved.contentVersion>d.v);assert.equal((await qrow(d)).status,'cancelled','saving alone never revives it');
+ const approved=await approvePostDraft(admin,OWNER,d.id,{expectedContentVersion:saved.contentVersion});
  const row=await qrow(d);
  assert.equal(approved.status,'approved');assert.equal(row.status,'scheduled');assert.equal(row.id,d.q);
  assert.equal(row.container_id,null);assert.equal(row.instagram_media_id,null);
  const draft=(await db.query('select content_version,approved_content_version from public.mara_drafts where id=$1',[d.id])).rows[0];
- assert.equal(Number(draft.content_version),d.v);assert.equal(draft.approved_content_version,draft.content_version);
+ assert.equal(Number(draft.content_version),saved.contentVersion);assert.equal(draft.approved_content_version,draft.content_version);
 });
 test('explicit owner reschedule recovers an expired queue identity and checks the reviewed version',async()=>{
  const d=await seed({at:new Date(Date.now()-3600000).toISOString(),queue:'scheduled'});await claim();

@@ -39,10 +39,13 @@ test('dates are calendar dates: formatting never shifts them across the day boun
 test('the weekly review renders the server period through the safe label',async()=>{
   const source=ts.transpileModule(readFileSync(new URL('../components/voom/operating/WeeklyReview.tsx',import.meta.url),'utf8'),{fileName:'WeeklyReview.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const owner='77777777-7777-4777-8777-777777777777';
+  // The section shows only while a post still needs the owner.
+  const row={item:{draftId:'d1',status:'needs_approval',channel:'instagram',contentVersion:1,approvalGranted:false,mediaStatus:null,queueStatus:null,failedStage:null,concept:'Synthetic post',localDate:'2026-12-04'},words:null};
+  assert.equal(helpers.weeklyNeedsReview(row),true);
   const slots=[];let cursor=0,tree;const exports={};
   const state=initial=>{const i=cursor++;if(!(i in slots))slots[i]=initial;return [slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];};
   runInNewContext(source,{exports,Date,Event,window:{dispatchEvent(){}},
-    fetch:async()=>({ok:true,json:async()=>({ownerId:owner,rows:[],today:'2026-12-04',until:'2026-10-05',timeZone:'Asia/Dubai'})}),
+    fetch:async()=>({ok:true,json:async()=>({ownerId:owner,rows:[row],today:'2026-12-04',until:'2026-10-05',timeZone:'Asia/Dubai'})}),
     require(name){if(name==='react/jsx-runtime')return jsx;if(name==='react')return {useState:state,useRef:initial=>{const [ref]=state({current:initial});return ref;},useEffect(){},useCallback:fn=>fn};if(name.includes('weekly-review'))return helpers;return {BTN:{outline:'',primary:'',quiet:''},ChannelGlyph:()=>null};}});
   const all=n=>Array.isArray(n)?n.flatMap(all):n?.props?[n,...all(n.props.children)]:[];
   const text=n=>Array.isArray(n)?n.map(text).join(''):n?.props?text(n.props.children):typeof n==='string'||typeof n==='number'?String(n):'';

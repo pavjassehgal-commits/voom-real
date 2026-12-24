@@ -5,12 +5,23 @@ import { importApp } from './helpers/rendered-surface.mjs';
 const {createPlanAttentionReader}=await importApp('lib/voom/plan-attention-read.ts');
 const FILE='components/voom/operating/PlanWorkspace.tsx';
 const item={draftId:'p1',channel:'instagram',format:'post',status:'needs_approval',statusLabel:'Needs approval',concept:'Plan caption',dayLabel:'Mon',localDate:'2035-03-12',localTime:'2:00 PM',publishAt:'2035-03-12T10:00:00Z',approvalGranted:false};
-const snapshot=(items=[item])=>({items,today:'2035-03-10',timeZone:'Asia/Dubai',mode:'manual',cadence:'3x_week',selectedChannels:[]});
-const empty=snapshot([]);
+const snapshot=(items=[item])=>({items,today:'2035-03-10',timeZone:'Asia/Dubai',mode:'manual',cadence:'3x_week',selectedChannels:['instagram']});
+// A post that needs nothing keeps the week planned, so only the review count varies.
+const calm={...item,draftId:'calm',status:'scheduled',statusLabel:'Scheduled',approvalGranted:true};
+const empty=snapshot([calm]);
 const props=(ownerId='A',initial=snapshot())=>({ownerId,initial,attentionDecisions:[],attentionOutsideHorizon:[]});
 const result=(ownerId='A',initial=empty,n=0)=>new Response(JSON.stringify({ownerId,snapshot:initial,attention:{counts:{approvals:n,problems:0,mediaWaits:0,needsYou:n}}}));
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
-const value=ui=>{ui.render();return ui.all().find(n=>n.props.label==='Waiting on you').props.value;};
+// The number of posts Plan says are waiting for the owner: its headline sentence,
+// its state and its one primary action must all agree. '—' while unverified.
+const value=ui=>{
+  ui.render();const root=ui.all()[0],header=ui.all().find(n=>n.props.title==='Plan');
+  if(/Updating Plan attention|Retry attention/.test(ui.text()))return '—';
+  const said=/(\d+) posts? (?:is|are) ready for your review/.exec(ui.text(header.props.subtitle));
+  const action=ui.text(ui.all(header.props.actions).find(n=>'data-plan-primary' in n.props));
+  assert.equal(root.props['data-plan-progress']==='review',Boolean(said));assert.equal(/Review posts/.test(action),Boolean(said));
+  return said?Number(said[1]):0;
+};
 
 test('real Plan component: refreshed props request current snapshot+attention atomically; late data cannot restore old count',async()=>{
   const requests=[];const ui=editor(FILE,props(),()=>{const d=deferred();requests.push(d);return d.promise;});
@@ -51,11 +62,14 @@ test('notification bell content refreshes on changes and cannot accept an older 
 
 test('partial Replenish refreshes saved recommendations instead of applying an older response snapshot',async()=>{
  const kept={...item,draftId:'kept',concept:'Fresh saved recommendation',status:'approved',approvalGranted:true};
- const calls=[];const ui=editor(FILE,props(),async(url,init={})=>{
+ const calls=[];const ui=editor(FILE,props('A',empty),async(url,init={})=>{
   calls.push({url,init});if(init.method==='POST')return new Response(JSON.stringify({snapshot:snapshot(),outcome:{state:'failed',added:1,horizonStart:null,horizonEnd:null,addedChannelFormats:[]},error:'1 new recommendation was added. Retry for the rest.'}),{status:503});
   return result('A',snapshot([kept]),0);
  });
- const header=ui.all().find(n=>n.props.title==='Your next 7 days, planned.');
- ui.all(header.props.actions).find(n=>n.type==='button'&&n.props.onClick).props.onClick();await ui.settle();await ui.settle();
- assert.equal(calls[0].init.headers['X-VOOM-Owner'],'A');assert.equal(value(ui),0);assert.match(ui.all().find(n=>n.props.outcome).props.error,/1 new recommendation was added/);assert.ok(ui.all().some(n=>n.props.item?.concept==='Fresh saved recommendation'));ui.unmount();
+ // Replenish waits until this week's saved note is known to be read.
+ const primary=()=>{ui.render();return ui.all(ui.all().find(n=>n.props.title==='Plan').props.actions).find(n=>'data-plan-primary' in n.props);};
+ assert.equal(primary().props.disabled,true);const note=ui.all().find(n=>typeof n.props.onReady==='function');note.props.onReady(note.props.week);
+ assert.equal(primary().props.disabled,false);assert.match(ui.text(primary()),/Replenish plan/);
+ primary().props.onClick();await ui.settle();await ui.settle();
+ assert.equal(calls[0].init.headers['X-VOOM-Owner'],'A');assert.equal(JSON.parse(calls[0].init.body).weeklyNoteWeek,note.props.week);assert.equal(value(ui),0);assert.match(ui.all().find(n=>n.props.outcome).props.error,/1 new recommendation was added/);const shown=[...ui.all().find(n=>n.props.itemsPerDay).props.itemsPerDay.values()].flat().map(i=>i.concept);assert.deepEqual(shown,['Fresh saved recommendation']);ui.unmount();
 });
