@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getBusinessRecord, getProfileRecord } from "@/lib/voom/server-data";
+import { OfflinePage } from "@/components/voom/shell/OfflinePage";
 import { Providers } from "./Providers";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -20,6 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       initialEmail={claims.email ?? null}
       initialBusiness={business}
     >
+      <OfflinePage />
       {children}
     </Providers>
   );

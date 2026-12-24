@@ -1316,3 +1316,7 @@ html[data-motion="reduce"] .voom-glyph--busy .voom-glyph__ring { animation: none
 html[data-motion="reduce"] .voom-glyph--done .voom-glyph__tick { animation: none !important; stroke-dashoffset: 0; }
 html[data-motion="reduce"] .voom-hold[data-hold="fired"]::after { display: none; }
 html[data-motion="reduce"] .voom-player__wait { animation: none !important; border-style: dotted; }
+
+/* A small link or icon button whose touch area is at least 44px, without changing how it looks. */
+.voom-tap { position: relative; }
+.voom-tap::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }

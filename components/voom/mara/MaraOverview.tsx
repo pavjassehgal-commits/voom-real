@@ -85,7 +85,7 @@ export function MaraOverview({ mode, starterEligible = false, planId, timeZone, 
         <section className="voom-card p-5 sm:p-6" aria-labelledby="mara-plan">
           <div className="flex items-center justify-between gap-3">
             <h2 id="mara-plan" className="text-[18px] font-semibold text-text">MARA’s plan for this week</h2>
-            <Link href="/app/plan" className="text-[13.5px] font-medium text-[var(--brand-ink)] hover:opacity-80">Open marketing plan</Link>
+            <Link href="/app/plan" className="voom-tap text-[13.5px] font-medium text-[var(--brand-ink)] hover:opacity-80">Open marketing plan</Link>
           </div>
           <ol className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
             {days.map((day, index) => (
@@ -120,7 +120,7 @@ export function MaraOverview({ mode, starterEligible = false, planId, timeZone, 
         <section className="voom-card p-5 sm:p-6" aria-labelledby="mara-knows">
           <div className="flex items-center justify-between gap-3">
             <h2 id="mara-knows" className="text-[16px] font-semibold text-text">What MARA knows</h2>
-            <Link href="/app/settings" className="text-[13.5px] font-medium text-[var(--brand-ink)] hover:opacity-80">Edit</Link>
+            <Link href="/app/settings" className="voom-tap text-[13.5px] font-medium text-[var(--brand-ink)] hover:opacity-80">Edit</Link>
           </div>
           <dl className="mt-3 space-y-2.5 text-[14px]">
             {knows.map(([label, value]) => <div key={label} className="grid grid-cols-[96px_minmax(0,1fr)] gap-3"><dt className="text-text-2">{label}</dt><dd className="font-semibold text-text">{value || <span className="font-normal text-text-3">Not set</span>}</dd></div>)}
@@ -135,7 +135,7 @@ export function MaraOverview({ mode, starterEligible = false, planId, timeZone, 
             <Guard>Never sends a campaign or spends ad money without your confirmation</Guard>
             <Guard>You can pause all automation at any time</Guard>
           </ul>
-          <Link href="/app/automations" className="mt-4 inline-flex text-[13.5px] font-semibold text-[var(--green)] hover:underline">Automation settings <Icon name="arrow" size={14} className="ml-1" /></Link>
+          <Link href="/app/automations" className="voom-tap mt-4 inline-flex text-[13.5px] font-semibold text-[var(--green)] hover:underline">Automation settings <Icon name="arrow" size={14} className="ml-1" /></Link>
         </section>
       </aside>
     </div>

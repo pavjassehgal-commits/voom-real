@@ -246,7 +246,7 @@ function ContentCard({ item, timeZone, onEdit }: { item: ContentItem; timeZone: 
         <Thumb item={item} />
       </Link>
       <div className="min-w-0 flex-1 px-3 pt-3">
-        <Link href={`/app/content/${item.id}`} className="block truncate text-[14.5px] font-semibold text-text hover:underline">{item.title}</Link>
+        <Link href={`/app/content/${item.id}`} className="-my-2 block truncate py-2 text-[14.5px] font-semibold text-text hover:underline">{item.title}</Link>
         {item.excerpt && <p className="mt-0.5 truncate text-[13px] text-text-2">{item.excerpt}</p>}
         <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2"><Icon name="cal" size={13} className="shrink-0" /><span className="truncate">{whenLabel(item, timeZone)}</span></p>
       </div>

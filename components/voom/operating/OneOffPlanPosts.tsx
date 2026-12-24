@@ -58,7 +58,7 @@ export function OneOffPlanPosts({ ownerId, timeZone }: { ownerId: string; timeZo
           {preview.map(item => <li key={item.id} className="flex min-w-0 items-center gap-3 py-3">
             <ChannelGlyph channel={item.channel} size={22} />
             <div className="min-w-0 flex-1"><p className="break-words text-sm font-semibold">{item.title}</p><p className="text-xs text-text-2">{item.typeLabel} · {item.stateLabel} · {oneOffTimeLabel(item, timeZone)}</p></div>
-            <button type="button" className="shrink-0 text-sm font-semibold underline" onClick={() => open(<UnifiedEditor draftId={item.id} kind={item.kind} onChanged={() => void refresh()} />)}>Open editor</button>
+            <button type="button" className="voom-tap shrink-0 text-sm font-semibold underline" onClick={() => open(<UnifiedEditor draftId={item.id} kind={item.kind} onChanged={() => void refresh()} />)}>Open editor</button>
           </li>)}
         </ul>}
         {(current?.items.length ?? 0) > preview.length || current?.limited

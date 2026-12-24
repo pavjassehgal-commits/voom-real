@@ -30,6 +30,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://voom.today"),
   title: "Voom",
   description: "Voom — MARA, your AI marketing manager.",
+  appleWebApp: { capable: true, title: "Voom", statusBarStyle: "default" },
   openGraph: {
     title: "Voom",
     description: "Voom — MARA, your AI marketing manager.",

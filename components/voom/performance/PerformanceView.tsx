@@ -336,7 +336,7 @@ function BestContent({ report }: { report: PerformanceReport }) {
   return (
     <section className="voom-card min-w-0 p-5 sm:p-6" aria-labelledby="perf-best">
       <CardTitle icon="fire" id="perf-best" title="Best-performing recent content" hint={report.basis ? `Ranked on ${report.basis.label}.` : "Ranked once items share a comparable metric."}
-        action={<Link href="/app/library" className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">All content <Icon name="arrow" size={13} /></Link>} />
+        action={<Link href="/app/library" className="voom-tap inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--brand-ink)] hover:underline">All content <Icon name="arrow" size={13} /></Link>} />
       {ranked.length ? (
         <ul className="mt-4 flex flex-col gap-2.5">
           {ranked.map((item) => {

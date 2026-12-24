@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>You’re offline · Voom</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f7f8fb; --text: #14151c; --muted: #5b5f70; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #070912; --text: #f4f5fa; --muted: #a5a9ba; } }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width: 22rem; padding: 2rem 1.5rem; text-align: center; }
+  h1 { margin: 0 0 .5rem; font-size: 1.5rem; letter-spacing: -.03em; }
+  p { margin: 0 0 1.5rem; color: var(--muted); }
+  button { min-height: 44px; padding: 0 1.5rem; border: 0; border-radius: 12px; background: #7c3aed; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #b794f6; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You’re offline</h1>
+  <p>Voom needs a connection to show your latest plan. Posts you already scheduled aren’t affected by this device being offline.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+</body>
+</html>

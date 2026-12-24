@@ -404,7 +404,7 @@ function CardHead({ icon, title, id, href, cta }: { icon: string; title: string;
         <h2 id={id} className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h2>
       </div>
       {href && cta && (
-        <Link href={href} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--brand-ink)] transition hover:opacity-80">
+        <Link href={href} className="voom-tap inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--brand-ink)] transition hover:opacity-80">
           {cta} <Icon name="arrow" size={14} />
         </Link>
       )}
@@ -476,7 +476,7 @@ function WeekCard({ days }: { days: TodayCoverageDay[] }) {
               <span className="sr-only sm:hidden"> scheduled</span>
               <span className="mt-2 flex min-h-[22px] flex-wrap justify-center gap-1">
                 {count ? uniqueChannels(day.scheduledItems).map((label) => <ChannelGlyph key={label} channelLabel={label} size={18} />)
-                  : <Link href="/app/plan" aria-label={`Plan content for ${day.weekday} ${day.monthDay}`} className="grid h-[22px] w-[22px] place-items-center rounded-full border border-dashed border-line-2 text-text-3 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]"><Icon name="plus" size={12} /></Link>}
+                  : <Link href="/app/plan" aria-label={`Plan content for ${day.weekday} ${day.monthDay}`} className="voom-tap grid h-[22px] w-[22px] place-items-center rounded-full border border-dashed border-line-2 text-text-3 transition hover:border-[var(--brand-line)] hover:text-[var(--brand-ink)]"><Icon name="plus" size={12} /></Link>}
               </span>
             </li>
           );
@@ -548,7 +548,7 @@ function PerformanceCard({ report, metrics }: { report: PerformanceReport; metri
           <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand-ink)]"><Icon name="bars" size={17} /></span>
           <h2 id="today-performance" className="text-[15px] font-semibold tracking-[-0.01em] text-text">Performance</h2>
         </div>
-        <Link href="/app/performance" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--brand-ink)] transition hover:opacity-80">Last 7 days <Icon name="arrow" size={14} /></Link>
+        <Link href="/app/performance" className="voom-tap inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--brand-ink)] transition hover:opacity-80">Last 7 days <Icon name="arrow" size={14} /></Link>
       </div>
       {hasSignal ? <>
         <div className="today-perf-tiles mt-4 grid gap-2.5" style={{ ["--tiles" as string]: tiles.length }}>

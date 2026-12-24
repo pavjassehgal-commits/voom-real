@@ -4,6 +4,7 @@ import {readFile,access} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {VOOM_APP_ICON} from '../lib/voom/brand-assets.ts';
+import manifest from '../app/manifest.ts';
 const read = p => readFile(new URL('../'+p,import.meta.url));
 const original = await read('public'+VOOM_APP_ICON);
 test('canonical source is the unchanged solid-white 1024px TikTok icon',async()=>{
@@ -50,6 +51,19 @@ test('website, legal pages and social metadata share the canonical icon with no 
   assert.match(VOOM_APP_ICON,/e73c1c43/,'canonical filename busts older asset caches');
 });
 test('no stale PWA icon source; branding branch cannot create an inherited-credential Preview',async()=>{
-  for(const p of ['app/manifest.json','app/manifest.ts','app/manifest.webmanifest','public/manifest.json','public/manifest.webmanifest'])await assert.rejects(access(new URL('../'+p,import.meta.url)));
+  // Added when Voom had no install manifest, so a leftover one could only carry the old mark.
+  // app/manifest.ts is now the single source, and the next test holds its icons to the official artwork.
+  for(const p of ['app/manifest.json','app/manifest.webmanifest','public/manifest.json','public/manifest.webmanifest'])await assert.rejects(access(new URL('../'+p,import.meta.url)));
   const config=JSON.parse(await read('vercel.json'));assert.equal(config.git.deploymentEnabled['codex/tiktok-icon-consistency'],false);
+});
+test('the install manifest uses exact resizes of the official icon, safe inside any launcher shape',async()=>{
+  const {icons}=manifest();assert.deepEqual(icons.map(i=>i.purpose+' '+i.sizes).sort(),['any 192x192','any 512x512','maskable 512x512']);
+  for(const {src,sizes} of icons){
+    assert.match(src,/e73c1c43/,'canonical filename busts older asset caches');const size=Number(sizes.split('x')[0]);
+    assert.deepEqual(await read('public'+src),await sharp(original).resize(size,size).png().toBuffer());
+  }
+  // Launchers may crop a maskable icon to a circle of 80% of its width.
+  const {data,info}=await sharp(original).removeAlpha().raw().toBuffer({resolveWithObject:true});let reach=0;
+  for(let y=0;y<info.height;y++)for(let x=0;x<info.width;x++){const i=(y*info.width+x)*3;if(Math.min(data[i],data[i+1],data[i+2])<245)reach=Math.max(reach,Math.hypot(x-info.width/2,y-info.height/2));}
+  assert.ok(reach/info.width<=0.4,`artwork reaches ${reach/info.width}`);
 });

@@ -11,6 +11,8 @@ if (createHash("sha256").update(source).digest("hex") !== "e73c1c43f3eaf724e2b90
 const png = size => sharp(source).resize(size, size).png().toBuffer();
 await writeFile(new URL("app/icon.png", root), await png(64));
 await writeFile(new URL("app/apple-icon.png", root), await png(180));
+// The install manifest's icons (app/manifest.ts). The hash in the name keeps old artwork out of caches.
+for (const size of [192, 512]) await writeFile(new URL(`public/brand/voom-icon-e73c1c43-${size}.png`, root), await png(size));
 const sizes = [16, 32, 48, 64];
 // Turbopack's ICO decoder requires RGBA PNG frames, even for opaque artwork.
 const frames = await Promise.all(sizes.map(size => sharp(source).resize(size, size).ensureAlpha().png().toBuffer()));
