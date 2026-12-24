@@ -253,7 +253,6 @@ export const ADMIN_CSS = `
 .voom-admin .adm-form-card .adm-metric-source, .voom-admin .adm-details .adm-metric-source { margin: 0 0 14px; }
 .voom-admin .adm-details { max-width: 560px; margin-top: 12px; }
 .voom-admin .adm-details summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 14px; font-weight: 600; }
-.voom-admin .adm-alert--ok { background: var(--adm-green-soft); color: var(--adm-green-ink); }
 .voom-admin .adm-input:focus { outline: none; border-color: var(--adm-violet); box-shadow: 0 0 0 3px var(--adm-violet-soft); }
 .voom-admin .adm-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -264,6 +263,7 @@ export const ADMIN_CSS = `
 .voom-admin .adm-button:hover { background: #2a2733; }
 .voom-admin .adm-button[disabled] { opacity: 0.55; cursor: progress; }
 .voom-admin .adm-alert { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; background: var(--adm-red-soft); color: var(--adm-red-ink); }
+.voom-admin .adm-alert--ok { background: var(--adm-green-soft); color: var(--adm-green-ink); }
 .voom-admin .adm-alert--note { background: var(--adm-amber-soft); color: var(--adm-amber-ink); }
 .voom-admin .adm-auth-foot { margin-top: 18px; text-align: center; font-size: 13px; color: var(--adm-ink-3); }
 .voom-admin .adm-auth-foot a { color: var(--adm-ink-2); }

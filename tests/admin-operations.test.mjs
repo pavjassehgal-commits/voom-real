@@ -286,3 +286,8 @@ test("0122: operator is a real role, can't be self-granted or upgraded to, and r
   await refused(() => add(OPERATOR, "operator"), /role_check/);
   await db.exec(MIGRATION); await add(OPERATOR, "operator");
 });
+
+test("a successful change never looks like an error", () => {
+  const css = readFileSync(new URL("../components/admin/admin-styles.ts", import.meta.url), "utf8");
+  assert.ok(css.indexOf(".adm-alert--ok {") > css.indexOf(".adm-alert {"), "the later rule wins");
+});
