@@ -62,12 +62,50 @@ function resourceOf(input: RequestInfo | URL): string {
   } catch { return "unknown"; }
 }
 
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Pauses before asking again when the database service's own clock ran behind. */
+const CLOCK_RETRY_MS = [250, 1000];
+
+/**
+ * The database service sometimes checks a freshly made key against a clock
+ * that is a moment behind and answers "JWT issued at future". It decides that
+ * BEFORE it runs anything, so asking again can never repeat work. No other
+ * refusal, error or network failure is ever retried here.
+ */
+async function refusedByClock(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  try {
+    const body: unknown = await response.clone().json();
+    return field(body, "code") === "PGRST303" && field(body, "message") === "JWT issued at future";
+  } catch { return false; }
+}
+
+/** A request can be sent again only when its body is still whole. */
+const repeatable = (input: RequestInfo | URL, init?: RequestInit) =>
+  (typeof input === "string" || input instanceof URL) && (init?.body == null || typeof init.body === "string") && resourceIsRest(input);
+function resourceIsRest(input: string | URL): boolean {
+  try { return new URL(input).pathname.startsWith("/rest/"); } catch { return false; }
+}
+
 /**
  * The server database client's fetch: the same request and the same answer,
  * plus one line when the database service could not be reached or refused
  * service. Ordinary refusals (constraints, missing rows) are not logged.
+ * The one exception to "the same answer" is the clock refusal above, asked
+ * again at most twice; every refusal is still logged.
  */
 export const observedDatabaseFetch: typeof fetch = async (input, init) => {
+  let response = await observedOnce(input, init);
+  for (const pause of CLOCK_RETRY_MS) {
+    if (init?.signal?.aborted || !repeatable(input, init) || !(await refusedByClock(response))) break;
+    await wait(pause);
+    if (init?.signal?.aborted) break;
+    response = await observedOnce(input, init);
+  }
+  return response;
+};
+
+const observedOnce: typeof fetch = async (input, init) => {
   const started = Date.now();
   const log = (detail: Record<string, unknown>) =>
     write("database_request_failed", { resource: resourceOf(input), ms: Date.now() - started, ...detail });

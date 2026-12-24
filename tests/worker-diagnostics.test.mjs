@@ -86,6 +86,40 @@ test("the database client returns the same answer and logs only refused or unrea
   assert.equal(seen.length, before + 1, "a failed request is never repeated");
 });
 
+test("only the database's clock refusal is asked again, briefly, and never anything that may have run", async (t) => {
+  const FUTURE = [401, { code: "PGRST303", message: "JWT issued at future" }], OK = [200, [{ id: 1 }]];
+  let answers = []; const seen = [];
+  const server = createServer(async (req, res) => {
+    let sent = ""; for await (const chunk of req) sent += chunk;
+    seen.push([req.method, req.url, req.headers.apikey, sent]);
+    const answer = answers.length > 1 ? answers.shift() : answers[0];
+    if (answer === "drop") return req.socket.destroy();
+    res.writeHead(answer[0], { "Content-Type": "application/json" }); res.end(JSON.stringify(answer[1]));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)); t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const run = async (list, { path = "/rest/v1/rpc/claim_due_x", ...init } = {}) => {
+    answers = [...list]; seen.length = 0; let result;
+    const lines = await captured(async () => { result = await observedDatabaseFetch(base + path, { method: "POST", body: '{"p":1}', headers: { apikey: "k" }, ...init }).then(async (r) => [r.status, await r.json()], (error) => error.name); });
+    return { result, tries: seen.length, lines };
+  };
+
+  let r = await run([FUTURE, OK]);
+  assert.deepEqual(r.result, OK); assert.equal(r.tries, 2); assert.deepEqual(seen[1], seen[0], "exactly the same request");
+  assert.equal(parse(r.lines[0]).refusal, "JWT issued at future"); assert.equal(r.lines.length, 1, "a refusal that recovered is still recorded");
+  r = await run([FUTURE]); assert.deepEqual(r.result, FUTURE, "a lasting refusal is reported, not hidden"); assert.equal(r.tries, 3); assert.equal(r.lines.length, 3);
+
+  for (const [label, answer] of Object.entries({ expired: [401, { code: "PGRST303", message: "JWT expired" }], badKey: [401, { code: "PGRST301", message: "JWT issued at future" }],
+    revoked: [401, { code: "PT401", message: "session_revoked" }], conflict: [409, { code: "23505" }], failed: [500, { code: "57014" }], down: [503, {}], sameWords: [400, { code: "PGRST303", message: "JWT issued at future" }] })) {
+    r = await run([answer, OK]); assert.equal(r.tries, 1, label); assert.deepEqual(r.result, answer, label);
+  }
+  r = await run(["drop", OK]); assert.equal(r.tries, 1, "a lost connection may have done its work"); assert.equal(r.result, "TypeError");
+  r = await run([FUTURE, OK], { path: "/auth/v1/user" }); assert.equal(r.tries, 1, "sign-in is left alone");
+  r = await run([FUTURE, OK], { body: new Blob(["x"]) }); assert.equal(r.tries, 1, "a body that may be used up is not sent again");
+  const stop = new AbortController(); setTimeout(() => stop.abort(), 100);
+  r = await run([FUTURE, OK], { signal: stop.signal }); assert.equal(r.tries, 1, "a cancelled request stays cancelled");
+});
+
 test("every worker that hides its error now records it, and still answers the same fixed sentence", () => {
   const root = new URL("../app/api/cron/", import.meta.url);
   const catches = readdirSync(root).filter((worker) => {
