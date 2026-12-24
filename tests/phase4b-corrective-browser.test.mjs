@@ -309,6 +309,9 @@ test("Plan-item dialog is labelled, focus-contained, opaque, and sticky at 320px
     screenshot: "artifacts/phase4b-corrective/plan-item-dialog-320.png",
     evaluate: `(async()=>{
       await __openPlanItem();
+      // Measure the settled dialog: on a phone it slides up into place first (finite animations only).
+      const entering=document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime));
+      await Promise.race([Promise.all(entering.map(a=>a.finished.catch(()=>{}))),__sleep(3000).then(()=>{throw new Error('the dialog never settled');})]);
       const dialog=document.querySelector('[role="dialog"][aria-modal="true"]'),shell=dialog.firstElementChild;
       const titleId=dialog.getAttribute('aria-labelledby'),title=titleId&&document.getElementById(titleId);
       const close=dialog.querySelector('[data-plan-dialog-close]');

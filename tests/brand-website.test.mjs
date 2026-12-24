@@ -187,8 +187,10 @@ test("the real fetch connects only to the address that passed the check, never t
   // A local server stands in for the site. The address is a name that does not exist
   // (".invalid"), so the request can only arrive if the pinned address is what is used.
   const seen = [];
+  let dropped = () => {};
   const server = createServer((req, res) => {
     seen.push({ host: req.headers.host, agent: req.headers["user-agent"], url: req.url });
+    if (req.url === "/never-answers") { req.on("close", () => dropped()); return; }
     if (req.url === "/odd-205") { res.writeHead(205, { "content-type": "text/html" }); res.end("<p>body on a 205</p>"); return; }
     if (req.url === "/odd-999") { res.writeHead(999, { "content-type": "text/html" }); res.end("<p>nonsense status</p>"); return; }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": ["a=1", "b=2"] });
@@ -210,7 +212,11 @@ test("the real fetch connects only to the address that passed the check, never t
     assert.equal(odd.body, null, "a 205 keeps no body (Response would throw)");
     await assert.rejects(fetcher.pinnedFetch(`http://brand-pin.invalid:${port}/odd-999`, init, ["127.0.0.1"]), (e) => e.status === "unreachable", "a status outside 200-599 is a rejection, which the guarded fetch reports as unreachable (test above: a fetch that throws)");
     await assert.rejects(fetcher.pinnedFetch(`http://brand-pin.invalid:${port}/`, init, []), /no pinned address|ENOTFOUND/, "no checked address, no connection");
-    await assert.rejects(fetcher.pinnedFetch(`http://brand-pin.invalid:${port}/`, { ...init, signal: AbortSignal.timeout(1) }, ["127.0.0.1"]), "the time cap ends the request");
+    // A site that accepts the request and never answers: only the time cap can end it, and it closes the connection.
+    const closed = new Promise((done) => { dropped = done; });
+    await assert.rejects(fetcher.pinnedFetch(`http://brand-pin.invalid:${port}/never-answers`, { ...init, signal: AbortSignal.timeout(150) }, ["127.0.0.1"]), (e) => e.name === "AbortError" || e.name === "TimeoutError", "the time cap ends the request");
+    assert.equal(seen.at(-1).url, "/never-answers", "the site really received it");
+    await closed;
   } finally {
     await new Promise((done) => server.close(done));
   }

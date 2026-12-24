@@ -211,9 +211,10 @@ const POST_ENTRY = `
   );
 `;
 
+// The editor's promise is worded for the screen it is on: the full sentence from 640px, a shorter one on phones.
 const OPEN_EDITOR = `
   document.getElementById("open-btn").click();
-  await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes("Saved inside Voom only"), 6000, "editor never opened");
+  await __waitFor(() => document.querySelector('[role="dialog"]') && document.body.innerText.includes(window.innerWidth < 640 ? "Nothing publishes without your approval." : "Saved inside Voom only. Nothing is published to Instagram."), 6000, "editor never opened");
 `;
 
 const OPEN_FLIGHT = `
