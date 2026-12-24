@@ -43,7 +43,12 @@ function mount(file, initialProps, fetch, sharedWindow) {
     if (name === 'react/jsx-runtime') return jsx;
     if (name.endsWith('/data-changed')) return load('lib/voom/data-changed.ts');
     if (name.endsWith('/voom/modal')) return { useModal: () => ({ open: (node) => opened.push(node), close() {} }) };
-    if (name.endsWith('/voom/interaction')) return new Proxy({}, { get: (_, key) => (key === 'useFlash' ? () => [null, () => {}] : key === '__esModule' ? false : stub(key)) });
+    if (name.endsWith('/voom/store')) return { useVoomState: () => ({ timeZone: 'Asia/Dubai', ownerId: 'A' }), useVoom: () => ({ timeZone: 'Asia/Dubai' }), useIgConnectedOptional: () => null };
+    // The real error note, so an announced error is really announced.
+    if (name.endsWith('/interaction/ErrorNote')) return load('components/voom/interaction/ErrorNote.tsx');
+    if (name.endsWith('/useReveal')) return { useReveal: () => ({ current: null }) };
+    if (name.endsWith('/voom/interaction')) return new Proxy({}, { get: (_, key) => (key === 'useFlash' ? () => [null, () => {}] : key === 'useReveal' ? () => ({ current: null })
+      : key === 'ErrorNote' ? load('components/voom/interaction/ErrorNote.tsx').ErrorNote : key === '__esModule' ? false : stub(key)) });
     for (const [suffix, module] of Object.entries(real)) if (name.endsWith(suffix)) return module;
     return generic;
   };
@@ -104,7 +109,8 @@ async function fixture(t) {
   const calls = [], pending = [];
   const ui = mount(PAGE, {}, (url, opts) => { calls.push({ url, opts });const d = deferred();pending.push(d);return d.promise; });
   t.after(() => ui.unmount());await ui.settle();
-  assert.match(calls[0].url, /from=2035-03-01&until=2035-04-01/);
+  // The server owns today's date, so the first read never guesses a month.
+  assert.equal(calls[0].url, '/api/voom/workflow?view=calendar');
   pending[0].resolve(json(payload(MARCH)));await ui.settle();assert.match(html(ui), /March item/);
   return { ui, calls, pending };
 }
@@ -127,7 +133,8 @@ for (const period of ['month','week']) test(`failed ${period} hides old entries 
   pending.at(-1).resolve(json(payload(period === 'month' ? APRIL : WEEK, 'April item', period === 'month' ? '2035-04-15' : '2035-03-15')));
   await ui.settle();assert.match(html(ui), /April item/);assert.doesNotMatch(html(ui), /role="alert"|March item/);
   if(period === 'month') assert.match(html(ui), /1 item ·/);
-  assert.ok(calls.every(({url,opts}) => url.includes('&from=') && url.includes('&until=') && opts.cache === 'no-store' && !opts.method));
+  assert.ok(calls.every(({opts}) => opts.cache === 'no-store' && !opts.method));
+  assert.ok(calls.slice(1).every(({url}) => /&from=\d{4}-\d{2}-\d{2}&until=\d{4}-\d{2}-\d{2}$/.test(url)), 'every later read names its period');
 });
 for (const late of ['success','error','network failure']) test(`late ${late} cannot replace a newer selected month's data`, async (t) => {
   const { ui, pending } = await fixture(t);click(ui,'Next month');await ui.settle();const april = pending.at(-1);
@@ -172,6 +179,15 @@ test('initial load failure has an explicit retry without an empty-calendar claim
   const pending=[];const ui=mount(PAGE,{},()=>{const d=deferred();pending.push(d);return d.promise;});t.after(()=>ui.unmount());
   await ui.settle();pending[0].resolve(json({},503));await ui.settle();assert.match(unavailable(ui),/role="alert"/);
   click(ui,'Retry');await ui.settle();pending.at(-1).resolve(json(payload(MARCH)));await ui.settle();assert.match(html(ui),/March item/);
+});
+
+test('a failed first load stops saying it is loading, and moving to another month still works', async (t) => {
+  const pending=[];const ui=mount(PAGE,{},()=>{const d=deferred();pending.push(d);return d.promise;});t.after(()=>ui.unmount());
+  await ui.settle();assert.match(html(ui),/Loading this period/);assert.doesNotMatch(html(ui),/role="alert"/);
+  pending[0].reject(Error('offline'));await ui.settle();
+  assert.match(unavailable(ui),/role="alert"/);assert.doesNotMatch(html(ui),/Loading|offline/);
+  click(ui,'Next month');await ui.settle();assert.doesNotMatch(html(ui),/role="alert"/);
+  pending.at(-1).resolve(json(payload(APRIL,'April item','2035-04-15')));await ui.settle();assert.match(html(ui),/April item/);
 });
 
 for (const succeeds of [true, false]) test(`approval cancellation refreshes Calendar and queue only on success=${succeeds}`, async (t) => {

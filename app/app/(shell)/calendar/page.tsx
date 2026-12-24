@@ -142,7 +142,10 @@ export default function CalendarPage() {
     // its bounded default month. Avoid requesting a guessed client month first;
     // that used to switch the visible period at account-timezone boundaries.
     const range = useServerCurrentWindow ? null : windowRef.current;
-    setRequest({ window: range, pending: true, error: null });
+    // The status belongs to the period on screen, also for the first read, which
+    // names no period: a failed first load must show its error and Retry.
+    const shown = windowRef.current;
+    setRequest({ window: shown, pending: true, error: null });
     try {
       const query = range ? `&from=${range.from}&until=${range.until}` : "";
       const response = await fetch("/api/voom/workflow?view=calendar" + query, { cache: "no-store" });
@@ -162,7 +165,7 @@ export default function CalendarPage() {
       setSavedEntries(body.savedEntries ?? []);
       setStandaloneTruncated(Boolean(body.standaloneTruncated));
       setLoadedWindow(body.window ?? null);
-      setRequest({ window: range, pending: false, error: null });
+      setRequest({ window: shown, pending: false, error: null });
       // First paint uses the account timezone from the shell provider, and the
       // first read returns the server's authoritative local date. Preserve any
       // intentional navigation made while loading; otherwise align the month
@@ -171,7 +174,7 @@ export default function CalendarPage() {
       setCursor((current) => current ?? monthOf(body.snapshot!.today));
     } catch {
       if (seq !== requestSeq.current) return;
-      setRequest({ window: range, pending: false, error: "Calendar items for this period couldn't load. Retry to see its entries and counts." });
+      setRequest({ window: shown, pending: false, error: "Calendar items for this period couldn't load. Retry to see its entries and counts." });
     }
   }, []);
 
