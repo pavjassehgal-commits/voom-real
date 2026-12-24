@@ -115,6 +115,7 @@ export const REVIEWED_MIGRATIONS = {
   "0115_plan_slot_definite_recovery.sql": "a9d34077d7c02e214dfb5437f31609e983591630cc9d57445ac2c0abea9eebc5",
   "0116_video_planning_recovery.sql": "64737cd38d7af6c6e00a2c22bd03012b0874b21837388b65311baa8caba3c393",
   "0117_account_storage_erasure.sql": "2f19f1022c7d1e4024c5420a17d67e84f3b9273e05a5da6a7a97831d39df43f0",
+  "0118_live_session_required.sql": "65f6c42e55aeed6a1ac83c45b605dceda108568b1ced1b82efaec7e144a56d6a",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */
