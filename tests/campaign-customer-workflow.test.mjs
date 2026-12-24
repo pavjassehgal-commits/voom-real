@@ -144,12 +144,13 @@ test("a post without a caption is accepted, by hand or added later", async () =>
 });
 
 test("the quick review count always matches the campaign's own count", async () => {
-  const { countCampaignItemsToReview } = await import("../lib/campaign/review-counts.ts");
+  const { countCampaignItemsToReview, readCampaignReviews } = await import("../lib/campaign/review-counts.ts");
   const c = await campaign([...ACTIONS, { channel: "instagram_reel", title: "Reel", scheduledFor: at(3) }, { channel: "instagram_story", title: "Story", scheduledFor: at(4) }]);
   const agree = async (expected, label) => {
     const quick = await countCampaignItemsToReview(app.admin, c.owner.id, [c.id]);
     assert.equal(quick.get(c.id), (await c.view()).counts.needingApproval, label);
     assert.equal(quick.get(c.id), expected, label);
+    assert.deepEqual((await readCampaignReviews(app.admin, c.owner.id)).map(({ id, waiting }) => [id, waiting]), [[c.id, expected]], `Home and the bell: ${label}`);
   };
   await agree(6, "everything new waits");
   const post = await c.find("instagram_post"); await c.media(post);
@@ -170,6 +171,31 @@ test("the quick review count always matches the campaign's own count", async () 
   assert.equal((await countCampaignItemsToReview(app.admin, stranger.id, [c.id])).get(c.id), 0, "another account's campaign counts nothing");
   const broken = new Proxy({}, { get: (_, key) => key === "then" ? (done) => done({ data: null, error: { message: "down" } }) : () => broken });
   await assert.rejects(countCampaignItemsToReview({ from: () => broken }, c.owner.id, [c.id]), /read_failed/);
+  await assert.rejects(readCampaignReviews({ from: () => broken }, c.owner.id), /read_failed/);
+  assert.deepEqual(await readCampaignReviews(app.admin, stranger.id), []);
+});
+
+test("Home asks for the campaigns and their items together, and recovers when the early read is unusable", async () => {
+  const { readCampaignReviews } = await import("../lib/campaign/review-counts.ts");
+  const c = await campaign([...ACTIONS]), expected = await readCampaignReviews(app.admin, c.owner.id);
+  assert.equal(expected.length, 1);
+  // Every table asked for before the first answer arrives belongs to the first round trip.
+  const watch = (early) => { const tables = []; let answered = 0; return { tables, admin: { from(table) {
+    tables.push([table, answered]);
+    const wrap = (query) => new Proxy(query, { get(target, key) {
+      if (key === "then") return (done, fail) => target.then((value) => { answered += 1; return done(table === "voom_campaign_actions" && early && tables.filter(([name]) => name === table).length === 1 ? early(value) : value); }, fail);
+      const value = target[key]; return typeof value === "function" ? (...args) => wrap(value.apply(target, args)) : value;
+    } });
+    return wrap(app.admin.from(table));
+  } } }; };
+  const normal = watch(); assert.deepEqual(await readCampaignReviews(normal.admin, c.owner.id), expected);
+  assert.deepEqual(normal.tables.filter(([, answered]) => answered === 0).map(([table]) => table).sort(), ["voom_campaign_actions", "voom_campaigns"]);
+  assert.equal(normal.tables.filter(([table]) => table === "voom_campaign_actions").length, 1);
+  // A full page could be missing items and a failed read is missing them all: ask again precisely, never undercount.
+  for (const early of [(value) => ({ ...value, data: Array(1000).fill(value.data[0]) }), () => ({ data: null, error: { message: "down" } })]) {
+    const retry = watch(early); assert.deepEqual(await readCampaignReviews(retry.admin, c.owner.id), expected);
+    assert.equal(retry.tables.filter(([table]) => table === "voom_campaign_actions").length, 2);
+  }
 });
 
 test("opening a campaign takes the same few reads however many posts it has", async () => {

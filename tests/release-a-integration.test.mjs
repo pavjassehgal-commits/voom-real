@@ -13,7 +13,7 @@ import * as jsx from 'react/jsx-runtime';
 const state = { user: { id: 'owner-a' }, snapshot: null, actions: [], calls: [], failStandalone: false };
 globalThis.__p1b = state;
 const doubles = {
-  'lib/campaign/review-counts.ts': 'export async function countCampaignItemsToReview(){throw new Error()}',
+  'lib/campaign/review-counts.ts': 'export async function readCampaignReviews(){throw new Error()}',
   'lib/voom/server-data.ts': 'export async function getCurrentUser(){return globalThis.__p1b.user}',
   'utils/supabase/admin.ts': 'export function createAdminClient(){return {admin:true}}',
   'lib/voom/workflow/read.ts': `export async function loadWorkflowSnapshot(admin,owner){globalThis.__p1b.calls.push(['snapshot',owner]);return globalThis.__p1b.snapshot}

@@ -8,8 +8,7 @@ import { getOperatingData } from "@/lib/voom/operating-data";
 import { buildTodayMetrics } from "@/lib/voom/today-metrics";
 import { buildTodayView } from "@/lib/voom/today-view";
 import { homeNeedsYou } from "@/lib/voom/home-attention";
-import { loadCampaignReviews } from "@/lib/voom/updates";
-import { countCampaignItemsToReview } from "@/lib/campaign/review-counts";
+import { readCampaignReviews } from "@/lib/campaign/review-counts";
 import { loadTodayScheduledItems } from "@/lib/voom/today-schedule";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
@@ -24,12 +23,10 @@ import { readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 export const dynamic = "force-dynamic";
 
 /** Null when it could not be read, so Home never claims nothing is waiting. */
-async function readCampaignReviews() {
+async function campaignsToReview() {
   try {
     const user = await getCurrentUser();
-    if (!user) return null;
-    const admin = createAdminClient();
-    return await loadCampaignReviews(admin, user.id, (ids) => countCampaignItemsToReview(admin, user.id, ids));
+    return user ? await readCampaignReviews(createAdminClient(), user.id) : null;
   } catch {
     return null;
   }
@@ -44,7 +41,7 @@ async function readCampaignReviews() {
  */
 export default async function TodayPage() {
   // Started with Home's first reads, so showing campaigns adds no waiting.
-  const campaignReviewsRead = readCampaignReviews();
+  const campaignReviewsRead = campaignsToReview();
   const data = await getOperatingData();
   if (!data) return null;
 

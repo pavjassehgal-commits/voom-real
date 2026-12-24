@@ -2,9 +2,25 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { postOnceTikTokDraftStates } from "@/lib/postonce/in-flight";
+import { loadCampaignReviews, type CampaignReview } from "@/lib/voom/updates";
 import { deriveActionState, type ActionFacts } from "./status";
 
 type Row = Record<string, unknown>;
+
+const ACTION_COLUMNS = "campaign_id,channel,status,scheduled_for,draft_id,email_campaign_id";
+/** One read's row limit. A full page may be cut short, so it is never counted from. */
+const PAGE = 1000;
+
+/**
+ * Campaigns waiting for the owner, for Home and the bell. The list and its
+ * items are read at the same time: one round trip less than asking for the
+ * items afterwards, which is what kept Home waiting.
+ */
+export async function readCampaignReviews(admin: SupabaseClient, ownerId: string): Promise<CampaignReview[]> {
+  const early = Promise.resolve(admin.from("voom_campaign_actions").select(ACTION_COLUMNS).eq("owner_user_id", ownerId).limit(PAGE))
+    .then(({ data, error }) => (error || !data || data.length >= PAGE ? null : (data as Row[])), () => null);
+  return loadCampaignReviews(admin, ownerId, async (ids) => countCampaignItemsToReview(admin, ownerId, ids, await early));
+}
 
 /**
  * How many posts and emails wait for the owner in each campaign, using the
@@ -13,7 +29,7 @@ type Row = Record<string, unknown>;
  * view also loads every post's picture, which a count never needs.
  * Throws when anything can't be read: a missing number is never shown as 0.
  */
-export async function countCampaignItemsToReview(admin: SupabaseClient, ownerId: string, campaignIds: string[]): Promise<Map<string, number>> {
+export async function countCampaignItemsToReview(admin: SupabaseClient, ownerId: string, campaignIds: string[], known: Row[] | null = null): Promise<Map<string, number>> {
   const counts = new Map(campaignIds.map((id) => [id, 0]));
   if (campaignIds.length === 0) return counts;
   const rows = async (query: PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> => {
@@ -21,7 +37,7 @@ export async function countCampaignItemsToReview(admin: SupabaseClient, ownerId:
     if (error) throw new Error("campaign_review_counts_read_failed");
     return (data ?? []) as Row[];
   };
-  const actions = await rows(admin.from("voom_campaign_actions").select("campaign_id,channel,status,scheduled_for,draft_id,email_campaign_id")
+  const actions = known?.filter((row) => counts.has(String(row.campaign_id))) ?? await rows(admin.from("voom_campaign_actions").select(ACTION_COLUMNS)
     .eq("owner_user_id", ownerId).in("campaign_id", campaignIds));
   const emails = actions.flatMap((action) => action.email_campaign_id ? [String(action.email_campaign_id)] : []);
   const drafts = actions.flatMap((action) => action.draft_id ? [String(action.draft_id)] : []);
