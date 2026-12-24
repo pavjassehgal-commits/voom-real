@@ -17,11 +17,23 @@ import { loadBrandKitHistory } from "@/lib/brand/read";
 import { brandHubValues } from "@/lib/brand/sections";
 import { teachMaraChecklist, type TeachMaraChecklist } from "@/lib/voom/teach-mara";
 import { greetingName } from "@/lib/voom/greeting-name";
-import { getProfileRecord } from "@/lib/voom/server-data";
+import { getCurrentUser, getProfileRecord } from "@/lib/voom/server-data";
 import { isPostOnceTikTokAvailable } from "@/lib/postonce/config";
 import { readPostOnceTikTokSummary } from "@/lib/postonce/in-flight";
 
 export const dynamic = "force-dynamic";
+
+/** Null when it could not be read, so Home never claims nothing is waiting. */
+async function readCampaignReviews() {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return null;
+    const admin = createAdminClient();
+    return await loadCampaignReviews(admin, user.id, (id) => readAutomatedCampaign(admin, user.id, id));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Today is deliberately a read-only projection over Voom's existing truth:
@@ -31,6 +43,8 @@ export const dynamic = "force-dynamic";
  * scheduling, performance or connection data.
  */
 export default async function TodayPage() {
+  // Started with Home's first reads, so showing campaigns adds no waiting.
+  const campaignReviewsRead = readCampaignReviews();
   const data = await getOperatingData();
   if (!data) return null;
 
@@ -42,7 +56,7 @@ export default async function TodayPage() {
     loadTodayScheduledItems(createAdminClient(), data.user.id, data.snapshot.today, data.snapshot.timeZone),
     readTeachMara(data.user.id),
     getProfileRecord().catch(() => null),
-    loadCampaignReviews(createAdminClient(), data.user.id, (id) => readAutomatedCampaign(createAdminClient(), data.user.id, id)).catch(() => null),
+    campaignReviewsRead,
   ]);
   const view = buildTodayView(data.snapshot, data.summary, data.coordinator, scheduledItems);
   const displayName = greetingName(profile?.display_name, data.user.email);
