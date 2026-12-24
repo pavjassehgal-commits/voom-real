@@ -328,10 +328,10 @@ test("4b. the Automations page passes the saved mode and the saved plan, and kee
   // locks the modes a plan does not include (Free = Manual only, Pro adds
   // Assisted, Max adds Autopilot) — and it is normalised server-side, never
   // trusted from the client.
-  assert.match(page, /<AutomationMode describe initial=\{normalizeAutomationMode\(data\.business\.automation_level\)\} confirmed=\{automationModeConfirmed\(data\.business\.automation_level\)\} plan=\{planId\} \/>/);
+  assert.match(page, /<AutomationMode starterEligible=\{data\.business\.starter_trial_eligible\} describe initial=\{normalizeAutomationMode\(data\.business\.automation_level\)\} confirmed=\{automationModeConfirmed\(data\.business\.automation_level\)\} plan=\{planId\} \/>/);
   assert.match(page, /const planId = normalizePlan\(/);
   const control = await read("components/voom/operating/AutomationMode.tsx");
-  assert.match(control, /planConfig\.allowedModes\.includes\(value\)/, "the control locks modes from the shared plan config");
+  assert.match(control, /return canUseAutomationMode\(plan,\s*value,\s*starterEligible\);/, "the control locks modes with the same rule the server enforces");
   assert.match(control, /disabled=\{busy \|\| !allowed\}/, "a mode the plan does not include cannot be selected");
   // The old hard-coded card is gone.
   assert.doesNotMatch(page, /<Mode\b/, "the static Mode card helper is removed");
@@ -355,6 +355,6 @@ test("4c. Today keeps the compact control without the descriptive cards", async 
   // real plan (it previously defaulted to Free and locked Assisted for everyone).
   assert.match(today, /automationModeConfirmed=\{automationModeConfirmed\(data\.business\.automation_level\)\}/);
   assert.match(today, /automationPlan=\{normalizePlan\(/);
-  assert.match(dashboard, /<AutomationMode compact showPlanSummary=\{false\} initial=\{automationMode\} confirmed=\{automationModeConfirmed\} plan=\{automationPlan\} \/>/);
+  assert.match(dashboard, /<AutomationMode starterEligible=\{starterEligible\} compact showPlanSummary=\{false\} initial=\{automationMode\} confirmed=\{automationModeConfirmed\} plan=\{automationPlan\} \/>/);
   assert.doesNotMatch(today + dashboard, /describe/, "the Today control stays compact");
 });

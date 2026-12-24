@@ -72,6 +72,19 @@ test("every cron worker uses the constant-time Bearer check", async () => {
       assert.match(source, /from "@\/lib\/instagram\/token-renewal-cron"/, name);
       source += readFileSync(new URL("../lib/instagram/token-renewal-cron.ts", import.meta.url), "utf8");
     }
+    if (/handleLinkedInCron\(request, \{/.test(source)) {
+      assert.match(source, /from "@\/lib\/linkedin\/cron"/, name);
+      assert.match(source, /secret: process\.env\.CRON_SECRET,/, name);
+      const handler = readFileSync(new URL("../lib/linkedin/cron.ts", import.meta.url), "utf8");
+      // The shared handler refuses a missing secret and a wrong bearer before it runs anything.
+      assert.match(handler, /if \(!deps\.secret\) return json\([^;]*503\);\s*if \(!bearerMatches\(request, deps\.secret\)\) return json\([^;]*401\);\s*try \{ return json\(await deps\.run\(\)\)/, name);
+      source += handler.replaceAll("deps.secret", "secret");
+    }
+    if (/bearerMatches\(request, process\.env\.CRON_SECRET\)/.test(source)) {
+      // Same check written inline: a missing secret refuses too, before anything else runs.
+      assert.match(source, /export async function GET\(request: Request\) \{\s*if \(!process\.env\.CRON_SECRET \|\| !bearerMatches\(request, process\.env\.CRON_SECRET\)\)\s*return Response\.json\([^;]*status: 401/, name);
+      source = source.replaceAll("process.env.CRON_SECRET", "secret");
+    }
     assert.match(source, /bearerMatches\(request, secret\)/, name);
     assert.doesNotMatch(source, /headers\.get\("authorization"\)/, name);
   }

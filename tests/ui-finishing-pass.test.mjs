@@ -46,9 +46,14 @@ test("the route skeleton uses the real card frame and PageHeader rhythm, with no
 });
 
 test("four-card stat rows sit two per row on phones", async () => {
-  for (const path of ["components/voom/content/ContentLibrary.tsx", "components/voom/mara/MaraOverview.tsx", "app/app/(shell)/automations/page.tsx", "components/voom/operating/PlanWorkspace.tsx"]) {
+  for (const path of ["components/voom/content/ContentLibrary.tsx", "components/voom/mara/MaraOverview.tsx", "app/app/(shell)/automations/page.tsx"]) {
     assert.match(await read(path), /mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4/, path);
   }
+  // The Plan replaced its four cards with one row of status counts: it must wrap on a phone and stay easy to press.
+  const summary = (await read("components/voom/operating/PlanAgenda.tsx")).split("export function PlanSummary")[1].split("export function PlanAgenda")[0];
+  assert.match(summary, /data-plan-summary="" className="[^"]*\bmin-w-0 flex-wrap\b/);
+  assert.match(summary, /"flex min-h-14 min-w-\[66px\] flex-1 [^"]*sm:min-h-11/, "at least 56px tall on phones, 44px above");
+  assert.doesNotMatch(await read("components/voom/operating/PlanWorkspace.tsx"), /<StatCard\b/, "no stat cards to stack on the Plan");
   const ui = await read("components/voom/redesign/ui.tsx");
   assert.match(ui, /voom-card flex min-w-0 flex-col items-start gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5/, "stacked tile on phones, side-by-side from sm");
 });

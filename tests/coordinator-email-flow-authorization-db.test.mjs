@@ -11,7 +11,8 @@ const OWNER = "7b1d2c3e-0000-4000-8000-000000000072";
 
 async function db(business) {
   const { db: pg } = await createSupabaseLite();
-  await pg.query("insert into auth.users(id) values ($1)", [OWNER]);
+  // An account from before the starter trial (0087) keeps the mode it saved; a new one defaults to Assisted.
+  await pg.query("insert into auth.users(id, created_at) values ($1, $2)", [OWNER, business.isNew ? new Date().toISOString() : "2026-01-01T00:00:00Z"]);
   await pg.query("insert into public.businesses(owner_user_id, brand_name, plan, automation_level, automation_paused_at) values ($1, 'Owner', $2, $3, $4)",
     [OWNER, business.plan, business.level, business.paused ?? null]);
   return pg;
@@ -30,6 +31,8 @@ for (const [label, business, allowed] of [
   ["Manual", { plan: "max", level: "manual" }, false],
   ["an unconfirmed onboarding answer", { plan: "max", level: "MARA drafts, I approve" }, false],
   ["no mode", { plan: "max", level: null }, false],
+  ["a new account whose missing mode defaulted to Assisted on Max", { plan: "max", level: null, isNew: true }, true],
+  ["a new Free account on the starter trial (email is not part of it)", { plan: "free", level: null, isNew: true }, false],
   ["paused Max Autopilot", { plan: "max", level: "autopilot", paused: "2026-10-31T00:00:00Z" }, false],
 ]) {
   test(`coordinator flow write for ${label}: ${allowed ? "allowed" : "refused"}`, async () => {

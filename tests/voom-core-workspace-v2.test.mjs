@@ -384,11 +384,21 @@ test("the mobile shell survives the redesign: navigation stays and content is no
 
 test("Marketing Plan shows the real horizon, the real mix and the connection truth", async (t) => {
   const [result] = (await measured([
-    { name: "plan", html: documents.get("plan"), width: 1280, height: 900, onDocumentStart: startFor("plan") },
+    { name: "plan", html: documents.get("plan"), width: 1280, height: 900, onDocumentStart: startFor("plan"), evaluate: `(async () => {
+      for (let i = 0; i < 60 && !document.body.innerText.includes("Next 7 days"); i++) await new Promise((r) => setTimeout(r, 50));
+      const summary = [...document.querySelectorAll("details > summary")].find((el) => el.textContent.includes("Channels, frequency and plan details"));
+      const closed = document.body.innerText;
+      summary.click();
+      await new Promise((r) => setTimeout(r, 100));
+      return { closed, details: summary.parentElement.innerText };
+    })()` },
   ])) ?? [];
   if (!result) return t.skip("no Chromium available for a rendered workspace measurement");
+  assert.equal(result.evaluateError, null);
 
-  const text = result.bodyText;
+  // What the page says at once, and what its "Channels, frequency and plan details" section says when opened.
+  const text = result.evaluate.closed;
+  const { details } = result.evaluate;
   // The rolling horizon, annotated from the authoritative reads.
   assert.match(text, /Next 7 days/, "the current rolling horizon is stated");
   // Each planned day, its channel and its native format.
@@ -401,9 +411,12 @@ test("Marketing Plan shows the real horizon, the real mix and the connection tru
   assert.match(text, /Missed/);
   // Uncovered dates come from the coordinator, and connection limits are stated.
   assert.match(text, /open day/, "the coordinator's uncovered dates are surfaced");
-  assert.match(text, /not connected/, "an unconnected channel is never implied to be publishable");
+  assert.match(text, /0\/3 channels connected/, "the connection truth is visible without opening anything");
+  assert.match(details, /not connected/, "an unconnected channel is never implied to be publishable");
+  assert.match(details, /cannot publish until you connect/);
+  assert.match(details, /Approved items are never queued for a provider that is not connected\./);
   // Email keeps its own cadence and never fills a social slot (shown to owners who use Campaigns).
-  assert.match(text, /Email keeps its own cadence/);
+  assert.match(text + details, /Email keeps its own cadence/);
 });
 
 test("Approvals answers only what needs a decision — and celebrates an empty queue", async (t) => {

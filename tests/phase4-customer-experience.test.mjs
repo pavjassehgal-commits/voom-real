@@ -309,8 +309,17 @@ test("Phase 4 (H/J/K): Connections short-circuits PostOnce, Results links to con
   assert.match(perf, /href="\/app\/library"/);
 
   const modal = read("components/voom/ui/Modal.tsx");
-  assert.match(modal, /document\.body\.style\.overflow = "hidden"/);
-  assert.match(modal, /\[data-escape-close='false'\]/);
+  // Every dialog shares one boundary: it locks the page behind it and honours "Escape must not discard".
+  // (Behaviour: phase4b-scroll-lock and phase4c-dialog-boundary-browser.)
+  assert.match(modal, /<DialogBoundary\b/);
+  assert.match(modal, /data-escape-close=\{escapeToClose \? undefined : "false"\}/);
+  const boundary = read("lib/voom/dialog-boundary.tsx");
+  assert.match(boundary, /lockScroll \? acquirePageScrollLock\(doc\) : \(\) => \{\}/);
+  assert.match(boundary, /lockScroll = true/, "locking is the default");
+  assert.match(boundary, /if \(config\.escapeToClose === false \|\| root\.querySelector\("\[data-escape-close='false'\]"\)\) return;/);
+  const lock = read("lib/voom/scroll-lock.ts");
+  assert.match(lock, /body\.style\.overflow = "hidden"/);
+  assert.match(lock, /target\.documentElement\.style\.overflow = "hidden"/);
 
   assert.match(read("components/voom/shell/AppShell.tsx"), /href="#main-content"/);
   assert.match(read("components/voom/shell/AppShell.tsx"), /id="main-content"/);
@@ -410,8 +419,9 @@ test("Phase 4 (I): readPostOnceTikTokSummary & hasPostOnceTikTokRelease scope to
 });
 
 test("Phase 4 (E/K/L): Modal backdrop never bypasses disabled close button; Sidebar avoids double-fetch/clobber; editors lock uncertain states", () => {
-  const modal = read("components/voom/ui/Modal.tsx");
-  assert.match(modal, /if \(dialog\?\.querySelector\("\[data-escape-close='false'\]"\)\) \{[\s\S]{0,260}if \(closeButton\) closeButton\.click\(\);[\s\S]{0,160}return;\s*\}/);
+  assert.match(read("components/voom/ui/Modal.tsx"), /<DialogBoundary\b/);
+  // A protected editor only ever closes through its own enabled Close button; a disabled one means nothing happens.
+  assert.match(read("lib/voom/dialog-boundary.tsx"), /if \(root\.querySelector\("\[data-escape-close='false'\]"\)\) \{\s*root\.querySelector<HTMLButtonElement>\("\[data-modal-close\]:not\(\[disabled\]\)"\)\?\.click\(\);\s*return;\s*\}\s*onRequestClose\?\.\(\);/);
 
   const sidebar = read("components/voom/shell/Sidebar.tsx");
   assert.match(sidebar, /if \(channelInFlight \|\| !channelOwner\) return;/);

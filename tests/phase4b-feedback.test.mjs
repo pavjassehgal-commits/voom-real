@@ -69,7 +69,7 @@ test('every waiting surface is wired: image, copy, video, plan, schedule, upload
   // Post editor: image veil during MARA, copy line under Caption, save/approve line in the foot.
   assert.match(postEditorSource, /busy === "mara" \? <BusyVeil set="image" \/>/, 'image generation gets the blur veil');
   assert.match(postEditorSource, /busy === "suggest" \? <WaitingMessage set="copy"/, 'caption suggestions get the waiting line');
-  assert.match(postEditorSource, /busy === "save" \|\| busy === "approve" \? <WaitingMessage set="save"/, 'save/approve gets the waiting line');
+  assert.match(postEditorSource, /!confirmDelete && \(busy === "save" \|\| busy === "approve"\) \? <WaitingMessage set="save"/, 'save/approve gets the waiting line');
   // Video: phase-driven waiting copy alongside the honest static facts (kept verbatim).
   assert.match(generationPanelSource, /waitingMessages \? <WaitingMessage messages=\{waitingMessages\}/, 'video generation shows the waiting line');
   assert.match(generationPanelSource, /There is no simulated progress/, 'the no-simulated-progress doctrine stays');

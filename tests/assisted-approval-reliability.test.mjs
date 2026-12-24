@@ -81,7 +81,7 @@ test("Manual scheduled work and explicit planning-only runs create no approval",
 
 test("approval creation re-checks owner mode, pause and subscription at the final boundary", async () => {
   const source = await readFile(new URL("lib/voom/workflow/service.ts", ROOT), "utf8");
-  assert.match(source, /async requestApproval\(item\)[\s\S]*assertAutonomousWorkAllowed\(admin, context\.ownerId, context\.mode\)[\s\S]*ensureApprovalAction/);
+  assert.match(source, /async requestApproval\(item\)[\s\S]*assertAutonomousWorkAllowed\(admin, context\.ownerId, context\.mode, true\);\s*await ensureApprovalAction\(/);
   const safety = await readFile(new URL("lib/voom/automation-safety.ts", ROOT), "utf8");
   assert.match(safety, /automation_paused_at/);
   assert.match(safety, /mode !== requiredMode/);

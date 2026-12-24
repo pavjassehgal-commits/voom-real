@@ -596,6 +596,21 @@ test("no test executes a provider, so no real paid generation runs in the suite"
       assert.match(source, /registerHooks/);
       assert.match(source, /globalThis\.fetch=async\(url,options\)=>\{\s*const u=new URL\(url\);assert\.equal\(u\.hostname,'storage\.invalid','No external\/provider calls allowed'\)/);
       assert.doesNotMatch(source, /import\([^)]*(media\/provider|lib\/media"|generate\/route)/);
+    } else if (name === "tiktok-resumable-upload.test.mjs") {
+      // Direct-to-storage TikTok upload route: synthetic database, and its only
+      // HTTP target is the synthetic storage.invalid host.
+      assert.match(source, /registerHooks/);
+      assert.match(source, /createSupabaseLite\(\)/);
+      assert.match(source, /globalThis\.fetch=async\(url,options\)=>\{\s*const u=new URL\(url\);assert\.equal\(u\.hostname,'storage\.invalid','No external\/provider calls allowed'\)/);
+      assert.doesNotMatch(source, /import\([^)]*(media\/provider|lib\/media["']|generate\/route)/);
+    } else if (/from "\.\/helpers\/customer-stress-app\.mjs"/.test(source)) {
+      // Real routes on a synthetic database: the shared harness swaps the paid
+      // provider for a counting stand-in in every module and forbids all HTTP.
+      const harness = await read("tests/helpers/customer-stress-app.mjs");
+      assert.match(harness, /"@\/lib\/media": `[^`]*createMediaProvider\(\)\{return globalThis\.__stress\.provider;\}`/);
+      assert.match(harness, /globalThis\.fetch = async \(\) => \{ throw new Error\("External HTTP forbidden in customer stress tests"\); \};/);
+      assert.doesNotMatch(source, /import\([^)]*(media\/provider|lib\/media["'])/);
+      assert.doesNotMatch(source, /globalThis\.fetch\s*=/, `${name} must not lift the harness's HTTP ban`);
     } else {
       assert.doesNotMatch(source, /import\([^)]*(media\/provider|lib\/media"|api\/posts|generate\/route)/, `${name} must not import a provider or route`);
     }

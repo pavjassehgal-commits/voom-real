@@ -272,8 +272,12 @@ test("onboarding mode is the same component without History or operations, endin
 
 test("Brand is reachable from the Primary navigation with a path, a title and a server page", async () => {
   const nav = await read("components/voom/shell/nav.ts");
-  // Since the 2026-11-01 merge with main the shell is the redesign: Today uses its "house" icon and the first group is "Workspace".
-  assert.match(nav, /\{ id: "today", n: "Today", i: "house" \},\s*\{ id: "brand", n: "Brand", i: "heart" \}/, "right after Today in the Workspace group");
+  // The blueprint menu: six primary destinations, Brand last; on a phone Brand lives in the drawer, which shows the full menu.
+  const { PRIMARY_NAV, MOBILE_NAV, navFor } = await import("../components/voom/shell/nav.ts");
+  assert.deepEqual(PRIMARY_NAV.map((item) => item.id), ["home", "plan", "studio", "library", "results", "brand"]);
+  assert.deepEqual(PRIMARY_NAV.at(-1), { id: "brand", n: "Brand", i: "heart" });
+  assert.ok(navFor().flatMap((group) => group.items).some((item) => item.id === "brand"), "in the menu for an owner with no other usage");
+  assert.deepEqual(PRIMARY_NAV.filter((item) => !MOBILE_NAV.includes(item)).map((item) => item.id), ["brand"], "only Brand leaves the phone tabs");
   assert.match(nav, /brand: "Brand"/);
   const store = await read("lib/voom/store.tsx");
   assert.match(store, /brand: "\/app\/brand"/);

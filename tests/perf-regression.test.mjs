@@ -255,7 +255,10 @@ test("sidebar and bottom bar navigate with prefetching Next links", async () => 
     assert.match(source, /prefetch/, `${name} links must prefetch`);
     assert.doesNotMatch(source, /window\.location\.(assign|href)|location\.replace/, `${name} must not hard-navigate`);
   }
-  assert.doesNotMatch(topbar + sidebar + bottom, /window\.location\.(assign|href)/, "shell navigation must not hard-navigate");
+  // One deliberate exception: signing out loads a fresh page so nothing of the old account stays in memory.
+  const SIGN_OUT = "await signOutAcrossTabs(logoutAction, ownerId, href => window.location.assign(href));";
+  assert.equal(topbar.split(SIGN_OUT).length - 1, 1, "sign-out is the only full page load");
+  assert.doesNotMatch(topbar.replace(SIGN_OUT, "") + sidebar + bottom, /window\.location\.(assign|href|replace)|location\.replace/, "shell navigation must not hard-navigate");
 });
 
 test("workspace screens do not hard-reload to move between app routes", async () => {

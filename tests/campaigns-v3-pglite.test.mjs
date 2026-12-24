@@ -776,6 +776,14 @@ test("an Instagram action stays editable until it is publishing, then locks", as
   );
   assert.equal(edited.content_source, "edited");
 
+  // Only an approved version may reach Instagram (0085), so the owner approves the edited words first.
+  await one(
+    `insert into public.post_draft_assets (owner_user_id, draft_id, storage_path, display_name, mime_type, byte_size)
+     values ($1::uuid, $2::uuid, $1::text || '/post-assets/' || $2::text || '.png', 'visual.png', 'image/png', 1024)`,
+    [OWNER_A, action.draft_id],
+  );
+  const { content_version: version } = await one("select content_version from public.mara_drafts where id = $1", [action.draft_id]);
+  await one("select public.approve_reviewed_post($1, $2, $3, 'user')", [OWNER_A, action.draft_id, version]);
   // A real queue row that Meta owns makes the action immutable.
   await one(
     `insert into public.instagram_publish_queue

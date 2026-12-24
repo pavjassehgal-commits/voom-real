@@ -29,6 +29,9 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 } });
 
+// Nothing in these suites may reach the network, whatever a route tries.
+globalThis.fetch = async () => { throw new Error("External HTTP forbidden in customer stress tests"); };
+
 /** app.fail(kind, name) returning true makes that one database call fail. */
 export async function startStressApp(existing) {
   // The native concurrency script passes a pool of real PostgreSQL connections.

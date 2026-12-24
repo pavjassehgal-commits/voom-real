@@ -173,7 +173,9 @@ test("API and UI wire the authoritative lifecycle contract and exact user guidan
   assert.match(workspaceSource, /Your marketing plan is already up to date/);
   assert.match(workspaceSource, /You have complete marketing coverage/);
   assert.match(workspaceSource, /Your plan is ready ✓/);
-  assert.match(workspaceSource, /Choose your marketing channels/);
+  assert.match(workspaceSource, /if \(!input\.selectedChannels\) return \{ state: "setup", action: "settings", description: "Choose where you want to post to get started\." \};/);
+  assert.match(workspaceSource, /<Link href="\/app\/settings" data-plan-primary=""[^\n]*Choose channels<\/Link>/, "the main action opens channel settings");
+  assert.match(workspaceSource, /Nothing was planned: no social channel is selected/);
   assert.match(workspaceSource, /We couldn't replenish your plan/);
   assert.match(workspaceSource, /Your existing plan hasn't been changed\. Try again\./);
 });

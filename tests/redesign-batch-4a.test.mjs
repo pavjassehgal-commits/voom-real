@@ -80,8 +80,9 @@ test("setup keeps the real save path, validation and the completed-account redir
 
 test("public screens stay light and scoped; the workspace shell is untouched", async () => {
   const css = await read("app/globals.css");
-  assert.match(css, /\.voom-shell,\n\.voom-public \{/);
-  assert.match(css, /:root\[data-theme="dark"\] \.voom-shell \{/);
+  // The shared tokens apply to the shell, the public screens and the dialogs drawn outside both.
+  assert.match(css.replace(/\/\*[\s\S]*?\*\//g, ""), /\.voom-shell,\s*\.voom-public,\s*\.voom-portal \{/);
+  assert.match(css, /:root\[data-theme="dark"\] \.voom-shell,\s*:root\[data-theme="dark"\] \.voom-portal \{/);
   assert.doesNotMatch(css, /\[data-theme="dark"\] \.voom-public/, "no dark design exists for these screens");
   // Setup artwork: native-resolution crops of the reference panels (no stretched full-panel backgrounds).
   for (const art of ["voice", "mara", "audience", "business", "budget"]) {

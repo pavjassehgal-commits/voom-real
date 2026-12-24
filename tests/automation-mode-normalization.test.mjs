@@ -191,7 +191,7 @@ test("authorization boundaries: a legacy or unset value can never pass an Autopi
 
 test("the Marketing Plan read model and MARA's context use the same reading, never the raw answer", async () => {
   const readModel = await read("lib/voom/workflow/read.ts");
-  assert.match(readModel, /const mode = effectiveAutomationMode\(business\?\.automation_level, planId\);/, "the plan shows the mode it can actually run with");
+  assert.match(readModel, /const mode = effectiveAutomationMode\(business\?\.automation_level, planId, planId === "free" && business\?\.automation_level === "assisted" \? \(await loadStarterCreditState\(admin,\s*ownerId\)\)\.eligible : false\);/, "the plan shows the mode it can actually run with");
   assert.doesNotMatch(readModel, /: "assisted";/, "no private copy of the old unknown-means-Assisted rule");
   const { buildMaraSystemPrompt } = await import("../lib/mara/prompt.ts");
   const business = {
@@ -208,7 +208,7 @@ test("confirming through PATCH /api/automation-mode is owner-scoped, plan-checke
   assert.match(route, /const user = await getCurrentUser\(\);\s*if \(!user\) return Response\.json\(\{ error: "Please log in again\." \}, \{ status: 401 \}\);/, "signed-in owner only");
   assert.match(route, /\.eq\("owner_user_id", user\.id\)\.maybeSingle\(\)/, "reads only the caller's own business");
   assert.match(route, /\.update\(\{ automation_level: parsed\.data\.mode \}\)\.eq\("owner_user_id", user\.id\)/, "writes only the caller's own business");
-  assert.match(route, /if \(!canUseAutomationMode\(plan, parsed\.data\.mode\)\) \{\s*return Response\.json\(\{ error: "Your current plan doesn't include that automation mode\." \}, \{ status: 403 \}\);/);
+  assert.match(route, /if \(!canUseAutomationMode\(plan, parsed\.data\.mode,\s*starterEligible\)\) \{\s*return Response\.json\(\{ error: "Your current plan doesn't include that automation mode\." \}, \{ status: 403 \}\);/);
   assert.match(route, /createClient\(\) from|from "@\/utils\/supabase\/server"/, "uses the caller's session, so RLS and migration 0071 also apply");
   // A mode change never lifts a pause, never enables automatic paid media and never grants publish consent.
   assert.doesNotMatch(route, /automation_paused_at|allow_automatic_paid_media|publishing_permission/);
@@ -235,6 +235,12 @@ test("Free/Pro/Max: the mode automation may run with is confirmed AND plan-cappe
     }
   }
   assert.equal(safety.effectiveAutomationMode("autopilot", null), "manual", "an unknown plan is Free");
+  // The starter trial opens Assisted for an eligible Free account and nothing more: never Autopilot, never an unconfirmed answer.
+  assert.equal(safety.effectiveAutomationMode("assisted", "free", true), "assisted");
+  assert.equal(safety.effectiveAutomationMode("autopilot", "free", true), "assisted", "capped at Assisted");
+  assert.equal(safety.effectiveAutomationMode("manual", "free", true), "manual");
+  for (const raw of [...Object.keys(LEGACY), null, ""]) assert.equal(safety.effectiveAutomationMode(raw, "free", true), "manual");
+  assert.equal(safety.effectiveAutomationMode("autopilot", "pro", true), "assisted", "the trial never raises a paid plan");
   for (const raw of [...Object.keys(LEGACY), null, "nonsense"]) assert.equal(automation.confirmedAutomationMode(raw), "manual");
 });
 
@@ -244,13 +250,13 @@ test("every MARA automation entry point decides from the confirmed/effective mod
     read("lib/voom/workflow/read.ts"), read("lib/campaign/server.ts"), read("lib/email-flows/create.ts"),
   ]);
   assert.match(state, /const mode = effectiveAutomationMode\(/);
-  assert.match(workflow, /const mode = effectiveAutomationMode\(business\.automation_level, planId\);/);
-  assert.match(readModel, /const mode = effectiveAutomationMode\(business\?\.automation_level, planId\);/);
+  assert.match(workflow, /const mode = effectiveAutomationMode\(business\.automation_level, planId, planId === "free" && business\.automation_level === "assisted" \? \(await loadStarterCreditState\(admin,\s*input\.ownerId\)\)\.eligible : false\);/);
+  assert.match(readModel, /const mode = effectiveAutomationMode\(business\?\.automation_level, planId, planId === "free" && business\?\.automation_level === "assisted" \? \(await loadStarterCreditState\(admin,\s*ownerId\)\)\.eligible : false\);/);
   assert.equal((campaigns.match(/confirmedAutomationMode\(input\.mode/g) ?? []).length, 3);
   assert.equal((flows.match(/confirmedAutomationMode\(input\.mode/g) ?? []).length, 2);
   for (const source of [state, workflow, readModel, campaigns, flows]) assert.doesNotMatch(source, /normalizeAutomationMode\(/, "display normalizer is not used to decide automation");
   // The coordinator re-checks pause, confirmation and entitlement immediately before acting.
-  assert.match(coordinatorService, /await assertAutonomousWorkAllowed\(admin as AdminClient, ownerId, state\.mode\);/);
+  assert.match(coordinatorService, /await assertAutonomousWorkAllowed\(admin as AdminClient, ownerId, state\.mode, true\);/);
   assert.match(coordinatorService, /!authorizationBlock &&\s*evaluation\.gaps\.length > 0/);
   assert.match(coordinatorService, /!authorizationBlock &&\s*evaluation\.state\.emailState\.flowOpportunities\.length > 0/);
 });

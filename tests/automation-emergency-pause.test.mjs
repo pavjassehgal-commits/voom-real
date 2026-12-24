@@ -18,7 +18,11 @@ test("mode downgrade changes only future automation and preserves approved work"
 test("mode PATCH enforces the saved subscription entitlement server-side", async () => {
   const route = await read("app/api/automation-mode/route.ts");
   assert.match(route, /select\("automation_level,plan"\)/);
-  assert.match(route, /canUseAutomationMode\(plan, parsed\.data\.mode\)/);
+  assert.match(route, /if \(!canUseAutomationMode\(plan, parsed\.data\.mode,\s*starterEligible\)\)/);
+  // Starter eligibility comes from the server's own ledger read, only for Free + Assisted, and fails closed.
+  assert.match(route, /let starterEligible\s*=\s*false;\s*if\s*\(plan\s*===\s*'free' && parsed\.data\.mode\s*===\s*'assisted'\)/);
+  assert.match(route, /starterEligible\s*=\s*\(await loadStarterCreditState\(createAdminClient\(\),\s*user\.id\)\)\.eligible;\}\s*catch \{return Response\.json\([^;]*status:503/);
+  assert.doesNotMatch(route, /parsed\.data\.starter/, "the browser never states its own eligibility");
   assert.match(route, /status: 403/);
 });
 
