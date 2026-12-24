@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { sessionIsRevoked } from "./session-check";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -37,7 +38,17 @@ export async function updateSession(request: NextRequest) {
 
   // IMPORTANT: If you remove getClaims() and you use server-side rendering
   // with the Supabase client, your users may be randomly logged out.
-  await supabase.auth.getClaims();
+  const { data } = await supabase.auth.getClaims();
+  const sessionId = data?.claims?.session_id;
+  if (typeof sessionId === "string" && await sessionIsRevoked(sessionId, request.method, () => supabase.auth.getUser())) {
+    // Signed out elsewhere, password reset or account deleted: forget the cookie
+    // here and for everything after this proxy, which then sees a signed-out visitor.
+    const stale = request.cookies.getAll().filter(({ name }) => /^sb-[a-z0-9]+-auth-token(\.\d+)?$/.test(name));
+    stale.forEach(({ name }) => request.cookies.delete(name));
+    supabaseResponse = NextResponse.next({ request });
+    stale.forEach(({ name }) => supabaseResponse.cookies.set(name, "", { path: "/", maxAge: 0 }));
+    supabaseResponse.headers.set("Cache-Control", "private, no-store");
+  }
 
   // Route protection and redirects are not part of this phase.
 

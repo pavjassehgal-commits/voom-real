@@ -25,7 +25,7 @@ export async function signOutAcrossTabs(
 
 /** A different authenticated owner must never inherit an open workspace/editor. */
 export function watchAccountBoundary(
-  auth: { onAuthStateChange: (callback: (event: string, session: { user: { id: string } } | null) => void) => { data: { subscription: { unsubscribe: () => void } } } },
+  auth: { getSession?: () => Promise<{ data: { session: { user: { id: string } } | null }; error?: unknown }>; onAuthStateChange: (callback: (event: string, session: { user: { id: string } } | null) => void) => { data: { subscription: { unsubscribe: () => void } } } },
   expectedOwner: string,
   clearCounts: () => void,
   navigate: (href: string) => void,
@@ -47,8 +47,15 @@ export function watchAccountBoundary(
     if (event.data?.type === "SIGNED_OUT" && event.data.ownerId === expectedOwner) leave(null);
   };
   channel?.addEventListener("message", signedOut);
+  // Two windows side by side are both always visible, so signing in to another
+  // account in one is only noticed here when the owner comes back to this one.
+  const returned = () => {
+    void auth.getSession?.().then(({ data: current, error }) => { if (!error) leave(current.session); }, () => undefined);
+  };
+  if (typeof window !== "undefined") window.addEventListener?.("focus", returned);
   return () => {
     active = false;
+    if (typeof window !== "undefined") window.removeEventListener?.("focus", returned);
     channel?.removeEventListener("message", signedOut);
     channel?.close();
     data.subscription.unsubscribe();
