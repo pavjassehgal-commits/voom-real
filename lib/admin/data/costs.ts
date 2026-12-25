@@ -21,8 +21,8 @@ export type CostLine = {
   unavailable: number;
 };
 export type CostDay = CostLine;
-/** Work with no cost, by model: what was recorded about it instead. */
-export type UnpricedLine = { provider: string; model: string; operations: number; withTokens: number; inputTokens: number; outputTokens: number };
+/** Work with no cost, by model. */
+export type UnpricedLine = { provider: string; model: string; operations: number };
 export type CostReport = { window: ReportWindow; total: Avail<CostLine>; byCategory: Avail<CostLine[]>; byProvider: Avail<CostLine[]>; days: Avail<CostDay[]>; unpriced: Avail<UnpricedLine[]> };
 
 const CAP = 10000;
@@ -37,7 +37,7 @@ const nameOf = (value: unknown) => (typeof value === "string" && /^[A-Za-z0-9][A
 
 export async function getCostReport(source: AdminReportSource, window: ReportWindow): Promise<CostReport> {
   const rows = await rowsWithin(source, "ai_usage_operations",
-    ["category", "provider", "model", "status", "input_tokens", "output_tokens", "estimated_cost_usd", "observed_cost_usd", "confirmed_provider_charge_usd", "created_at"],
+    ["category", "provider", "model", "status", "estimated_cost_usd", "observed_cost_usd", "confirmed_provider_charge_usd", "created_at"],
     (query) => query.gte("created_at", window.since).lt("created_at", window.until), CAP);
   const report = mapAvail(rows, (value) => {
     const total = line("All AI work"), categories = new Map<string, CostLine>(), providers = new Map<string, CostLine>(), days = new Map<string, CostDay>(), unpriced = new Map<string, UnpricedLine>();
@@ -55,10 +55,8 @@ export async function getCostReport(source: AdminReportSource, window: ReportWin
       }
       if (actual === null && estimated === null) {
         const provider = nameOf(row.provider), model = nameOf(row.model), key = `${provider} ${model}`;
-        const entry = unpriced.get(key) ?? { provider, model, operations: 0, withTokens: 0, inputTokens: 0, outputTokens: 0 };
-        const input = amountOf(row.input_tokens), output = amountOf(row.output_tokens);
+        const entry = unpriced.get(key) ?? { provider, model, operations: 0 };
         entry.operations += 1;
-        if (input !== null && output !== null) { entry.withTokens += 1; entry.inputTokens += input; entry.outputTokens += output; }
         unpriced.set(key, entry);
       }
     }

@@ -121,6 +121,7 @@ export const REVIEWED_MIGRATIONS = {
   "0120_admin_invitations.sql": "a2d6846b4c055a8c2d664f288d131a0fff1d756acff070d7d164839b14fef4b0",
   "0121_admin_audit_denial_throttle.sql": "bfefe4f834ac54391e2ae329260b34c2f57309b3f07c1fffb247bc67ba57812a",
   "0122_admin_operator_and_worker_history.sql": "d36ac8c4782cb08a3d7ccca4cc3d960afc4862c01349d2e65b3159f1a5f0f753",
+  "0123_admin_team_read.sql": "248c442031a7f60791d762bab13c5c07e1766a900c3bddf646b148d8dc036c20",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

@@ -89,7 +89,7 @@ test("the page guard admits an operator and refuses a viewer, with no hour limit
 
 test("the page authorizes before it reads, and only operators see the link", () => {
   const src = readFileSync(new URL("../app/admin/(console)/team/page.tsx", import.meta.url), "utf8");
-  assert.ok(src.indexOf("await requireAdminConsole({ action: ADMIN_TEAM_SECTION.action, operatorOnly: true })") > 0);
+  assert.ok(src.indexOf("await requireAdminConsole({ action: \"admin.team.view\", operatorOnly: true })") > 0);
   assert.ok(src.indexOf("await requireAdminConsole(") < src.indexOf("await getTeamReport("));
   const nav = (role) => renderToStaticMarkup(h(AdminShell, { viewer: { role, mfaVerifiedAt: at(0) } }, "x"));
   assert.match(nav("operator"), /href="\/admin\/team"/);
@@ -203,7 +203,7 @@ test("without the migration the page says so instead of showing an empty team", 
 });
 
 test("the undo script removes exactly the two functions", async () => {
-  const sql = readFileSync(new URL("../supabase/proposed/0123_admin_team_read.rollback.sql", import.meta.url), "utf8").replace(/^(begin|commit);$/gm, "");
+  const sql = readFileSync(new URL("../supabase/rollbacks/0123_admin_team_read.sql", import.meta.url), "utf8").replace(/^(begin|commit);$/gm, "");
   await db.exec("begin");
   try { await db.exec(sql); assert.equal((await db.query("select 1 from pg_proc where proname in ('admin_team_report','admin_audit_history')")).rows.length, 0); } finally { await db.exec("rollback"); }
 });
@@ -220,7 +220,7 @@ test("each operation is actual, estimated or unavailable, and a missing price is
     await op(1, "groq", "openai/gpt-oss-120b", { in: 100, out: 40 }); await op(2, "groq", "openai/gpt-oss-120b", {}, "failed");
     let report = await getCostReport(source, reportWindow("7d", NOW));
     assert.deepEqual([report.total.value.actual, report.total.value.estimated, report.total.value.unavailable], [null, null, 2]);
-    assert.deepEqual(report.unpriced.value, [{ provider: "groq", model: "openai/gpt-oss-120b", operations: 2, withTokens: 1, inputTokens: 100, outputTokens: 40 }]);
+    assert.deepEqual(report.unpriced.value, [{ provider: "groq", model: "openai/gpt-oss-120b", operations: 2 }]);
     const plans = await getPlansReport(source, reportWindow("7d", NOW), NOW), html = renderToStaticMarkup(h(views.PlansView, { report: plans }));
     const costs = text(html.slice(html.indexOf("What AI work costs Voom"), html.indexOf("Past work is never priced")));
     assert.doesNotMatch(costs, /\$0/, "no invented zero"); assert.match(costs, /No provider charge has been recorded/); assert.match(costs, /Unknown, not free/);

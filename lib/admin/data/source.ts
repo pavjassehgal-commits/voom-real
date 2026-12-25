@@ -21,7 +21,7 @@ export const ADMIN_REPORT_COLUMNS = {
   voom_credit_ledger: ["owner_user_id", "generation_id", "status", "source", "credits", "media_type", "created_at"],
   voom_admin_billing_changes: ["target_user_id", "plan_before", "plan_after", "bonus_credits", "reason", "operator_label", "applied_at"],
   credit_reconciliation_tasks: ["status", "action", "attempt_count", "last_error_code", "created_at", "updated_at"],
-  ai_usage_operations: ["category", "provider", "model", "status", "input_tokens", "output_tokens", "estimated_cost_usd", "observed_cost_usd", "confirmed_provider_charge_usd", "created_at"],
+  ai_usage_operations: ["category", "provider", "model", "status", "estimated_cost_usd", "observed_cost_usd", "confirmed_provider_charge_usd", "created_at"],
   mara_drafts: ["owner_user_id", "status", "created_at"],
   mara_media_generations: ["id", "owner_user_id", "provider_status", "workflow_atomic_attachment", "media_type", "status", "provider", "attempt_count", "error_code", "created_at", "started_at", "completed_at", "updated_at"],
   mara_tool_runs: ["tool_name", "status", "started_at", "completed_at"],

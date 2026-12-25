@@ -561,10 +561,10 @@ function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
       {unpriced.state === "ok" ? (
         <DataTable
           caption="Work without a cost"
-          columns={[{ label: "Model" }, { label: "Operations", numeric: true }, { label: "With token counts", numeric: true }, { label: "Tokens in", numeric: true }, { label: "Tokens out", numeric: true }]}
+          columns={[{ label: "Model" }, { label: "Operations", numeric: true }]}
           rows={unpriced.value.map((entry) => [
             <span key="m">{entry.model}<span className="adm-cell-sub">{humanize(entry.provider)}</span></span>,
-            fmtNumber(entry.operations), fmtNumber(entry.withTokens), entry.withTokens ? fmtNumber(entry.inputTokens) : "—", entry.withTokens ? fmtNumber(entry.outputTokens) : "—",
+            fmtNumber(entry.operations),
           ])}
           empty="Every operation in this window has a cost."
         />

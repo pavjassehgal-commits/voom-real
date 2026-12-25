@@ -1019,7 +1019,7 @@ function adminRouteFiles() {
 test("every admin page and layout authorizes before rendering anything", () => {
   const files = adminRouteFiles().filter((file) => /\/(page|layout)\.tsx$/.test(file));
   const consoleFiles = files.filter((file) => file.includes("(console)"));
-  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 7, "six console sections and the account page");
+  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 8, "six console sections, the account page and the operators-only team page");
   for (const file of files) {
     const src = readFileSync(path.join(ROOT, file), "utf8");
     const body = src.slice(src.indexOf("export default async function"));
@@ -1035,8 +1035,10 @@ test("every admin page and layout authorizes before rendering anything", () => {
     }
   }
   const sectionPages = consoleFiles.filter((file) => file.endsWith("page.tsx"));
-  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action|action: "admin\.(account)\.view"/)?.slice(1).find(Boolean));
-  assert.deepEqual(actions.sort(), ["account", "health", "mara", "overview", "plans", "publishing", "users"], "each page audits its own section action");
+  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action|action: "admin\.(account|team)\.view"/)?.slice(1).find(Boolean));
+  assert.deepEqual(actions.sort(), ["account", "health", "mara", "overview", "plans", "publishing", "team", "users"], "each page audits its own section action");
+  const team = readFileSync(path.join(ROOT, consoleFiles.find((file) => file.endsWith("team/page.tsx"))), "utf8");
+  assert.match(team, /await requireAdminConsole\(\{ action: "admin\.team\.view", operatorOnly: true \}\)/, "who the administrators are is for operators only");
 });
 
 test("every admin Server Action re-authorizes as its first step", () => {
