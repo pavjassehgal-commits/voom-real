@@ -1,5 +1,6 @@
 import "server-only";
 import type { MediaConfig } from "./config";
+import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
 import { parseProviderDiagnostic } from "./diagnostic";
 import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaProvider } from "./types";
 
@@ -119,8 +120,14 @@ class OpenRouterMediaProvider implements MediaProvider {
         aspect_ratio: input.aspectRatio,
       }),
     });
-    const image = findOpenRouterOutputImage(body);
-    return decodeMedia(image.data, image.mimeType);
+    const reportedCostUsd = providerReportedCostUsd(body.usage);
+    try {
+      const image = findOpenRouterOutputImage(body);
+      return { ...decodeMedia(image.data, image.mimeType), reportedCostUsd };
+    } catch (reason) {
+      // An answer without a usable picture may still have been charged for.
+      throw reason instanceof MediaError ? new MediaError(reason.code, reason.diagnostic, { reportedCostUsd }) : reason;
+    }
   }
 
   async generateVideo(): Promise<GeneratedMedia> {

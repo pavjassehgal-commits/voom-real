@@ -66,6 +66,24 @@ export function createUsageRecorder(admin?: SupabaseClient): UsageRecorder {
   };
 }
 
+/**
+ * Adds the amount a provider stated after the work was already recorded (0124).
+ * False means there is no such attempt yet, so the caller may record it whole.
+ */
+export async function recordReportedCost(admin: SupabaseClient, input: {
+  ownerId: string; operationKey: string; attemptNumber: number; costUsd: number; providerRequestId?: string | null;
+}): Promise<boolean> {
+  const { data, error } = await admin.rpc("record_ai_provider_reported_cost", {
+    p_owner_user_id: input.ownerId,
+    p_operation_key: input.operationKey.slice(0, 160),
+    p_attempt_number: input.attemptNumber,
+    p_cost_usd: input.costUsd,
+    p_provider_request_id: input.providerRequestId ?? null,
+  });
+  if (error) throw new Error(`ai_usage_record_failed:${error.code ?? "unknown"}`);
+  return data === true;
+}
+
 export async function recordUsageSafely(recorder: UsageRecorder | undefined, attempt: ProviderUsageAttempt): Promise<void> {
   if (!recorder) return;
   try {

@@ -525,14 +525,14 @@ function CostTable({ caption, first, lines, name }: { caption: string; first: st
   return (
     <DataTable
       caption={caption}
-      columns={[{ label: first }, { label: "Operations", numeric: true }, { label: "Failed", numeric: true }, { label: "Actual", numeric: true }, { label: "Estimated", numeric: true }, { label: "Cost unavailable", numeric: true }]}
+      columns={[{ label: first }, { label: "Operations", numeric: true }, { label: "Failed", numeric: true }, { label: "Provider-reported", numeric: true }, { label: "Estimated", numeric: true }, { label: "Cost unavailable", numeric: true }]}
       rows={lines.map((line) => [name(line.key), fmtNumber(line.operations), fmtNumber(line.failed), amount(line.actual), amount(line.estimated), fmtNumber(line.unavailable)])}
       empty="No AI work recorded in this window."
     />
   );
 }
 
-/** Voom's own costs. Each operation is actual, estimated or unavailable; the amounts are never summed. */
+/** Voom's own costs. Each operation is provider-reported, estimated or unavailable; the amounts are never summed. */
 function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
   const { total, days, unpriced } = costs;
   const all = total.state === "ok" ? total.value : null;
@@ -547,8 +547,8 @@ function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
       <div className="adm-grid">
         <Metric label="AI operations" value={fromAvail(total, (c) => c.operations)} />
         <Metric label="Failed" value={fromAvail(total, (c) => c.failed)} note={share} />
-        <Metric label="Actual cost" value={fromAvail(total, (c) => c.actual ?? 0)} format={() => amount(all?.actual ?? null)} note={all?.actualOperations ? `${ops(all.actualOperations)}, as charged by the provider.` : "No provider charge has been recorded."} />
-        <Metric label="Estimated cost" value={fromAvail(total, (c) => c.estimated ?? 0)} format={() => amount(all?.estimated ?? null)} note={all?.estimatedOperations ? `${ops(all.estimatedOperations)}, by Voom's own rates. Not a charge.` : "No estimate has been recorded."} />
+        <Metric label="Provider-reported charges" value={fromAvail(total, (c) => c.actual ?? 0)} format={() => amount(all?.actual ?? null)} note={all?.actualOperations ? `${ops(all.actualOperations)}, as stated by the provider.` : "No provider charge has been recorded."} />
+        <Metric label="Estimated cost" value={fromAvail(total, (c) => c.estimated ?? 0)} format={() => amount(all?.estimated ?? null)} note={all?.estimatedOperations ? `${ops(all.estimatedOperations)}, from listed prices or Voom's own rates. Not a charge.` : "No estimate has been recorded."} />
         <Metric label="Cost unavailable" value={fromAvail(total, (c) => c.unavailable)} note="Operations with no amount. Unknown, not free." />
       </div>
       <h3 className="adm-subhead">By type of work</h3>
@@ -571,7 +571,7 @@ function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
       ) : (
         <UnavailableCard reason={unpriced.reason} what="Work without a cost" />
       )}
-      <p className="adm-metric-source">A dash means no amount was recorded. Each operation counts once, as actual, estimated or unavailable, so the two amounts cover different work. Estimates include failed pictures and videos, which a provider may not have charged for. Past work is never priced afterwards.</p>
+      <p className="adm-metric-source">A dash means no amount was recorded. Each operation counts once, as provider-reported, estimated or unavailable, so the two amounts cover different work. A video is estimated until it finishes and its provider states the charge. Groq never states one, so its text is estimated from its listed pay-as-you-go price; on a free Groq plan the real charge is nothing. Estimates include failed pictures and videos, which a provider may not have charged for. Past work is never priced afterwards.</p>
     </Section>
   );
 }

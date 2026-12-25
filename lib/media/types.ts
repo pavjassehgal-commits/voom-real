@@ -25,6 +25,8 @@ export interface GeneratedMedia {
   kind: "complete";
   bytes: Uint8Array;
   mimeType: "image/jpeg" | "image/png" | "image/webp" | "video/mp4";
+  /** What the provider says this cost, in US dollars. Absent or null: it did not say. */
+  reportedCostUsd?: number | null;
 }
 
 export interface PendingMedia {
@@ -68,15 +70,18 @@ export class MediaError extends Error {
   readonly diagnostic: MediaDiagnostic | null;
   /** Parsed Retry-After delay for a retryable provider response, if present. */
   readonly retryAfterMs: number | null;
+  /** A charge the provider stated even though the result could not be used. */
+  readonly reportedCostUsd: number | null;
   constructor(
     code: MediaErrorCode,
     diagnostic: MediaDiagnostic | null = null,
-    options: { retryAfterMs?: number | null } = {},
+    options: { retryAfterMs?: number | null; reportedCostUsd?: number | null } = {},
   ) {
     super(code);
     this.name = "MediaError";
     this.code = code;
     this.diagnostic = diagnostic;
     this.retryAfterMs = options.retryAfterMs ?? null;
+    this.reportedCostUsd = options.reportedCostUsd ?? null;
   }
 }

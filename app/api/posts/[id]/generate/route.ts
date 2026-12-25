@@ -654,7 +654,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await recordUsageSafely(usageRecorder, {
       context: { ownerId: user.id, operationKey: `image:${generationId}`, operationType: "image_generation", category: "image" },
       attemptNumber: 1, provider: providerName, model: providerModel, status: "succeeded",
-      mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }),
+      mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), observedCostUsd: result.reportedCostUsd ?? null,
     });
     if (!result.bytes.length || result.bytes.length > GENERATED_IMAGE_MAX_BYTES) throw new MediaError("malformed_response");
 
@@ -715,6 +715,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         attemptNumber: 1, provider: providerName, model: providerModel, status: "failed",
         mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }),
         errorCode: reason instanceof MediaError ? reason.code : "unavailable",
+        observedCostUsd: reason instanceof MediaError ? reason.reportedCostUsd : null,
       });
     }
     const code = reason instanceof MediaError ? reason.code : "unavailable";

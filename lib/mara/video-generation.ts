@@ -94,7 +94,8 @@ export interface VideoGenerationPorts {
    */
   abandonQueuedGeneration?(ownerId: string, id: string, diagnostic: Record<string, unknown>): Promise<VideoJobRow | null>;
   planMedia(input: { ownerId: string; draftId: string; generationId?: string; concept: string; script: string; brief: string; contentType: "reel" | "instagram_story" | "tiktok_video" | "youtube_short"; hasSourceImage: boolean }): Promise<VideoPlanResult>;
-  generateBaseImage(input: { prompt: string; aspectRatio: MediaAspectRatio }): Promise<GeneratedMedia>;
+  /** `usage` names the video this picture is for, so its own provider cost is recorded. */
+  generateBaseImage(input: { prompt: string; aspectRatio: MediaAspectRatio; usage?: { ownerId: string; generationId: string } }): Promise<GeneratedMedia>;
   createVideoJob(input: { prompt: string; durationSeconds: number; referenceImage: ReferenceImage | null; name: string }): Promise<CreatedVideoJob>;
   pollVideoJob(providerJobId: string, pollingUrl?: string | null): Promise<VideoJobPoll>;
   uploadBaseImage(ownerId: string, draftId: string, bytes: Uint8Array, mimeType: string, extension: string): Promise<string>;
@@ -110,6 +111,8 @@ export interface VideoGenerationPorts {
   abortPlanPreparation?(ownerId: string, generationId: string, definite: boolean): Promise<boolean>;
   settleCredits?(ownerId: string, generationId: string): Promise<void>;
   recordUsageAttempt?(attempt: ProviderUsageAttempt): Promise<void>;
+  /** Adds the charge the provider stated for a finished video. Never affects credits or the job. */
+  recordReportedCost?(input: { ownerId: string; generationId: string; providerJobId: string; costUsd: number }): Promise<void>;
   /** Durable job and conservative provider-spend claim before any paid planning. */
   prepareGeneration?(input: { ownerId: string; draftId: string; generationId: string; idempotencyKey: string;
     conversationId: string; source: "user_request" | "autopilot" | "assisted"; estimate: number; limit: number | null; native: boolean; provider: string }): Promise<"claimed" | "active" | "existing" | "spend_limit" | "refused" | "planning_uncertain" | "retry_exhausted">;
@@ -304,7 +307,7 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
     const basePrompt = `${plan.visualPrompt.trim().replace(/\\s+/g, " ")} Vertical 9:16 composition, clean commercial look, no text, no logos, no watermarks.`.slice(0, 1500);
     let base: GeneratedMedia | null = null;
     try {
-      base = await ports.generateBaseImage({ prompt: basePrompt, aspectRatio: "9:16" });
+      base = await ports.generateBaseImage({ prompt: basePrompt, aspectRatio: "9:16", usage: { ownerId: input.ownerId, generationId } });
     } catch (reason) {
       const imageUnavailable = reason instanceof Error && reason.message === "image_provider_not_configured"
         || reason instanceof MediaError && ["not_configured", "unavailable", "rate_limited"].includes(reason.code);
@@ -629,10 +632,18 @@ export async function advanceVideoGeneration(
     return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("provider_timeout") };
   }
 
+  // Bookkeeping only: a charge that cannot be recorded never changes the video's outcome.
+  const noteReportedCost = async (costUsd: number | null | undefined) => {
+    if (typeof costUsd !== "number") return;
+    await ports.recordReportedCost?.({ ownerId, generationId, providerJobId, costUsd }).catch(() => undefined);
+  };
+
   let poll: VideoJobPoll;
   try {
     poll = await ports.pollVideoJob(providerJobId, claimed.provider_polling_url);
+    if (poll.kind !== "pending") await noteReportedCost(poll.reportedCostUsd);
   } catch (reason) {
+    if (reason instanceof MediaError) await noteReportedCost(reason.reportedCostUsd);
     const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "unavailable" : "unavailable";
     if (reason instanceof MediaError && isRetryableProviderError(reason) && reason.retryAfterMs !== null) {
       const retryPatch = recoveringTimedOut

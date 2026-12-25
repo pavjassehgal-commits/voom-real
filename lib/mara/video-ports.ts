@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAiProvider, type AiProvider } from "@/lib/ai";
 import { detectReelAsset } from "@/lib/media/reel-asset";
-import type { GeneratedMedia, MediaAspectRatio } from "@/lib/media/types";
+import { MediaError, type GeneratedMedia } from "@/lib/media/types";
 import type { MediaProvider } from "@/lib/media/types";
 import {
   buildMediaPlanContext,
@@ -27,10 +27,10 @@ import type {
 import { VIDEO_JOB_SELECT, isNativeVideoKind } from "./video-generation";
 import type { CreatedVideoJob, ReferenceImage, VideoJobPoll, VideoGenerationProvider } from "@/lib/media/video-provider";
 import { normalizePlan } from "@/lib/billing/plans";
-import { normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
+import { estimateMediaCostUsd, normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
 import { guardAndReserveMedia, releaseReservationOnFailure, confirmReservation } from "@/lib/billing/entitlement-guard";
 import { normalizeAutomationMode } from "@/lib/voom/automation";
-import { createUsageRecorder } from "@/lib/ai/usage";
+import { createUsageRecorder, recordReportedCost, recordUsageSafely, type ProviderUsageAttempt } from "@/lib/ai/usage";
 
 export const MEDIA_GENERATIONS_TABLE = "mara_media_generations";
 const POST_ASSET_BUCKET = "mara-media";
@@ -147,6 +147,8 @@ export interface VideoPortDependencies {
   admin: SupabaseClient;
   provider: VideoGenerationProvider;
   imageProvider: MediaProvider;
+  /** Who makes the base picture, for the usage record. Absent when no picture provider is configured. */
+  imageUsage?: { provider: string; model: string };
   brand: {
     name: string;
     description: string;
@@ -365,6 +367,16 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       await usageRecorder(attempt);
     },
 
+    async recordReportedCost({ ownerId, generationId, providerJobId, costUsd }) {
+      try {
+        const known = await recordReportedCost(admin, { ownerId, operationKey: `video:${generationId}`, attemptNumber: 1, costUsd, providerRequestId: providerJobId });
+        // Not an error for the customer, but this charge is missing from the log.
+        if (!known) console.error("[ai-usage] reported video cost had no usage record", { operationType: "video_generation" });
+      } catch (error) {
+        console.error("[ai-usage] reported video cost not recorded", { operationType: "video_generation", code: error instanceof Error ? error.message : "unknown" });
+      }
+    },
+
     async planMedia(input): Promise<VideoPlanResult> {
       const contentType = input.contentType;
       const shortVideo = contentType === "reel" || isNativeVideoKind(contentType);
@@ -424,8 +436,24 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
       };
     },
 
-    async generateBaseImage(input: { prompt: string; aspectRatio: MediaAspectRatio }): Promise<GeneratedMedia> {
-      return imageProvider.generateImage(input);
+    async generateBaseImage({ usage, ...input }): Promise<GeneratedMedia> {
+      // A paid picture of its own, so it gets a usage record of its own.
+      const record = async (outcome: Pick<ProviderUsageAttempt, "status" | "observedCostUsd" | "errorCode">) => {
+        if (!usage || !deps.imageUsage) return;
+        await recordUsageSafely(usageRecorder, {
+          context: { ownerId: usage.ownerId, operationKey: `video-base-image:${usage.generationId}`, operationType: "video_base_image", category: "image" },
+          attemptNumber: 1, provider: deps.imageUsage.provider, model: deps.imageUsage.model, mediaUnits: 1,
+          estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), ...outcome,
+        });
+      };
+      try {
+        const image = await imageProvider.generateImage(input);
+        await record({ status: "succeeded", observedCostUsd: image.reportedCostUsd ?? null });
+        return image;
+      } catch (reason) {
+        await record({ status: "failed", observedCostUsd: reason instanceof MediaError ? reason.reportedCostUsd : null, errorCode: reason instanceof MediaError ? reason.code : "unavailable" });
+        throw reason;
+      }
     },
 
     async createVideoJob(input: { prompt: string; durationSeconds: number; referenceImage: ReferenceImage | null; name: string }): Promise<CreatedVideoJob> {

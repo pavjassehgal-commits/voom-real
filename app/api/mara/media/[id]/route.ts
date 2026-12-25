@@ -1,5 +1,5 @@
 import { loadStarterCreditState } from "@/lib/billing/starter";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMediaProvider, getMediaConfig, MediaError } from "@/lib/media";
 import { MEDIA_SELECT, toMediaView } from "@/lib/media/data";
 import type { GeneratedMedia } from "@/lib/media/types";
@@ -7,7 +7,8 @@ import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { createClient } from "@/utils/supabase/server";
 import { normalizePlan, canUseAutomationMode } from "@/lib/billing/plans";
-import { normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
+import { estimateMediaCostUsd, normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
+import { createUsageRecorder, recordUsageSafely, type ProviderUsageAttempt } from "@/lib/ai/usage";
 import { normalizeAutomationMode } from "@/lib/voom/automation";
 import { guardAndReserveMedia, releaseReservationOnFailure, confirmReservation } from "@/lib/billing/entitlement-guard";
 
@@ -144,8 +145,20 @@ async function runGeneration(admin: ReturnType<typeof createAdminClient>, row: R
     if (!data) return mediaDatabaseError();
     return Response.json({ media: await toMediaView(admin, data) });
   }
+  // Each run of a picture is one paid request, so each gets its own usage record.
+  const usageKey = `image:${generationId}:${randomUUID().slice(0, 8)}`;
+  let used: { provider: string; model: string } | null = null;
+  const recordImage = async (outcome: Pick<ProviderUsageAttempt, "status" | "observedCostUsd" | "errorCode">) => {
+    if (!used || mediaType !== "image") return;
+    const { provider, model } = used; used = null;
+    await recordUsageSafely(createUsageRecorder(admin), {
+      context: { ownerId, operationKey: usageKey, operationType: "image_generation", category: "image" },
+      attemptNumber: 1, provider, model, mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), ...outcome,
+    });
+  };
   try {
     const config = getMediaConfig(); const provider = createMediaProvider(config);
+    used = { provider: config.provider, model: config.imageModel };
     const result = processing.media_type === "image"
       ? await provider.generateImage({ prompt: String(processing.prompt), aspectRatio: processing.aspect_ratio })
       : await provider.generateVideo({ prompt: String(processing.prompt), aspectRatio: processing.aspect_ratio, durationSeconds: Number(processing.duration_seconds ?? 8) });
@@ -158,6 +171,7 @@ async function runGeneration(admin: ReturnType<typeof createAdminClient>, row: R
       // Pending video: reservation stays, will settle on completion
       return Response.json({ media: await toMediaView(admin, data) }, { status: 202 });
     }
+    await recordImage({ status: "succeeded", observedCostUsd: result.reportedCostUsd ?? null });
     // Stored first, charged second: a picture that is empty or cannot be saved
     // reaches the catch below and is refunded.
     const completed = await completeGeneration(admin, processing, ownerId, config.provider, result);
@@ -166,6 +180,7 @@ async function runGeneration(admin: ReturnType<typeof createAdminClient>, row: R
   } catch (reason) {
     await releaseReservationOnFailure(admin, ownerId, generationId).catch(() => null);
     const code = reason instanceof MediaError ? reason.code : "unavailable";
+    await recordImage({ status: "failed", observedCostUsd: reason instanceof MediaError ? reason.reportedCostUsd : null, errorCode: code });
     const { data } = await admin.from("mara_media_generations").update({ status: "failed", error_code: code, provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null }).eq("id", processing.id).eq("owner_user_id", ownerId).select(MEDIA_SELECT).single();
     if (!data) return mediaDatabaseError();
     return Response.json({ media: await toMediaView(admin, data), error: friendlyMediaError(code) }, { status: code === "rate_limited" ? 429 : 503 });

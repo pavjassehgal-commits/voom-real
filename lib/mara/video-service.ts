@@ -43,8 +43,11 @@ export async function buildVideoService(admin: AdminClient, ownerId: string): Pr
     return null;
   }
   let imageProvider: ReturnType<typeof createMediaProvider>;
+  let imageUsage: { provider: string; model: string } | undefined;
   try {
-    imageProvider = createMediaProvider(getMediaConfig());
+    const imageConfig = getMediaConfig();
+    imageProvider = createMediaProvider(imageConfig);
+    imageUsage = { provider: imageConfig.provider, model: imageConfig.imageModel };
   } catch {
     imageProvider = createNoImageProvider(provider);
   }
@@ -56,6 +59,7 @@ export async function buildVideoService(admin: AdminClient, ownerId: string): Pr
       admin,
       provider,
       imageProvider,
+      imageUsage,
       brand: {
         name: brand.brandName,
         description: brand.brandDescription,

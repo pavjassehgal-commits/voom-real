@@ -2,6 +2,7 @@ import "server-only";
 import type { AiConfig } from "./config";
 import { AiError, type AiJsonSchemaSpec, type AiProvider, type AiRequest, type AiStructuredRequest, type AiToolRequest, type AiToolDecision } from "./types";
 import { estimateTextCostUsd } from "./pricing";
+import { providerReportedCostUsd } from "./reported-cost";
 import { recordUsageSafely, type UsageRecorder } from "./usage";
 
 type ChatResponse = {
@@ -12,7 +13,9 @@ type ChatResponse = {
     completion_tokens?: number;
     total_tokens?: number;
     completion_tokens_details?: { reasoning_tokens?: number };
+    prompt_tokens_details?: { cached_tokens?: number };
     cost?: number;
+    is_byok?: boolean;
   };
 };
 
@@ -294,7 +297,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
     const outputTokens = finiteCount(body.usage?.completion_tokens);
     const reasoningTokens = finiteCount(body.usage?.completion_tokens_details?.reasoning_tokens);
     const totalTokens = finiteCount(body.usage?.total_tokens);
-    const estimate = estimateTextCostUsd({ provider: this.config.provider, model: this.config.model, inputTokens, outputTokens, reasoningTokens });
+    const cachedInputTokens = finiteCount(body.usage?.prompt_tokens_details?.cached_tokens);
+    const estimate = estimateTextCostUsd({ provider: this.config.provider, model: this.config.model, inputTokens, cachedInputTokens, outputTokens, reasoningTokens });
     await recordUsageSafely(this.usageRecorder, {
       context: request.usage,
       attemptNumber,
@@ -308,7 +312,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       reasoningTokens,
       totalTokens,
       estimatedCostUsd: estimate.costUsd,
-      observedCostUsd: finiteMoney(body.usage?.cost),
+      observedCostUsd: providerReportedCostUsd(body.usage),
       confirmedProviderChargeUsd: null,
       pricingVersion: estimate.pricingVersion,
       errorCode,
@@ -318,10 +322,6 @@ export class OpenAiCompatibleProvider implements AiProvider {
 
 function finiteCount(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function finiteMoney(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function responseFormatFor(schema: AiJsonSchemaSpec | undefined, mode: StructuredMode): ResponseFormat {

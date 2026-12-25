@@ -214,14 +214,14 @@ export interface WorkflowMediaDeps {
   advance(admin: AdminClient, ownerId: string, draftId: string, generationId: string): Promise<"advanced" | "unavailable">;
   enforceTimeout(admin: AdminClient, ownerId: string, generationId: string, now: Date): Promise<{ enforced: boolean }>;
   startVideo(args: PostStudioVideoStartArgs): Promise<PostStudioVideoStartResult>;
-  generateImage(input: { prompt: string; aspectRatio: "1:1" | "9:16" }): Promise<{ provider: string; model?: string; bytes: Uint8Array }>;
+  generateImage(input: { prompt: string; aspectRatio: "1:1" | "9:16" }): Promise<{ provider: string; model?: string; bytes: Uint8Array; reportedCostUsd?: number | null }>;
 }
 
 export const defaultWorkflowMediaDeps: WorkflowMediaDeps = {
   async generateImage(input) {
     const config = getMediaConfig();
     const result = await createMediaProvider(config).generateImage({ prompt: input.prompt, aspectRatio: input.aspectRatio });
-    return { provider: config.provider, model: config.imageModel, bytes: result.bytes };
+    return { provider: config.provider, model: config.imageModel, bytes: result.bytes, reportedCostUsd: result.reportedCostUsd };
   },
   async advance(admin, ownerId, draftId, generationId) {
     const service = await buildVideoService(admin, ownerId);
@@ -531,7 +531,7 @@ export async function produceWorkflowMedia(
     await recordUsageSafely(usageRecorder, {
       context: { ownerId: request.ownerId, operationKey: `image:${imageGenId}`, operationType: "workflow_image_generation", category: "image" },
       attemptNumber: 1, provider: result.provider, model: result.model ?? "unknown", status: "succeeded",
-      mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }),
+      mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), observedCostUsd: result.reportedCostUsd ?? null,
     });
     if (!result.bytes.length || result.bytes.length > GENERATED_IMAGE_MAX_BYTES) throw new MediaError("malformed_response");
     const inspected = inspectImageBytes(result.bytes);
@@ -567,6 +567,7 @@ export async function produceWorkflowMedia(
         context: { ownerId: request.ownerId, operationKey: `image:${imageGenId}`, operationType: "workflow_image_generation", category: "image" },
         attemptNumber: 1, provider: "unknown", model: "unknown", status: refused ? "failed" : "unknown",
         mediaUnits: 1, estimatedCostUsd: estimateMediaCostUsd({ mediaType: "image" }), errorCode: code,
+        observedCostUsd: reason instanceof MediaError ? reason.reportedCostUsd : null,
       });
     }
     if (!refused) {

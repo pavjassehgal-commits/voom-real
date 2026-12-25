@@ -1,5 +1,6 @@
 import "server-only";
 import type { VideoConfig } from "./video-config";
+import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
 import { parseProviderDiagnostic } from "./diagnostic";
 import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaDiagnostic, type MediaErrorCode } from "./types";
 
@@ -50,8 +51,8 @@ export interface CreateVideoJobInput {
 
 export type VideoJobPoll =
   | { kind: "pending"; providerStatus?: string; pollingUrl?: string }
-  | { kind: "complete"; media: GeneratedMedia; providerStatus?: string; pollingUrl?: string }
-  | { kind: "failed"; code: MediaErrorCode; diagnostic?: MediaDiagnostic | null; providerStatus?: string; pollingUrl?: string };
+  | { kind: "complete"; media: GeneratedMedia; providerStatus?: string; pollingUrl?: string; reportedCostUsd?: number | null }
+  | { kind: "failed"; code: MediaErrorCode; diagnostic?: MediaDiagnostic | null; providerStatus?: string; pollingUrl?: string; reportedCostUsd?: number | null };
 
 export interface VideoGenerationProvider {
   readonly name: "magic-hour" | "gemini" | "openai" | "openrouter";
@@ -268,13 +269,23 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
     const returnedPollingUrl = typeof body.polling_url === "string"
       ? resolveProviderUrl(body.polling_url, this.config.baseUrl)
       : pollingUrl ?? undefined;
+    // The final charge is stated here, on the finished job, and nowhere earlier.
+    const reportedCostUsd = providerReportedCostUsd(body.usage);
 
     if (status === "completed") {
       // The content endpoint is authenticated even though the response also
       // contains an unsigned_urls array. This keeps the download server-side
       // and deterministic, and always selects the first MP4 output.
-      const media = await this.downloadVideo(`${this.config.baseUrl}/videos/${encodeURIComponent(providerJobId)}/content?index=0`);
-      return { kind: "complete", media, providerStatus: status, pollingUrl: returnedPollingUrl };
+      let media: GeneratedMedia;
+      try {
+        media = await this.downloadVideo(`${this.config.baseUrl}/videos/${encodeURIComponent(providerJobId)}/content?index=0`);
+      } catch (reason) {
+        // The job was charged even when its file could not be fetched.
+        throw reason instanceof MediaError
+          ? new MediaError(reason.code, reason.diagnostic, { retryAfterMs: reason.retryAfterMs, reportedCostUsd })
+          : reason;
+      }
+      return { kind: "complete", media, providerStatus: status, pollingUrl: returnedPollingUrl, reportedCostUsd };
     }
     if (status === "failed" || status === "cancelled" || status === "expired") {
       const diagnostic = await diagnosticFromProviderJob(body, status);
@@ -284,6 +295,7 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
         diagnostic,
         providerStatus: status,
         pollingUrl: returnedPollingUrl,
+        reportedCostUsd,
       };
     }
     if (status === "pending" || status === "in_progress") {
