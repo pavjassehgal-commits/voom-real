@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isMissingRelationError } from "@/lib/postonce/in-flight";
+import { isMissingRelationError } from "@/lib/supabase/missing-relation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   validateCreateContact,
