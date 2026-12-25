@@ -84,6 +84,15 @@ export async function recordReportedCost(admin: SupabaseClient, input: {
   return data === true;
 }
 
+/** As above, for customer work: a charge that cannot be recorded is logged, never thrown. */
+export async function recordReportedCostSafely(admin: SupabaseClient, input: Parameters<typeof recordReportedCost>[1]): Promise<void> {
+  try {
+    if (!await recordReportedCost(admin, input)) console.error("[ai-usage] reported cost had no usage record");
+  } catch (error) {
+    console.error("[ai-usage] reported cost not recorded", { code: error instanceof Error ? error.message : "unknown" });
+  }
+}
+
 export async function recordUsageSafely(recorder: UsageRecorder | undefined, attempt: ProviderUsageAttempt): Promise<void> {
   if (!recorder) return;
   try {

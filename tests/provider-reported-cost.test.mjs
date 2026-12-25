@@ -8,14 +8,14 @@
 import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import test, { after, before } from "node:test";
 import { createSupabaseLite } from "./helpers/pglite-supabase.mjs";
 
 const { providerReportedCostUsd } = await import("../lib/ai/reported-cost.ts");
 const { estimateTextCostUsd, AI_PRICING_VERSION } = await import("../lib/ai/pricing.ts");
 const { OpenAiCompatibleProvider } = await import("../lib/ai/openai-compatible.ts");
-const { createUsageRecorder, recordReportedCost } = await import("../lib/ai/usage.ts");
-const { createMediaProvider } = await import("../lib/media/provider.ts");
+const { createUsageRecorder, recordReportedCost, recordReportedCostSafely } = await import("../lib/ai/usage.ts");
 const { createVideoProvider } = await import("../lib/media/video-provider.ts");
 const { getVideoConfig } = await import("../lib/media/video-config.ts");
 const { MediaError } = await import("../lib/media/types.ts");
@@ -71,7 +71,11 @@ test("Groq text is estimated from its listed price, with cached input at the cac
   assert.equal(seen[0].observedCostUsd, null);
 });
 
-const images = createMediaProvider({ provider: "openrouter", apiKey: "k", baseUrl: "https://or.invalid/v1", imageModel: "m", videoModel: "" });
+// The paid picture adapter is never imported by a test: its shipping source runs here with only a fake network in reach.
+const adapter = readFileSync(new URL("../lib/media/provider.ts", import.meta.url), "utf8");
+const Images = new Function("fetch", "MediaError", "providerReportedCostUsd", "parseProviderDiagnostic",
+  `${stripTypeScriptTypes(adapter.slice(adapter.indexOf("class OpenRouterMediaProvider")))}\nreturn OpenRouterMediaProvider;`)((...args) => globalThis.fetch(...args), MediaError, providerReportedCostUsd, async () => null);
+const images = new Images({ apiKey: "k", baseUrl: "https://or.invalid/v1", imageModel: "m" });
 const picture = { prompt: "p", aspectRatio: "1:1" };
 
 test("a picture carries its stated charge, and so does an answer without a usable picture", async () => {
@@ -108,6 +112,12 @@ test("0124 adds the stated amount to the recorded attempt once, and touches noth
   assert.equal(await note(0.31, { ownerId: OTHER }), false, "another customer's work is out of reach");
   assert.equal(await note(0.31, { attemptNumber: 2 }), false);
   await assert.rejects(note(-1), /ai_usage_record_failed:22023/); await assert.rejects(note(NaN), /ai_usage_record_failed/);
+  const lines = [], original = console.error; console.error = (...args) => lines.push(JSON.stringify(args));
+  try {
+    await recordReportedCostSafely(admin, { ownerId: OWNER, operationKey: "video:none", attemptNumber: 1, costUsd: 0.31 });
+    await recordReportedCostSafely({ rpc: async () => ({ data: null, error: { code: "PGRST202" } }) }, { ownerId: OWNER, operationKey: "video:one", attemptNumber: 1, costUsd: 0.31 });
+  } finally { console.error = original; }
+  assert.equal(lines.length, 2, "both are logged, neither throws"); assert.doesNotMatch(lines.join(), new RegExp(`${OWNER}|video:`), "without naming the customer or job");
   assert.equal(await ledger(), was);
   assert.equal((await db.query("select provider_request_id r from ai_provider_attempts where observed_cost_usd is not null")).rows[0].r, "job");
 

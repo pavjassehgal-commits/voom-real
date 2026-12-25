@@ -30,7 +30,7 @@ import { normalizePlan } from "@/lib/billing/plans";
 import { estimateMediaCostUsd, normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
 import { guardAndReserveMedia, releaseReservationOnFailure, confirmReservation } from "@/lib/billing/entitlement-guard";
 import { normalizeAutomationMode } from "@/lib/voom/automation";
-import { createUsageRecorder, recordReportedCost, recordUsageSafely, type ProviderUsageAttempt } from "@/lib/ai/usage";
+import { createUsageRecorder, recordReportedCostSafely, recordUsageSafely, type ProviderUsageAttempt } from "@/lib/ai/usage";
 
 export const MEDIA_GENERATIONS_TABLE = "mara_media_generations";
 const POST_ASSET_BUCKET = "mara-media";
@@ -368,13 +368,7 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
     },
 
     async recordReportedCost({ ownerId, generationId, providerJobId, costUsd }) {
-      try {
-        const known = await recordReportedCost(admin, { ownerId, operationKey: `video:${generationId}`, attemptNumber: 1, costUsd, providerRequestId: providerJobId });
-        // Not an error for the customer, but this charge is missing from the log.
-        if (!known) console.error("[ai-usage] reported video cost had no usage record", { operationType: "video_generation" });
-      } catch (error) {
-        console.error("[ai-usage] reported video cost not recorded", { operationType: "video_generation", code: error instanceof Error ? error.message : "unknown" });
-      }
+      await recordReportedCostSafely(admin, { ownerId, operationKey: `video:${generationId}`, attemptNumber: 1, costUsd, providerRequestId: providerJobId });
     },
 
     async planMedia(input): Promise<VideoPlanResult> {
