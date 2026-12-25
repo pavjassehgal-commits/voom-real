@@ -16,7 +16,7 @@ export function Pill({ tone = "neutral", children }: { tone?: Tone; children: Re
   return <span className={toneClass(tone)}>{children}</span>;
 }
 
-export function PageHeader({ section }: { section: AdminSection }) {
+export function PageHeader({ section }: { section: Pick<AdminSection, "number" | "label" | "description"> }) {
   return (
     <header className="adm-header">
       <div className="adm-eyebrow">

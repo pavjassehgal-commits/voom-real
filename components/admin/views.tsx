@@ -518,22 +518,26 @@ export function PublishingView({ report, nowMs }: { report: PublishingReport; no
 }
 
 const usd = (value: number) => (value > 0 && value < 0.01 ? "< $0.01" : `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+/** An amount with nothing behind it is a dash, never $0.00. */
+const amount = (value: number | null) => (value === null ? "—" : usd(value));
 
-function CostTable({ caption, lines }: { caption: string; lines: CostLine[] }) {
+function CostTable({ caption, first, lines, name }: { caption: string; first: string; lines: CostLine[]; name: (key: string) => string }) {
   return (
     <DataTable
       caption={caption}
-      columns={[{ label: "Name" }, { label: "Operations", numeric: true }, { label: "Failed", numeric: true }, { label: "Estimated", numeric: true }, { label: "Reported", numeric: true }, { label: "No cost recorded", numeric: true }]}
-      rows={lines.map((line) => [humanize(line.key), fmtNumber(line.operations), fmtNumber(line.failed), usd(line.estimated), usd(line.observed), fmtNumber(line.unpriced)])}
+      columns={[{ label: first }, { label: "Operations", numeric: true }, { label: "Failed", numeric: true }, { label: "Actual", numeric: true }, { label: "Estimated", numeric: true }, { label: "Cost unavailable", numeric: true }]}
+      rows={lines.map((line) => [name(line.key), fmtNumber(line.operations), fmtNumber(line.failed), amount(line.actual), amount(line.estimated), fmtNumber(line.unavailable)])}
       empty="No AI work recorded in this window."
     />
   );
 }
 
-/** Voom's own costs. Three different facts about the same work, shown side by side and never summed. */
+/** Voom's own costs. Each operation is actual, estimated or unavailable; the amounts are never summed. */
 function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
-  const { total, days } = costs;
-  const share = total.state === "ok" && total.value.operations ? `${((100 * total.value.failed) / total.value.operations).toFixed(1)}% of operations.` : undefined;
+  const { total, days, unpriced } = costs;
+  const all = total.state === "ok" ? total.value : null;
+  const share = all?.operations ? `${((100 * all.failed) / all.operations).toFixed(1)}% of operations.` : undefined;
+  const ops = (n: number) => `${fmtNumber(n)} ${n === 1 ? "operation" : "operations"}`;
   return (
     <Section
       title="What AI work costs Voom"
@@ -543,27 +547,31 @@ function AiCosts({ costs }: { costs: PlansReport["costs"] }) {
       <div className="adm-grid">
         <Metric label="AI operations" value={fromAvail(total, (c) => c.operations)} />
         <Metric label="Failed" value={fromAvail(total, (c) => c.failed)} note={share} />
-        <Metric label="Estimated cost" value={fromAvail(total, (c) => c.estimated)} format={usd} note="Voom's own estimate from list prices." />
-        <Metric label="Reported by provider" value={fromAvail(total, (c) => c.observed)} format={usd} note="Only providers that return a price with the answer." />
-        <Metric label="Confirmed charges" value={fromAvail(total, (c) => c.confirmed)} format={usd} note="Checked against a provider bill. Zero means none has been checked." />
-        <Metric label="No cost recorded" value={fromAvail(total, (c) => c.unpriced)} note="Not free: the cost is simply unknown." />
+        <Metric label="Actual cost" value={fromAvail(total, (c) => c.actual ?? 0)} format={() => amount(all?.actual ?? null)} note={all?.actualOperations ? `${ops(all.actualOperations)}, as charged by the provider.` : "No provider charge has been recorded."} />
+        <Metric label="Estimated cost" value={fromAvail(total, (c) => c.estimated ?? 0)} format={() => amount(all?.estimated ?? null)} note={all?.estimatedOperations ? `${ops(all.estimatedOperations)}, by Voom's own rates. Not a charge.` : "No estimate has been recorded."} />
+        <Metric label="Cost unavailable" value={fromAvail(total, (c) => c.unavailable)} note="Operations with no amount. Unknown, not free." />
       </div>
       <h3 className="adm-subhead">By type of work</h3>
-      {costs.byCategory.state === "ok" ? <CostTable caption="Cost by type of work" lines={costs.byCategory.value} /> : <UnavailableCard reason={costs.byCategory.reason} what="Cost by type of work" />}
+      {costs.byCategory.state === "ok" ? <CostTable caption="Cost by type of work" first="Type" lines={costs.byCategory.value} name={humanize} /> : <UnavailableCard reason={costs.byCategory.reason} what="Cost by type of work" />}
       <h3 className="adm-subhead">By provider</h3>
-      {costs.byProvider.state === "ok" ? <CostTable caption="Cost by provider" lines={costs.byProvider.value} /> : <UnavailableCard reason={costs.byProvider.reason} what="Cost by provider" />}
+      {costs.byProvider.state === "ok" ? <CostTable caption="Cost by provider" first="Provider" lines={costs.byProvider.value} name={humanize} /> : <UnavailableCard reason={costs.byProvider.reason} what="Cost by provider" />}
       <h3 className="adm-subhead">By day (UTC)</h3>
-      {days.state === "ok" ? (
+      {days.state === "ok" ? <CostTable caption="Cost by day" first="Day" lines={days.value} name={fmtDate} /> : <UnavailableCard reason={days.reason} what="Cost by day" />}
+      <h3 className="adm-subhead">Work without a cost</h3>
+      {unpriced.state === "ok" ? (
         <DataTable
-          caption="Cost by day"
-          columns={[{ label: "Day" }, { label: "Operations", numeric: true }, { label: "Estimated", numeric: true }]}
-          rows={days.value.map((day) => [fmtDate(day.day), fmtNumber(day.operations), usd(day.estimated)])}
-          empty="No AI work recorded in this window."
+          caption="Work without a cost"
+          columns={[{ label: "Model" }, { label: "Operations", numeric: true }, { label: "With token counts", numeric: true }, { label: "Tokens in", numeric: true }, { label: "Tokens out", numeric: true }]}
+          rows={unpriced.value.map((entry) => [
+            <span key="m">{entry.model}<span className="adm-cell-sub">{humanize(entry.provider)}</span></span>,
+            fmtNumber(entry.operations), fmtNumber(entry.withTokens), entry.withTokens ? fmtNumber(entry.inputTokens) : "—", entry.withTokens ? fmtNumber(entry.outputTokens) : "—",
+          ])}
+          empty="Every operation in this window has a cost."
         />
       ) : (
-        <UnavailableCard reason={days.reason} what="Cost by day" />
+        <UnavailableCard reason={unpriced.reason} what="Work without a cost" />
       )}
-      <p className="adm-metric-source">The three amounts describe the same work in different ways, so they are never added together.</p>
+      <p className="adm-metric-source">A dash means no amount was recorded. Each operation counts once, as actual, estimated or unavailable, so the two amounts cover different work. Estimates include failed pictures and videos, which a provider may not have charged for. Past work is never priced afterwards.</p>
     </Section>
   );
 }

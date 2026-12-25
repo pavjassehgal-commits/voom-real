@@ -173,6 +173,8 @@ export type AdminAccessRequest = {
   action: string;
   /** True for anything that changes a customer's account: operators only, with a recent second factor. */
   operator?: boolean;
+  /** True for pages only operators may read. Nothing is changed, so the ordinary second-factor window applies. */
+  operatorOnly?: boolean;
   targetType?: string | null;
   targetId?: string | null;
   metadata?: Record<string, unknown>;
@@ -512,6 +514,7 @@ export async function evaluateAdminAccess(request: AdminAccessRequest, deps: Adm
   if (trust.untrusted.length > 0) return run.deny(fail("mfa_factor_untrusted", userId));
   if (!trust.bound) return run.deny(fail("mfa_factor_missing", userId));
 
+  if (request.operatorOnly && role !== "operator") return run.deny(fail("operator_required", userId));
   if (request.operator) {
     if (role !== "operator") return run.deny(fail("operator_required", userId));
     if (nowSeconds - mfa.at > ADMIN_OPERATOR_MFA_MAX_AGE_SECONDS) return run.deny(fail("operator_mfa_stale", userId));

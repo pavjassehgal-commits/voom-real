@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AdminIcon } from "./icons";
-import { ADMIN_SECTIONS } from "./sections";
+import { ADMIN_SECTIONS, ADMIN_TEAM_SECTION } from "./sections";
 
 /**
  * Section navigation. Client-side only for the active state; it holds no
  * data and imports nothing privileged. Hiding or showing a link here is never
  * an authorization decision — every page re-authorizes on the server.
  */
-export function AdminNav() {
+export function AdminNav({ showTeam = false }: { showTeam?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="adm-nav" aria-label="Admin sections">
@@ -18,7 +18,7 @@ export function AdminNav() {
         Console
       </div>
       <ul aria-labelledby="adm-nav-label">
-        {ADMIN_SECTIONS.map((section) => {
+        {[...ADMIN_SECTIONS, ...(showTeam ? [ADMIN_TEAM_SECTION] : [])].map((section) => {
           const active = section.href === "/admin" ? pathname === "/admin" : pathname === section.href || pathname.startsWith(`${section.href}/`);
           return (
             <li key={section.key}>

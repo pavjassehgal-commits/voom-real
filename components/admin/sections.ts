@@ -65,6 +65,19 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   },
 ];
 
+/**
+ * Operators only, so it is not one of the six sections every administrator
+ * sees. Hiding the link is a courtesy; the page and the database both check.
+ */
+export const ADMIN_TEAM_SECTION = {
+  key: "team",
+  href: "/admin/team",
+  label: "Admin Team",
+  number: "07",
+  description: "Who can open this console, whether their authenticator is set up, pending invitations and the audit history.",
+  action: "admin.team.view",
+} as const;
+
 export function adminSection(key: AdminSectionKey): AdminSection {
   const section = ADMIN_SECTIONS.find((candidate) => candidate.key === key);
   if (!section) throw new Error(`unknown admin section ${key}`);
