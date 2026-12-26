@@ -3,6 +3,7 @@ import "server-only";
 import { createMediaProvider, getMediaConfig } from "@/lib/media";
 import { getVideoConfig } from "@/lib/media/video-config";
 import { createVideoProvider } from "@/lib/media/video-provider";
+import { openRouterVideoRefused } from "@/lib/ai/openrouter-privacy";
 import type { VideoConfig } from "@/lib/media/video-config";
 import type { VideoGenerationProvider } from "@/lib/media/video-provider";
 import { loadPostBrandContext, loadPostPlanContext, syncPostToCalendar, type AdminClient } from "@/lib/post/server-data";
@@ -203,6 +204,10 @@ export type StartJobInput = Omit<StartInput, "ownerId" | "providerName" | "suppo
 
 export async function startVideoJob(service: VideoService, input: StartJobInput & { durationTarget: number }): Promise<StartResult & { view: ClientGenerationView | null }> {
   const { durationTarget, ...rest } = input;
+  // Before any planning, credit or provider call.
+  if (service.videoConfig.provider === "openrouter" && openRouterVideoRefused()) {
+    return { ok: false, status: 503, code: "not_configured", errorCode: "not_configured", message: "Video is switched off by Voom's privacy settings. Nothing was charged.", view: null };
+  }
   const result: StartResult = await startVideoGeneration(service.ports, {
     ...rest,
     ownerId: service.ownerId,

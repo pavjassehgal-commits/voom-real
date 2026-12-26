@@ -1,7 +1,7 @@
 import "server-only";
 import type { VideoConfig } from "./video-config";
 import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
-import { openRouterDataPolicy } from "@/lib/ai/openrouter-privacy";
+import { openRouterDataPolicy, openRouterVideoRefused } from "@/lib/ai/openrouter-privacy";
 import { parseProviderDiagnostic } from "./diagnostic";
 import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaDiagnostic, type MediaErrorCode } from "./types";
 
@@ -209,6 +209,8 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
    * spending credits.
    */
   async createVideoJob(input: CreateVideoJobInput): Promise<CreatedVideoJob> {
+    // A definite refusal before anything is sent, so the charge is returned.
+    if (openRouterVideoRefused()) throw new MediaError("not_configured", capabilityDiagnostic("The data policy allows no video provider."));
     const capabilities = await this.findModelCapabilities();
     const model = this.config.model;
     if (!model) throw new MediaError("not_configured");

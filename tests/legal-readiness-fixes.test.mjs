@@ -6,7 +6,7 @@ import test from "node:test";
 
 process.env.EMAIL_UNSUBSCRIBE_SECRET = "test-only-unsubscribe-secret-0000000000";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-const { openRouterDataPolicy } = await import("../lib/ai/openrouter-privacy.ts");
+const { openRouterDataPolicy, openRouterVideoRefused } = await import("../lib/ai/openrouter-privacy.ts");
 const { createVideoProvider } = await import("../lib/media/video-provider.ts");
 const { OpenAiCompatibleProvider } = await import("../lib/ai/openai-compatible.ts");
 const { createResendDeliveryProvider } = await import("../lib/email/providers/resend.ts");
@@ -56,18 +56,73 @@ test("with no policy set, picture, video and text requests are exactly as before
   assert.equal("provider" in await text(undefined, "openrouter"), false);
 });
 
-test("no-training refuses collecting providers everywhere; an unknown value is treated the same", async () => {
-  for (const policy of ["no-training", " No-Training ", "typo"]) {
+test("no-training refuses collecting providers everywhere", async () => {
+  for (const policy of ["no-training", " No-Training "]) {
     assert.deepEqual((await image(policy)).provider, { data_collection: "deny" });
     assert.deepEqual((await video(policy)).provider, { data_collection: "deny" });
     assert.deepEqual((await text(policy, "openrouter")).provider, { data_collection: "deny" });
   }
 });
 
-test("no-retention asks for zero retention on text and pictures, never on video, which has none", async () => {
-  assert.deepEqual((await image("no-retention")).provider, { data_collection: "deny", zdr: true });
-  assert.deepEqual((await text("no-retention", "openrouter")).provider, { data_collection: "deny", zdr: true });
-  assert.deepEqual((await video("no-retention")).provider, { data_collection: "deny" });
+const strict = { data_collection: "deny", zdr: true };
+const newVideo = (config = {}) => createVideoProvider({ provider: "openrouter", apiKey: "k", baseUrl: OR, model: "google/veo-3.1-fast", resolution: "720p", durationSeconds: 6, supportsImageToVideo: true, supportsTextToVideo: true, ...config });
+async function under(policy, answer, run) {
+  const { fetch } = globalThis, { error } = console, before = process.env.OPENROUTER_DATA_POLICY, calls = [], logs = [];
+  process.env.OPENROUTER_DATA_POLICY = policy;
+  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null }); return answer(String(url)); };
+  console.error = (...args) => logs.push(args.join(" "));
+  try { return { result: await run().then((value) => ({ value }), (reason) => ({ reason })), calls, logs }; }
+  finally { globalThis.fetch = fetch; console.error = error; if (before === undefined) delete process.env.OPENROUTER_DATA_POLICY; else process.env.OPENROUTER_DATA_POLICY = before; }
+}
+
+test("no-retention is never quietly weakened: a new video is refused with nothing sent", async () => {
+  assert.deepEqual((await image("no-retention")).provider, strict);
+  assert.deepEqual((await text("no-retention", "openrouter")).provider, strict);
+  const { result, calls } = await under("no-retention", () => json({}), () => newVideo().createVideoJob({ prompt: "p", aspectRatio: "9:16", durationSeconds: 6, referenceImage: null, name: "n" }));
+  assert.equal(result.reason.code, "not_configured", "a definite refusal, which returns the credits");
+  assert.equal(calls.length, 0);
+});
+
+test("the weaker rule for video has to be chosen by name", async () => {
+  assert.deepEqual((await image("no-retention-except-video")).provider, strict);
+  assert.deepEqual((await video("no-retention-except-video")).provider, { data_collection: "deny" });
+  assert.equal(openRouterVideoRefused({ OPENROUTER_DATA_POLICY: "no-retention-except-video" }), false);
+  assert.equal(openRouterVideoRefused({}), false);
+});
+
+test("a typo gets the strictest rule and says so, without printing the value", async () => {
+  const { logs } = await under("no-trainning", () => json({}), async () => {
+    assert.deepEqual(openRouterDataPolicy("image"), { provider: strict });
+    assert.equal(openRouterVideoRefused(), true);
+  });
+  assert.ok(logs.length > 0 && logs.every((line) => /not a known value/.test(line) && !line.includes("trainning")));
+});
+
+test("a video already paid for is still collected after the rule is tightened", async () => {
+  const { result } = await under("no-retention", () => json({ id: "j", status: "in_progress" }), () => newVideo().pollVideoJob("j", `${OR}/videos/j`));
+  assert.equal(result.reason, undefined);
+});
+
+test("the start of a video checks the rule before planning, credits or any provider", async () => {
+  const service = await read("lib/mara/video-service.ts");
+  const start = service.slice(service.indexOf("export async function startVideoJob"));
+  assert.ok(start.indexOf("openRouterVideoRefused()") > 0 && start.indexOf("openRouterVideoRefused()") < start.indexOf("startVideoGeneration("));
+});
+
+test("when no provider qualifies the request fails once and is never retried without the rule", async () => {
+  const none = () => json({ error: { code: 404, message: "No endpoints found matching your data policy" } }, 404);
+  const pic = await under("no-training", none, () => new Images({ apiKey: "k", baseUrl: OR, imageModel: "m" }).generateImage({ prompt: "p", aspectRatio: "1:1" }));
+  assert.equal(pic.result.reason.code, "rejected");
+  assert.equal(pic.calls.length, 1);
+  const vid = await under("no-training", (url) => url.endsWith("/videos/models")
+    ? json({ data: [{ id: "google/veo-3.1-fast", supported_durations: [6], supported_resolutions: ["720p"], supported_aspect_ratios: ["9:16"] }] }) : none(), () =>
+    newVideo().createVideoJob({ prompt: "p", aspectRatio: "9:16", durationSeconds: 6, referenceImage: null, name: "n" }));
+  assert.equal(vid.result.reason.code, "rejected");
+  assert.equal(vid.calls.filter((call) => call.body).length, 1);
+  const words = await under("no-training", none, () => new OpenAiCompatibleProvider({ provider: "openrouter", apiKey: "k", baseUrl: OR, model: "m", requestTimeoutMs: 5000 })
+    .structured({ messages: [{ role: "user", content: "x" }], schema: { name: "s", schema: { type: "object", properties: {}, additionalProperties: false } }, parse: (value) => value }));
+  assert.ok(words.result.reason, "text fails too");
+  for (const { body } of [...pic.calls, ...vid.calls, ...words.calls]) if (body) assert.equal(body.provider.data_collection, "deny");
 });
 
 test("other text providers never receive OpenRouter's fields", async () => {
