@@ -192,3 +192,7 @@ test("an emptied email footer is cleared; one that was not sent is kept", async 
   assert.deepEqual([refused.error, refused.calls.length], ["invalid_website", 1], "nothing is cleared when the save is refused");
   assert.equal((await save({ footerLine: null }, { clearError: {} })).error, "footer_not_cleared", "never reported as saved");
 });
+
+test("a long unbroken footer wraps instead of stretching the email", async () => {
+  assert.match(await read("lib/email/branded/renderer.ts"), /overflow-wrap:anywhere;word-break:break-word;">\$\{esc\(brand\.footerLine\)\}/);
+});

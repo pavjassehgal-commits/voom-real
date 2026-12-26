@@ -6,6 +6,7 @@ const REVIEWED_LATER={
  // One-click unsubscribe headers; what is sent, to whom and when is unchanged.
  'lib/email/branded/dispatch.ts':'75fc69c8de9fddb03a4fe61d9d93734ddd6a29c49c643bac99bbefc241c9ef57',
  'lib/email/branded/unsubscribe.ts':'498b54f87c90738f432f1f88058dc719ad01d8197fe4b2763562ae766faaf433',
+ 'lib/email/branded/renderer.ts':'94174fef95a2445de1adfa27480d2bf62a744e5dac8ff8d50d3eaf5aaa8919c9', // a long footer line wraps
  'lib/email/provider.ts':'0598114f8429c9eb36f4b1341c62f5b76c68c8024600ebaadf7a9852875a2945',
  'lib/email/providers/resend.ts':'57c867cdf61026be183f76c57411d503ffe13f886f07c4c98b5b9a622c2c00a8',
   'app/api/cron/email-flows/route.ts':'b3d6f820d258df38abae904ae2f28c64be195ee439d7d2f84fe633ef4f24cf69', // records a safe failure code

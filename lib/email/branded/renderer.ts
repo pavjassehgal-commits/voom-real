@@ -321,7 +321,7 @@ function replyAction(label: string): string {
 
 function footer(brand: RenderedBrand, identity: RenderedIdentity, unsubscribe: RenderedUnsubscribe, p: Palette): string {
   const website = brand.website ? `<div style="padding-top:6px;"><a href="${esc(brand.website)}" style="color:${p.primary};text-decoration:underline;">${esc(visibleHref(brand.website))}</a></div>` : "";
-  const footerLine = brand.footerLine ? `<div style="padding-top:6px;">${esc(brand.footerLine)}</div>` : "";
+  const footerLine = brand.footerLine ? `<div style="padding-top:6px;overflow-wrap:anywhere;word-break:break-word;">${esc(brand.footerLine)}</div>` : "";
 
   return [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${FOOTER_BG};border-top:1px solid ${SURFACE_BORDER};">`,
