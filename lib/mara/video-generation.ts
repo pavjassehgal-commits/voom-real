@@ -503,7 +503,8 @@ export async function startVideoGeneration(ports: VideoGenerationPorts, input: S
 }
 
 export type AdvanceResult =
-  | { ok: true; generation: VideoJobRow; previewUrl: string | null; attached: boolean; safeError: string | null }
+  /** `busy`: another worker holds this job's fresh claim, so nothing was asked. */
+  | { ok: true; generation: VideoJobRow; previewUrl: string | null; attached: boolean; safeError: string | null; busy?: boolean }
   | { ok: false; notFound: true };
 
 /**
@@ -628,7 +629,7 @@ export async function advanceVideoGeneration(
     if (!current) return { ok: false, notFound: true };
     await ensureFinalFailureRefund(ports, ownerId, current);
     const previewUrl = current.status === "completed" && typeof current.storage_path === "string" ? await ports.signPreview(current.storage_path) : null;
-    return { ok: true, generation: current, previewUrl, attached: current.status === "completed", safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null };
+    return { ok: true, generation: current, previewUrl, attached: current.status === "completed", safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null, ...(current.status === "processing" ? { busy: true } : {}) };
   }
 
   const providerJobId = typeof claimed.provider_job_id === "string" ? claimed.provider_job_id : null;

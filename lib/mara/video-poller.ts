@@ -81,30 +81,39 @@ export async function listDueVideoGenerations(
   const limit = Math.min(Math.max(options.limit ?? VIDEO_GENERATION_POLL_BATCH_SIZE, 1), VIDEO_GENERATION_POLL_BATCH_SIZE);
   const dueBefore = new Date(now - VIDEO_JOB_POLL_INTERVAL_MS).toISOString();
 
-  // 'failed' is selected alongside the active states so a job Voom already
-  // stopped as `provider_timeout` can still be RECONCILED: the provider may
-  // have finished that video after the timeout was written, and the account
-  // has already paid for it. `reconcileDecision` decides per row whether such
-  // a row is genuinely recoverable; every other failure code is filtered out
-  // below and never re-polled.
-  const queryBase = admin.from("mara_media_generations")
-    .select(VIDEO_JOB_SELECT)
-    .eq("media_type", "video")
-    .in("status", [...VIDEO_ACTIVE_STATES, "failed"])
-    .not("provider_job_id", "is", null)
-    .or(`updated_at.is.null,updated_at.lte.${dueBefore}`)
-    .order("updated_at", { ascending: true })
-    .limit(limit);
-  // Keep the provider predicate in SQL so one provider's backlog cannot fill
-  // the batch for another. The explicit narrow cast avoids asking Supabase's
-  // deeply generic builder to infer two different re-assigned chains.
-  const query = providerName
-    ? (queryBase as unknown as { eq(column: string, value: string): typeof queryBase }).eq("provider", providerName)
-    : queryBase;
-
-  const { data, error } = await query;
-  if (error) throw new Error("video_poll_jobs_read_failed");
-  const rows = ((data ?? []) as unknown as Record<string, unknown>[])
+  // Two bounded reads, running jobs first. A job Voom already stopped as
+  // `provider_timeout` can still be RECONCILED: the provider may have finished
+  // that video after the timeout was written, and the account has already paid
+  // for it. Every other failure is excluded in SQL: those rows are never
+  // touched again, so they would stay the oldest and fill every batch.
+  const read = async (statuses: string[], timedOut: boolean, count: number): Promise<Record<string, unknown>[]> => {
+    const queryBase = admin.from("mara_media_generations")
+      .select(VIDEO_JOB_SELECT)
+      .eq("media_type", "video")
+      .in("status", statuses)
+      .not("provider_job_id", "is", null)
+      // Its post was deleted: nothing to deliver to. The refund sweep ends it.
+      .not("draft_id", "is", null)
+      .or(`updated_at.is.null,updated_at.lte.${dueBefore}`)
+      .order("updated_at", { ascending: true })
+      .limit(count);
+    // The explicit narrow cast avoids asking Supabase's deeply generic builder
+    // to infer several different re-assigned chains. The provider predicate
+    // stays in SQL so one provider's backlog cannot fill another's batch.
+    let query = queryBase as unknown as { eq(column: string, value: string): typeof query; gte(column: string, value: string): typeof query }
+      & PromiseLike<{ data: unknown; error: unknown }>;
+    if (providerName) query = query.eq("provider", providerName);
+    if (timedOut) {
+      query = query.eq("error_code", VIDEO_JOB_TIMEOUT_ERROR_CODE)
+        .gte("created_at", new Date(now - VIDEO_JOB_RECOVERY_WINDOW_MINUTES * 60_000).toISOString());
+    }
+    const { data, error } = await query;
+    if (error) throw new Error("video_poll_jobs_read_failed");
+    return (data ?? []) as Record<string, unknown>[];
+  };
+  const active = await read([...VIDEO_ACTIVE_STATES], false, limit);
+  const timedOut = active.length < limit ? await read(["failed"], true, limit - active.length) : [];
+  const rows = [...active, ...timedOut]
     .filter((row) => {
       const retryAt = typeof row.provider_retry_after_at === "string" ? Date.parse(row.provider_retry_after_at) : NaN;
       return !Number.isFinite(retryAt) || retryAt <= now;
@@ -372,6 +381,13 @@ async function reconcileOnce(ctx: SettleContext & {
   }
 
   const current = advanced.generation;
+  if (advanced.busy) {
+    // Another worker is checking or downloading this job right now. Writing the
+    // timeout here would throw away the video it is about to store.
+    result.pending += 1;
+    result.results.push({ generationId: current.id, outcome: "pending" });
+    return true;
+  }
   logger("provider_status", {
     generationId: current.id,
     provider: current.provider ?? providerName,

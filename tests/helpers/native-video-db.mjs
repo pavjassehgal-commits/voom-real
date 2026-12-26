@@ -42,6 +42,7 @@ export function nativeVideoDb(db, { standalone = false } = {}) {
         eq(key, value) { filters.push(`${ident(key)}=${bind(value)}`); return chain; },
         contains(key, value) { filters.push(`${ident(key)} @> ${bind(JSON.stringify(value))}::jsonb`); return chain; },
         is(key, value) { assert.equal(value,null); filters.push(`${ident(key)} is null`); return chain; },
+        not(key, operator, value) { assert.deepEqual([operator, value], ['is', null]); filters.push(`${ident(key)} is not null`); return chain; },
         gt(key, value) { filters.push(`${ident(key)}>${bind(value)}`); return chain; },
         in(key, list) { filters.push(`${ident(key)} in (${list.map(bind).join(',')})`); return chain; },
         gte(key, value) { filters.push(`${ident(key)}>=${bind(value)}`); return chain; },

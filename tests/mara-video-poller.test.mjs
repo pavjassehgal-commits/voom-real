@@ -143,6 +143,7 @@ class ListQuery {
     if (operator === "is" && value === null) this.filters.push((row) => row[column] !== null && row[column] !== undefined);
     return this;
   }
+  gte(column, value) { this.filters.push((row) => String(row[column]) >= value); return this; }
   or() { return this; }
   order(column, options = {}) { this.orderColumns.push({ column, ascending: options.ascending !== false }); return this; }
   limit(value) { this.limitCount = value; return this; }
@@ -175,6 +176,21 @@ test("background poll finds an active provider job and respects the two-minute c
   const found = await poller.listDueVideoGenerations(admin, { now: NOW, providerName: "openrouter", limit: 10 });
   assert.deepEqual(new Set(found.map((job) => job.row.id)), new Set([GENERATION, "queued-with-handle"]));
   assert.ok(found.every((job) => job.kind === "reel"));
+});
+
+test("old permanent failures never crowd running or recoverable jobs out of a batch", async () => {
+  const at = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
+  const failures = Array.from({ length: 25 }, (_, i) => videoRow({ id: `failed-${i}`, status: "failed", error_code: "storage_failure", created_at: at(9000), updated_at: at(9000 - i) }));
+  const cold = Array.from({ length: 25 }, (_, i) => videoRow({ id: `cold-${i}`, status: "failed", error_code: "provider_timeout", created_at: at(4000), updated_at: at(4000 - i) }));
+  const running = videoRow({ id: "running", updated_at: at(3) });
+  const recoverable = videoRow({ id: "recoverable", status: "failed", error_code: "provider_timeout", created_at: at(60), updated_at: at(4) });
+  const drafts = [{ id: DRAFT, owner_user_id: OWNER, kind: "reel" }];
+  const found = await poller.listDueVideoGenerations(listAdmin([...failures, ...cold, recoverable, running], drafts), { now: NOW, providerName: "openrouter", limit: 10 });
+  assert.deepEqual(found.map((job) => job.row.id), ["running", "recoverable"], "running jobs first, then recoverable ones, and nothing dead");
+  const many = Array.from({ length: 12 }, (_, i) => videoRow({ id: `running-${i}`, updated_at: at(20 - i) }));
+  const full = await poller.listDueVideoGenerations(listAdmin([recoverable, ...many], drafts), { now: NOW, providerName: "openrouter", limit: 10 });
+  assert.equal(full.length, 10, "still bounded");
+  assert.ok(full.every((job) => job.row.id.startsWith("running-")));
 });
 
 test("polling a pending job creates no new provider submission and persists the latest status", async () => {

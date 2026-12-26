@@ -23,6 +23,7 @@ const { MediaError } = await import("../lib/media/types.ts");
 const { buildVideoGenerationPorts } = await import("../lib/mara/video-ports.ts");
 const { advanceVideoGeneration } = await import("../lib/mara/video-generation.ts");
 const { enforceVideoJobHardTimeout, latestVideoGeneration } = await import("../lib/mara/video-service.ts");
+const { runVideoGenerationPoller } = await import("../lib/mara/video-poller.ts");
 const { refundFailedVideos } = await import("../lib/mara/video-refund-sweep.ts");
 const { settleCredits, refundCredits } = await import("../lib/billing/ledger.ts");
 
@@ -200,6 +201,20 @@ test("a timed-out video that finishes late is delivered, charged, and never refu
   assert.deepEqual(await f.ledger(), SETTLED);
 });
 
+test("simultaneous worker runs never time out a video another run is downloading", { skip }, async () => {
+  for (const [poll, status, ledger] of [[finished, "completed", SETTLED], [failWith("unavailable"), "failed", REFUNDED]]) {
+    const f = await job({ status: "failed", errorCode: "provider_timeout", ageMinutes: 60 });
+    const [row] = await q("select *, created_at::text created_at, updated_at::text updated_at from mara_media_generations where id=$1", [f.id]);
+    polls = 0;
+    const slow = async () => { await new Promise((done) => setTimeout(done, 150)); return poll(); };
+    await Promise.all(workers.map((w) => runVideoGenerationPoller({ admin: w.admin, jobs: [{ row, kind: "reel" }], ports: ports(w, slow), provider: { name: "openrouter" }, syncCalendar: async () => {}, logger: () => {} })));
+    assert.equal(polls, 1, "one run asks the provider");
+    assert.equal((await f.gen()).status, status);
+    assert.notEqual((await f.gen()).error_code, "provider_timeout", "the check that was under way decides");
+    assert.deepEqual(await f.ledger(), ledger);
+  }
+});
+
 test("a timed-out video past its recovery window is refunded once by competing sweeps", { skip }, async () => {
   const f = await job({ status: "failed", errorCode: "provider_timeout", ageMinutes: 25 * 60 + 1 });
   const n = await countTransitions(() => Promise.all(workers.map((w) => refundFailedVideos(w.admin))));
@@ -231,6 +246,18 @@ test("proven refusals are swept; uncertain, active and delivered jobs are not", 
   assert.deepEqual(await refused.ledger(), REFUNDED);
   assert.deepEqual(await abandoned.ledger(), REFUNDED);
   assert.deepEqual(await Promise.all(held.map((f) => f.ledger())), beforeHeld);
+});
+
+test("a post deleted while its video was being made is closed and refunded once, after the timeout", { skip }, async () => {
+  const [fresh, old, unaccepted] = [await job({ ageMinutes: 10 }), await job({ ageMinutes: 31 }), await job({ status: "queued", jobId: null, ledger: "reserved", providerStatus: "submission_uncertain", ageMinutes: 31 })];
+  const kept = await job({ ageMinutes: 31 });
+  await q("delete from mara_drafts where id = any($1)", [[fresh.draftId, old.draftId, unaccepted.draftId]]);
+  const n = await countTransitions(() => Promise.all(workers.map((w) => refundFailedVideos(w.admin))));
+  assert.equal(n, 1);
+  assert.deepEqual([(await old.gen()).error_code, await old.ledger()], ["post_deleted", REFUNDED]);
+  assert.deepEqual([(await fresh.gen()).status, await fresh.ledger()], ["generating", SETTLED]);
+  assert.deepEqual([(await unaccepted.gen()).status, await unaccepted.ledger()], ["queued", [{ status: "reserved", credits: 40 }]], "an uncertain submission stays held");
+  assert.deepEqual([(await kept.gen()).status, await kept.ledger()], ["generating", SETTLED], "a job with its post is left to the worker");
 });
 
 test("a failed replacement refunds only itself and leaves the delivered video alone", { skip }, async () => {
