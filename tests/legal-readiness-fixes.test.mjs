@@ -171,3 +171,24 @@ test("the endpoint accepts a mail app's form, and still needs a genuine token", 
   assert.equal(new URL(opened.headers.get("location"), "https://voom.today").searchParams.get("token"), token);
   assert.match(opened.headers.get("location"), /^\/unsubscribe\?token=/, "never leaves this site");
 });
+
+test("an emptied email footer is cleared; one that was not sent is kept", async () => {
+  const { saveEmailBrand } = await import("../lib/email/branded/save-brand.ts");
+  const save = async (brand, { rpcError = null, clearError = null } = {}) => {
+    const calls = [];
+    const admin = {
+      async rpc(name, args) { calls.push([name, args.p_payload.footerLine]); return { error: rpcError && { message: rpcError } }; },
+      from: (table) => ({ update: (row) => ({ async eq(column, id) { calls.push([table, row, column, id]); return { error: clearError }; } }) }),
+    };
+    return { ...(await saveEmailBrand(admin, owner, brand)), calls };
+  };
+  const clear = ["voom_email_brands", { footer_line: null }, "owner_user_id", owner];
+  for (const footerLine of [null, "", "   "]) {
+    assert.deepEqual(await save({ footerLine }), { error: null, calls: [["upsert_email_brand", null], clear] });
+  }
+  assert.deepEqual((await save({ footerLine: " 12 Main Street " })).calls, [["upsert_email_brand", "12 Main Street"]]);
+  assert.deepEqual((await save({ website: "https://a.example" })).calls, [["upsert_email_brand", null]], "a save without the footer leaves it alone");
+  const refused = await save({ footerLine: null }, { rpcError: "invalid_website" });
+  assert.deepEqual([refused.error, refused.calls.length], ["invalid_website", 1], "nothing is cleared when the save is refused");
+  assert.equal((await save({ footerLine: null }, { clearError: {} })).error, "footer_not_cleared", "never reported as saved");
+});

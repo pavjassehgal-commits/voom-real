@@ -1,3 +1,4 @@
+import { saveEmailBrand } from "@/lib/email/branded/save-brand";
 import { readBusinessSender, loadEmailBrandProfile } from "@/lib/email/branded";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -123,19 +124,9 @@ export async function PATCH(request: Request) {
     }
 
     if (parsed.data.brand) {
-      const brand = parsed.data.brand;
-      const { error } = await admin.rpc("upsert_email_brand", {
-        p_owner_user_id: user.id,
-        p_payload: {
-          logoAssetId: brand.logoAssetId ?? null,
-          primaryColor: brand.primaryColor ?? null,
-          secondaryColor: brand.secondaryColor ?? null,
-          website: brand.website ?? null,
-          footerLine: brand.footerLine ?? null,
-        },
-      });
+      const { error } = await saveEmailBrand(admin, user.id, parsed.data.brand);
       if (error) {
-        return Response.json({ error: friendlyBrandError(error.message) }, { status: 422 });
+        return Response.json({ error: friendlyBrandError(error) }, { status: 422 });
       }
     }
 
