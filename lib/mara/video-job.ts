@@ -63,6 +63,30 @@ export function isTimedOutVideoGeneration(
   return status === "failed" && errorCode === VIDEO_JOB_TIMEOUT_ERROR_CODE;
 }
 
+/** The provider itself said the job expired: final, unlike Voom's own timeout. */
+export const VIDEO_JOB_PROVIDER_EXPIRED_ERROR_CODE = "provider_expired";
+
+/** Failures of Voom's own delivery step, after the provider had finished. */
+const DELIVERY_FAILURE_CODES = new Set(["storage_failure", "db_failure"]);
+/** Nobody knows whether the provider accepted these: credits stay held for an operator. */
+const UNCERTAIN_FAILURE_CODES = new Set(["submission_uncertain", "planning_submission_uncertain"]);
+
+/**
+ * True when a failed job can never deliver a video, so its credits go back.
+ *
+ * A row that Voom timed out is NOT final: for VIDEO_JOB_RECOVERY_WINDOW_MINUTES
+ * the worker may still collect the finished video, and a refund then would hand
+ * out both. Those are refunded by the worker's sweep (0125) once the window is
+ * over. Every other failure of an accepted job is never polled or revived.
+ */
+export function isFinalVideoFailure(row: { status: string; error_code: string | null; provider_job_id?: string | null }): boolean {
+  if (row.status !== "failed") return false;
+  const code = row.error_code ?? "";
+  if (DELIVERY_FAILURE_CODES.has(code)) return true;
+  if (!row.provider_job_id || code === VIDEO_JOB_TIMEOUT_ERROR_CODE || UNCERTAIN_FAILURE_CODES.has(code)) return false;
+  return true;
+}
+
 export function isTerminalVideoState(status: string): boolean {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
@@ -194,6 +218,8 @@ export function videoJobSafeError(code: string | null): string | null {
       return "This video provider can't animate that image yet. Your previous asset is unchanged.";
     case "invalid_output":
       return "The generated video didn't pass Voom's checks, so it was not attached. Your previous asset is unchanged.";
+    case "provider_expired":
+      return "The video service stopped working on that video. Your previous asset is unchanged.";
     case "provider_timeout":
       return "Video generation is taking longer than expected and this attempt was stopped. Your previous asset is unchanged.";
     case "insufficient_credits":

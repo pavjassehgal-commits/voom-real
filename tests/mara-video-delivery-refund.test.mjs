@@ -14,7 +14,7 @@
  *   - uncertain attachments keep the file, keep the job, and never refund,
  *   - terminal delivery-failed rows re-assert the refund on every later read
  *     (crash recovery), concurrent attempts are safe, other tenants and
- *     non-delivery failures are never refunded,
+ *     uncertain submissions and recoverable timeouts are never refunded,
  *   - provider status/diagnostic/retry fields are corrected on failure,
  *   - synthetic MP4s: accepted below and above 4 MiB, rejected at the app's
  *     500 MiB generated-video limit and (for native TikTok/YouTube kinds) at
@@ -308,11 +308,15 @@ test("another tenant can never read or refund the owner's generation", async () 
   assert.equal(calls.refunds.length, 0, "no refund is issued for another tenant's row");
 });
 
-test("non-delivery failures are never auto-refunded by the terminal read path", async () => {
+test("a final provider failure re-asserts its refund on read; a recoverable timeout and delivered media never do", async () => {
   const { ports, state, calls } = fakePorts();
   state.row = row({ status: "failed", error_code: "rejected" });
   await advance(ports);
-  assert.equal(calls.refunds.length, 0, "provider failures keep the existing held-credit rule");
+  assert.equal(calls.refunds.length, 1, "a provider failure can never deliver, so its credits go back");
+  calls.refunds.length = 0;
+  state.row = row({ status: "failed", error_code: "submission_uncertain", provider_job_id: null });
+  await advance(ports);
+  assert.equal(calls.refunds.length, 0, "an uncertain submission stays held for an operator");
   state.row = row({ status: "failed", error_code: "provider_timeout" });
   await advance(ports);
   assert.equal(calls.refunds.length, 0, "timeout reconciliation keeps the existing held-credit rule");

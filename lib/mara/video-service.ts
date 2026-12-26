@@ -16,6 +16,7 @@ import {
   VIDEO_JOB_TIMEOUT_ERROR_CODE,
   VIDEO_JOB_TIMEOUT_MINUTES,
   isActiveVideoState,
+  isFinalVideoFailure,
   staleDecision,
   videoIdempotencyKey,
 } from "./video-job";
@@ -112,13 +113,11 @@ export async function latestVideoGeneration(admin: AdminClient, ownerId: string,
     .maybeSingle();
   if (error) throw new Error("video_job_read_failed");
   const row = (data as Record<string, unknown> | null) ? (data as unknown as VideoJobRow) : null;
-  // Credit protection on read: a terminally failed delivery (storage or
-  // database-attachment failure) is refunded exactly once. The ledger RPC is
-  // idempotent, so every reader re-asserts the refund after a crash between
-  // the failure mark and the original refund attempt; only the owner's own
-  // row is ever considered, and delivery-failed rows are terminal, so this
-  // can never credit a generation that later attaches.
-  if (row && row.status === "failed" && (row.error_code === "storage_failure" || row.error_code === "db_failure")) {
+  // Credit protection on read: a job that can never deliver is refunded exactly
+  // once. The ledger RPC is idempotent, so every reader re-asserts the refund
+  // after a crash between the failure mark and the first attempt; only the
+  // owner's own row is considered, and a final failure is never revived.
+  if (row && isFinalVideoFailure(row)) {
     await releaseReservationOnFailure(admin, ownerId, row.id).catch(() => null);
   }
   return row;

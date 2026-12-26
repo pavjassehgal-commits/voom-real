@@ -13,6 +13,9 @@ import {
   VIDEO_JOB_POLL_INTERVAL_MS,
   VIDEO_JOB_TIMEOUT_MINUTES,
   isActiveVideoState,
+  isFinalVideoFailure,
+  VIDEO_JOB_PROVIDER_EXPIRED_ERROR_CODE,
+  VIDEO_JOB_TIMEOUT_ERROR_CODE,
   isTimedOutVideoGeneration,
   staleDecision,
   videoJobSafeError,
@@ -503,15 +506,17 @@ export type AdvanceResult =
   | { ok: true; generation: VideoJobRow; previewUrl: string | null; attached: boolean; safeError: string | null }
   | { ok: false; notFound: true };
 
-const DELIVERY_FAILURE_CODES = new Set(["storage_failure", "db_failure"]);
-
-/** Re-assert an idempotent refund after a terminal delivery failure. */
-async function ensureDeliveryFailureRefund(ports: VideoGenerationPorts, ownerId: string, row: VideoJobRow): Promise<void> {
-  if (row.status !== "failed" || !DELIVERY_FAILURE_CODES.has(row.error_code ?? "") || !ports.refundCredits) return;
+/**
+ * Give the credits back for a job that can never deliver. Safe to repeat: the
+ * ledger moves a charge to refunded once, and later reads re-assert it after a
+ * crash between the failure mark and the refund.
+ */
+async function ensureFinalFailureRefund(ports: VideoGenerationPorts, ownerId: string, row: VideoJobRow | null): Promise<void> {
+  if (!row || !isFinalVideoFailure(row) || !ports.refundCredits) return;
   try {
     await ports.refundCredits(ownerId, row.id);
   } catch {
-    // A later read retries this idempotent operation; do not hide the failure row.
+    // A later read or the worker's sweep retries this; do not hide the failure row.
   }
 }
 
@@ -583,7 +588,7 @@ export async function advanceVideoGeneration(
   }
 
   if (!isActiveVideoState(row.status) && !recoveringTimedOut) {
-    await ensureDeliveryFailureRefund(ports, ownerId, row);
+    await ensureFinalFailureRefund(ports, ownerId, row);
     const previewUrl = row.status === "completed" && typeof row.storage_path === "string" ? await ports.signPreview(row.storage_path) : null;
     return { ok: true, generation: row, previewUrl, attached: row.status === "completed", safeError: row.status === "failed" ? videoJobSafeError(row.error_code) : null };
   }
@@ -621,7 +626,7 @@ export async function advanceVideoGeneration(
   if (!claimed) {
     const current = await ports.findGeneration(ownerId, generationId);
     if (!current) return { ok: false, notFound: true };
-    await ensureDeliveryFailureRefund(ports, ownerId, current);
+    await ensureFinalFailureRefund(ports, ownerId, current);
     const previewUrl = current.status === "completed" && typeof current.storage_path === "string" ? await ports.signPreview(current.storage_path) : null;
     return { ok: true, generation: current, previewUrl, attached: current.status === "completed", safeError: current.status === "failed" ? videoJobSafeError(current.error_code) : null };
   }
@@ -645,13 +650,16 @@ export async function advanceVideoGeneration(
   } catch (reason) {
     if (reason instanceof MediaError) await noteReportedCost(reason.reportedCostUsd);
     const code = reason instanceof Error ? (reason as Error & { code?: string }).code ?? "unavailable" : "unavailable";
-    if (reason instanceof MediaError && isRetryableProviderError(reason) && reason.retryAfterMs !== null) {
+    if (reason instanceof MediaError && isRetryableProviderError(reason) && (reason.retryAfterMs !== null || !recoveringTimedOut)) {
+      // A brief outage while checking the job or downloading a finished video
+      // is not a failure: the same job is asked again, never resubmitted, until
+      // the hard timeout. With no stated delay the normal two-minute gap applies.
       const retryPatch = recoveringTimedOut
         ? { status: "failed", error_code: "provider_timeout", provider_diagnostic: reason.diagnostic }
         : {
             status: "generating",
             provider_status: "retry_wait",
-            provider_retry_after_at: new Date(now + reason.retryAfterMs).toISOString(),
+            provider_retry_after_at: reason.retryAfterMs === null ? null : new Date(now + reason.retryAfterMs).toISOString(),
             provider_diagnostic: reason.diagnostic,
           };
       const retrying = await ports.updateGeneration(ownerId, generationId, retryPatch, ["processing"]).catch(() => null);
@@ -668,6 +676,8 @@ export async function advanceVideoGeneration(
       error_code: String(code),
       provider_diagnostic: reason instanceof MediaError ? reason.diagnostic : null,
     }, ["processing"]).catch(() => null);
+    // Only the worker whose write made the failure final refunds here.
+    await ensureFinalFailureRefund(ports, ownerId, failed);
     return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError(String(code)) };
   }
 
@@ -690,15 +700,19 @@ export async function advanceVideoGeneration(
     return { ok: true, generation: pending ?? claimed, previewUrl: null, attached: false, safeError: null };
   }
   if (poll.kind === "failed") {
+    // "provider_timeout" on a row means Voom stopped waiting and may still
+    // recover the video. A provider that says the job expired is final.
+    const failureCode = poll.code === VIDEO_JOB_TIMEOUT_ERROR_CODE ? VIDEO_JOB_PROVIDER_EXPIRED_ERROR_CODE : poll.code;
     const failed = await ports.updateGeneration(ownerId, generationId, {
       status: "failed",
-      error_code: poll.code,
+      error_code: failureCode,
       provider_status: poll.providerStatus ?? claimed.provider_status ?? null,
       provider_polling_url: poll.pollingUrl ?? claimed.provider_polling_url ?? null,
       provider_retry_after_at: null,
       provider_diagnostic: poll.diagnostic ?? null,
     }, ["processing"]);
-    return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError(poll.code) };
+    await ensureFinalFailureRefund(ports, ownerId, failed);
+    return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError(failureCode) };
   }
 
   const media = poll.media;
@@ -706,6 +720,7 @@ export async function advanceVideoGeneration(
   const problem = validateGeneratedVideo(media.bytes, kind);
   if (problem) {
     const failed = await ports.updateGeneration(ownerId, generationId, { status: "failed", error_code: "invalid_output" }, ["processing"]);
+    await ensureFinalFailureRefund(ports, ownerId, failed);
     return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError("invalid_output") };
   }
   const inspection = inspectVideoBytes(media.bytes)!;
@@ -731,7 +746,7 @@ export async function advanceVideoGeneration(
         ? { code: errorCode, phase: reason.stage }
         : { code: errorCode },
     }, ["processing"]);
-    if (failed) await ensureDeliveryFailureRefund(ports, ownerId, failed);
+    if (failed) await ensureFinalFailureRefund(ports, ownerId, failed);
     return { ok: true, generation: failed ?? claimed, previewUrl: null, attached: false, safeError: videoJobSafeError(errorCode) };
   }
 
@@ -787,7 +802,7 @@ export async function advanceVideoGeneration(
       }, ["processing"]).catch(() => null);
       if (failed) {
         await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
-        await ensureDeliveryFailureRefund(ports, ownerId, failed);
+        await ensureFinalFailureRefund(ports, ownerId, failed);
         return { ok: true, generation: failed, previewUrl: null, attached: false, safeError: videoJobSafeError("db_failure") };
       }
 
@@ -804,7 +819,7 @@ export async function advanceVideoGeneration(
       }
       if (current?.status === "failed") {
         await ports.removeAbandonedObject(ownerId, stored.storagePath).catch(() => undefined);
-        await ensureDeliveryFailureRefund(ports, ownerId, current);
+        await ensureFinalFailureRefund(ports, ownerId, current);
         return { ok: true, generation: current, previewUrl: null, attached: false, safeError: videoJobSafeError(current.error_code) };
       }
       return { ok: true, generation: current ?? claimed, previewUrl: null, attached: false,

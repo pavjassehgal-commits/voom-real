@@ -157,7 +157,7 @@ test("the charge is recorded whatever happens to the video, and a recording fail
     const ok = job(poll), broken = job(poll, () => { throw new Error("database offline"); });
     await advanceVideoGeneration(ok.ports, OWNER, "gen", "reel"); await advanceVideoGeneration(broken.ports, OWNER, "gen", "reel");
     assert.deepEqual(ok.noted, [{ ownerId: OWNER, generationId: "gen", providerJobId: "job", costUsd: 0.31 }], name);
-    assert.equal(ok.row().status, "failed"); assert.deepEqual(broken.row(), ok.row(), name); assert.deepEqual(broken.refunds, ok.refunds, name);
+    assert.equal(ok.row().status, name === "download" ? "generating" : "failed", "a brief download outage is retried, not failed"); assert.deepEqual(broken.row(), ok.row(), name); assert.deepEqual(broken.refunds, ok.refunds, name);
   }
   for (const poll of [async () => ({ kind: "pending" }), async () => ({ kind: "failed", code: "rejected" })]) {
     const silent = job(poll); await advanceVideoGeneration(silent.ports, OWNER, "gen", "reel"); assert.deepEqual(silent.noted, [], "no figure, no record");

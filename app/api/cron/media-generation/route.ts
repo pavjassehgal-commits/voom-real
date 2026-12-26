@@ -1,5 +1,6 @@
 import { runVideoGenerationPoller, VIDEO_GENERATION_POLL_INTERVAL_MINUTES } from "@/lib/mara/video-poller";
 import { reconcilePendingCreditTransactions } from "@/lib/billing/ledger";
+import { refundFailedVideos } from "@/lib/mara/video-refund-sweep";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { bearerMatches } from "@/utils/bearer-auth";
 import { logWorkerFailure } from "@/utils/worker-diagnostics";
@@ -29,9 +30,11 @@ export async function GET(request: Request) {
 
   try {
     const result = await runVideoGenerationPoller();
-    const creditReconciliation = await reconcilePendingCreditTransactions(createAdminClient());
+    const admin = createAdminClient();
+    const videoRefunds = await refundFailedVideos(admin);
+    const creditReconciliation = await reconcilePendingCreditTransactions(admin);
     return Response.json(
-      { ...result, creditReconciliation, cadenceMinutes: VIDEO_GENERATION_POLL_INTERVAL_MINUTES },
+      { ...result, videoRefunds, creditReconciliation, cadenceMinutes: VIDEO_GENERATION_POLL_INTERVAL_MINUTES },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

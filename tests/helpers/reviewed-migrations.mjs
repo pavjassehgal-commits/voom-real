@@ -124,6 +124,8 @@ export const REVIEWED_MIGRATIONS = {
   "0123_admin_team_read.sql": "248c442031a7f60791d762bab13c5c07e1766a900c3bddf646b148d8dc036c20",
   // Provider-reported AI cost.
   "0124_provider_reported_cost.sql": "986dfedaa7974d559476334bf369d9884be9382df865182f0e3d7b23f4e412b2",
+  // Finding failed videos whose credits were not returned.
+  "0125_failed_video_refund_sweep.sql": "26bd640ea6de05cd3bdae315a6de88f91f64e13e5b3d8344ca865335bf628bb6",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

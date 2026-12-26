@@ -2,8 +2,8 @@
  * MARA video delivery failures against the REAL migrations and the REAL
  * refund_media_credits ledger RPC (PGlite): a settled 40-credit charge is
  * refunded exactly once when storage/attach delivery definitively fails —
- * under repeated and concurrent refund attempts — while uncertain outcomes,
- * provider failures, delivered media and other tenants are never refunded.
+ * under repeated and concurrent refund attempts — as is a final provider
+ * failure — while uncertain outcomes, delivered media and other tenants never are.
  */
 import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
@@ -393,10 +393,11 @@ test("a concurrent customer asset replacement wins the compare-and-swap and is n
   assert.deepEqual(await f.ledger(), [{ status: "refunded", credits: 40 }], "the definitive replacement conflict compensates exactly once");
 });
 
-test("provider failures keep the existing held-charge rule (no delivery refund)", async (t) => {
+test("a final provider failure whose refund was lost is refunded once on the next read", async (t) => {
   const f = await fixture(t, { status: "failed" });
   await query("update mara_media_generations set error_code = 'rejected' where id = $1", [f.id]);
   await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
-  assert.deepEqual(await f.ledger(), [{ status: "settled", credits: 40 }], "provider-side failures are not auto-refunded");
+  await advanceVideoGeneration(f.ports, OWNER, f.id, "reel");
+  assert.deepEqual(await f.ledger(), [{ status: "refunded", credits: 40 }], "a provider-side failure can never deliver");
   assert.equal((await f.gen()).error_code, "rejected");
 });
