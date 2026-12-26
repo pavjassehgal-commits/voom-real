@@ -13,6 +13,7 @@ import test, { after, before } from "node:test";
 import { createSupabaseLite } from "./helpers/pglite-supabase.mjs";
 
 const { providerReportedCostUsd } = await import("../lib/ai/reported-cost.ts");
+const { openRouterDataPolicy } = await import("../lib/ai/openrouter-privacy.ts");
 const { estimateTextCostUsd, AI_PRICING_VERSION } = await import("../lib/ai/pricing.ts");
 const { OpenAiCompatibleProvider } = await import("../lib/ai/openai-compatible.ts");
 const { createUsageRecorder, recordReportedCost, recordReportedCostSafely } = await import("../lib/ai/usage.ts");
@@ -73,8 +74,8 @@ test("Groq text is estimated from its listed price, with cached input at the cac
 
 // The paid picture adapter is never imported by a test: its shipping source runs here with only a fake network in reach.
 const adapter = readFileSync(new URL("../lib/media/provider.ts", import.meta.url), "utf8");
-const Images = new Function("fetch", "MediaError", "providerReportedCostUsd", "parseProviderDiagnostic",
-  `${stripTypeScriptTypes(adapter.slice(adapter.indexOf("class OpenRouterMediaProvider")))}\nreturn OpenRouterMediaProvider;`)((...args) => globalThis.fetch(...args), MediaError, providerReportedCostUsd, async () => null);
+const Images = new Function("fetch", "MediaError", "providerReportedCostUsd", "openRouterDataPolicy", "parseProviderDiagnostic",
+  `${stripTypeScriptTypes(adapter.slice(adapter.indexOf("class OpenRouterMediaProvider")))}\nreturn OpenRouterMediaProvider;`)((...args) => globalThis.fetch(...args), MediaError, providerReportedCostUsd, openRouterDataPolicy, async () => null);
 const images = new Images({ apiKey: "k", baseUrl: "https://or.invalid/v1", imageModel: "m" });
 const picture = { prompt: "p", aspectRatio: "1:1" };
 

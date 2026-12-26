@@ -37,7 +37,7 @@ import {
 import { getProviderDomainStatuses, loadEmailIdentity, type ProviderDomainOptions } from "./identity";
 import { runEmailQualityChecks, type QualityFailure, type QualityResult } from "./quality";
 import { renderEmail } from "./renderer";
-import { isUnsubscribeMintingConfigured, mintUnsubscribeToken, unsubscribeUrl } from "./unsubscribe";
+import { isUnsubscribeMintingConfigured, mintUnsubscribeToken, oneClickUnsubscribeUrl, unsubscribeUrl } from "./unsubscribe";
 import { domainOf } from "./identity";
 
 export interface BrandedSendDeps extends ProviderDomainOptions {
@@ -417,6 +417,7 @@ export async function dispatchBrandedEmail(
     html: payload.html,
     text: payload.text,
     idempotencyKey: payload.idempotencyKey,
+    oneClickUnsubscribeUrl: oneClickUnsubscribeUrl(payload.unsubscribeUrl),
   });
 }
 

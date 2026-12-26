@@ -91,6 +91,12 @@ function toResendBody(input: EmailProviderSendInput): Record<string, unknown> {
     preheader: input.preheader,
   };
   if (input.replyTo) body.reply_to = input.replyTo;
+  if (input.oneClickUnsubscribeUrl) {
+    body.headers = {
+      "List-Unsubscribe": `<${input.oneClickUnsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    };
+  }
   return body;
 }
 

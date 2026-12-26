@@ -1,6 +1,7 @@
 import "server-only";
 import type { MediaConfig } from "./config";
 import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
+import { openRouterDataPolicy } from "@/lib/ai/openrouter-privacy";
 import { parseProviderDiagnostic } from "./diagnostic";
 import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaProvider } from "./types";
 
@@ -118,6 +119,7 @@ class OpenRouterMediaProvider implements MediaProvider {
         // hardcoded.
         resolution: "2K",
         aspect_ratio: input.aspectRatio,
+        ...openRouterDataPolicy("image"),
       }),
     });
     const reportedCostUsd = providerReportedCostUsd(body.usage);

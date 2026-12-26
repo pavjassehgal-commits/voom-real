@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { type NextRequest } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { queueWelcome } from "@/lib/transactional-email/server";
+import { recordLegalAcceptance } from "@/lib/legal/acceptance";
 
 // Password recovery uses /auth/recovery and a separate session-bound proof.
 const ALLOWED_NEXT_PATHS = new Set(["/app"]);
@@ -39,6 +40,7 @@ export async function GET(request: NextRequest) {
     );
     if (!error) {
       if(data.user)await queueWelcome(data.user.id);
+      if (data.user?.app_metadata?.provider === "google") await recordLegalAcceptance(data.user.id, "google_signup");
       redirect(next);
     }
     if (error.status === 403 && error.message.includes("VOOM_GOOGLE_ADMISSION:")) {

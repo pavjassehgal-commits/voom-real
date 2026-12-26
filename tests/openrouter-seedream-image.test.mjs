@@ -31,6 +31,7 @@ const mediaConfig = await import("../lib/media/config.ts");
 const insp = await import("../lib/media/media-inspect.ts");
 const videoConfig = await import("../lib/media/video-config.ts");
 const { MediaError } = await import("../lib/media/types.ts");
+const { openRouterDataPolicy } = await import("../lib/ai/openrouter-privacy.ts");
 
 const providerSource = await read("lib/media/provider.ts");
 const configSource = await read("lib/media/config.ts");
@@ -169,7 +170,7 @@ test("OpenRouter image request uses /api/v1/images with Seedream 4.5, n=1, resol
   );
   assert.ok(bodyMatch, "OpenRouter request body is still in the shipping source");
   const bodyExpr = bodyMatch[1].replace(/this\.config\.imageModel/g, JSON.stringify("bytedance-seed/seedream-4.5"));
-  const buildBody = (input) => new Function("input", `return (${bodyExpr});`)(input);
+  const buildBody = (input) => new Function("input", "openRouterDataPolicy", `return (${bodyExpr});`)(input, openRouterDataPolicy);
 
   for (const aspectRatio of ["1:1", "4:5", "9:16"]) {
     const body = buildBody({ prompt: `format ${aspectRatio}`, aspectRatio });

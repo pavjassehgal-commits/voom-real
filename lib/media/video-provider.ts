@@ -1,6 +1,7 @@
 import "server-only";
 import type { VideoConfig } from "./video-config";
 import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
+import { openRouterDataPolicy } from "@/lib/ai/openrouter-privacy";
 import { parseProviderDiagnostic } from "./diagnostic";
 import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaDiagnostic, type MediaErrorCode } from "./types";
 
@@ -225,6 +226,7 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
       aspect_ratio: input.aspectRatio,
       // Voom has no safe audio attachment/mixing workflow in V1.
       generate_audio: false,
+      ...openRouterDataPolicy("video"),
     };
 
     if (input.referenceImage) {

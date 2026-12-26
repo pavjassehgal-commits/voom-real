@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useFormStatus } from "react-dom";
 import { continueWithGoogle } from "@/app/auth/google/actions";
 
@@ -38,6 +39,11 @@ export default function GoogleButton() {
       <form action={continueWithGoogle}>
         <Button />
       </form>
+      <p className="mt-3 text-[12.5px] leading-relaxed text-text-2">
+        If you’re new, continuing with Google creates an account and you agree to the{" "}
+        <Link href="/terms" className="font-semibold text-[var(--brand)] hover:underline">Terms of Service</Link> and{" "}
+        <Link href="/privacy" className="font-semibold text-[var(--brand)] hover:underline">Privacy Policy</Link>.
+      </p>
       <div className="my-5 flex items-center gap-3 text-xs text-text-3">
         <span className="h-px flex-1 bg-line" />
         or

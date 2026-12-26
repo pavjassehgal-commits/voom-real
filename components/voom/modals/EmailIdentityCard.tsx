@@ -318,8 +318,8 @@ export function EmailIdentityCard() {
           </div>
         </Field>
       </div>
-      <Field label="Footer line" hint="A real, short line under the email — address or contact info you actually use.">
-        <Input value={footerLine} onChange={(e) => setFooterLine(e.target.value)} placeholder="12 Main Street · support@yourbusiness.com" />
+      <Field label="Footer line" hint="Your business’s real postal address belongs here. Marketing email rules in some countries, including the US, require one.">
+        <Input value={footerLine} onChange={(e) => setFooterLine(e.target.value)} placeholder="12 Main Street, City, Country" />
       </Field>
 
       {/* Email images */}

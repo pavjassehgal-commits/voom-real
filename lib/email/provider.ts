@@ -19,6 +19,8 @@ export interface EmailProviderSendInput {
   html: string;
   text: string;
   idempotencyKey: string;
+  /** Address a mail app can POST to for one-click unsubscribe (RFC 8058). */
+  oneClickUnsubscribeUrl?: string | null;
 }
 
 export type EmailProviderErrorKind =

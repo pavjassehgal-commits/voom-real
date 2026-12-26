@@ -4,6 +4,7 @@ import { AiError, type AiJsonSchemaSpec, type AiProvider, type AiRequest, type A
 import { estimateTextCostUsd } from "./pricing";
 import { providerReportedCostUsd } from "./reported-cost";
 import { recordUsageSafely, type UsageRecorder } from "./usage";
+import { openRouterDataPolicy } from "./openrouter-privacy";
 
 type ChatResponse = {
   id?: string;
@@ -196,7 +197,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       response = await fetch(`${this.config.baseUrl}/chat/completions`, {
         method: "POST",
         headers: { ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}), "Content-Type": "application/json" },
-        body: JSON.stringify({ model: this.config.model, messages: request.messages, tools: request.tools, tool_choice: "auto", temperature: 0.2, max_tokens: request.maxTokens ?? 1200, stream: false }),
+        body: JSON.stringify({ model: this.config.model, messages: request.messages, tools: request.tools, tool_choice: "auto", temperature: 0.2, max_tokens: request.maxTokens ?? 1200, stream: false, ...this.dataPolicy() }),
         signal: AbortSignal.timeout(this.config.requestTimeoutMs ?? 30_000), cache: "no-store",
       });
     } catch { throw new AiError("unavailable", "The AI provider is temporarily unavailable."); }
@@ -207,6 +208,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
     if (!message) throw new AiError("malformed_response", "The AI provider returned no tool decision.");
     const toolCalls = (message.tool_calls ?? []).map((call) => ({ id: call.id ?? "", name: call.function?.name ?? "", arguments: call.function?.arguments ?? "{}" })).filter((call) => call.id && call.name);
     return { content: typeof message.content === "string" ? message.content : null, toolCalls, assistantMessage: { role: "assistant", content: typeof message.content === "string" ? message.content : null, tool_calls: toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } })) } };
+  }
+
+  /** Only OpenRouter understands these fields; other providers would refuse them. */
+  private dataPolicy() {
+    return this.config.provider === "openrouter" ? openRouterDataPolicy("text") : {};
   }
 
   private async request(request: AiRequest, stream: boolean, json: ResponseFormat | null = null, attemptNumber = 1): Promise<Response> {
@@ -225,6 +231,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           max_tokens: request.maxTokens ?? 1200,
           ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {}),
           stream,
+          ...this.dataPolicy(),
           ...(json
             ? json.kind === "json_schema"
               ? { response_format: { type: "json_schema", json_schema: { name: json.name, strict: json.strict, schema: json.schema } } }

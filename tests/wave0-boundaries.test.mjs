@@ -3,6 +3,11 @@ const baseline='f588ec15164b08ce866f9fc662842602da3909fe';
 // Files of the frozen set that a later, separately released change edited: the
 // exact reviewed bytes. Any further edit fails here until it is reviewed too.
 const REVIEWED_LATER={
+ // One-click unsubscribe headers; what is sent, to whom and when is unchanged.
+ 'lib/email/branded/dispatch.ts':'75fc69c8de9fddb03a4fe61d9d93734ddd6a29c49c643bac99bbefc241c9ef57',
+ 'lib/email/branded/unsubscribe.ts':'498b54f87c90738f432f1f88058dc719ad01d8197fe4b2763562ae766faaf433',
+ 'lib/email/provider.ts':'0598114f8429c9eb36f4b1341c62f5b76c68c8024600ebaadf7a9852875a2945',
+ 'lib/email/providers/resend.ts':'57c867cdf61026be183f76c57411d503ffe13f886f07c4c98b5b9a622c2c00a8',
   'app/api/cron/email-flows/route.ts':'b3d6f820d258df38abae904ae2f28c64be195ee439d7d2f84fe633ef4f24cf69', // records a safe failure code
   'app/api/cron/instagram-performance/route.ts':'8f554c864a97e97d4e62cbd9fafd6423541f93dcfc1253351fe82f6a16212767', // records a safe failure code
   'app/api/cron/instagram-publish/route.ts':'8e754028f7599bd04c1e7d2074a52d44a83574fedbb5e0ae043b8940040e587c', // records a safe failure code

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { resolveSiteUrl } from "@/utils/site-url";
 import { queueWelcome } from "@/lib/transactional-email/server";
+import { recordLegalAcceptance } from "@/lib/legal/acceptance";
 import { isWeakPasswordError, passwordPolicyError, WEAK_PASSWORD_MESSAGE } from "@/lib/auth/password-policy";
 
 export type SignupState = {
@@ -72,6 +73,10 @@ export async function signup(
       formError: "We couldn't create your account. Please try again.",
     };
   }
+
+  // For an address that already has an account Supabase returns a made-up id,
+  // which matches no account, so nothing is recorded.
+  if (data.user) await recordLegalAcceptance(data.user.id, "email_signup");
 
   if (data.session) {
     await queueWelcome(data.session.user.id);

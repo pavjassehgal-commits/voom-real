@@ -8,11 +8,20 @@ import { createAdminClient } from "@/utils/supabase/admin";
  * session is needed: the token IS the proof that Voom itself sent this email
  * to this address. Processing is idempotent, so a double click is a safe
  * no-op.
+ *
+ * Two callers: Voom's own /unsubscribe page (JSON body) and a mail app's
+ * one-click button (RFC 8058: a form POST of List-Unsubscribe=One-Click to the
+ * signed address in the email's List-Unsubscribe header).
  */
 export async function POST(request: Request) {
   let body: { token?: unknown };
   try {
-    body = (await request.json()) as { token?: unknown };
+    if (/^(application\/x-www-form-urlencoded|multipart\/form-data)\b/i.test(request.headers.get("content-type") ?? "")) {
+      const oneClick = (await request.formData()).get("List-Unsubscribe") === "One-Click";
+      body = { token: oneClick ? new URL(request.url).searchParams.get("token") : null };
+    } else {
+      body = (await request.json()) as { token?: unknown };
+    }
   } catch {
     return Response.json({ ok: false, reason: "malformed", message: publicMessage("malformed") }, { status: 400 });
   }
@@ -43,6 +52,12 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ ok: false, reason: "processing_failed", message: publicMessage("processing_failed") }, { status: 503 });
   }
+}
+
+/** A mail app without one-click support opens the header's link instead: show the normal page. */
+export function GET(request: Request) {
+  const token = new URL(request.url).searchParams.get("token") ?? "";
+  return new Response(null, { status: 303, headers: { Location: `/unsubscribe?token=${encodeURIComponent(token)}`, "Cache-Control": "no-store" } });
 }
 
 function publicMessage(reason: string): string {

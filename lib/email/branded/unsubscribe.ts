@@ -74,6 +74,18 @@ export function unsubscribeUrl(siteUrl: string | URL, token: string): string {
   return url.toString();
 }
 
+/** The same signed link, pointed at the endpoint a mail app POSTs to (RFC 8058). */
+export function oneClickUnsubscribeUrl(pageUrl: string): string | null {
+  try {
+    const url = new URL(pageUrl);
+    if (url.protocol !== "https:" || !url.searchParams.get("token")) return null;
+    url.pathname = "/api/unsubscribe";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export type UnsubscribeTokenCheck =
   | { ok: true; ownerId: string; email: string }
   | { ok: false; reason: "malformed" | "signature_invalid" | "not_configured" };
