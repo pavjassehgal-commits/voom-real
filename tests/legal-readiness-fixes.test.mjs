@@ -1,16 +1,22 @@
 import "./helpers/server-only-shim.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
 process.env.EMAIL_UNSUBSCRIBE_SECRET = "test-only-unsubscribe-secret-0000000000";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const { openRouterDataPolicy } = await import("../lib/ai/openrouter-privacy.ts");
-const { createMediaProvider } = await import("../lib/media/provider.ts");
 const { createVideoProvider } = await import("../lib/media/video-provider.ts");
 const { OpenAiCompatibleProvider } = await import("../lib/ai/openai-compatible.ts");
 const { createResendDeliveryProvider } = await import("../lib/email/providers/resend.ts");
 const { mintUnsubscribeToken, oneClickUnsubscribeUrl, unsubscribeUrl } = await import("../lib/email/branded/unsubscribe.ts");
+
+const { MediaError } = await import("../lib/media/types.ts");
+// The picture adapter is read as text, never imported: no test may load a provider that can spend.
+const adapter = await read("lib/media/provider.ts");
+const Images = new Function("fetch", "MediaError", "providerReportedCostUsd", "openRouterDataPolicy", "parseProviderDiagnostic",
+  `${stripTypeScriptTypes(adapter.slice(adapter.indexOf("class OpenRouterMediaProvider")))}\nreturn OpenRouterMediaProvider;`)((...args) => globalThis.fetch(...args), MediaError, () => null, openRouterDataPolicy, async () => null);
 
 const OR = "https://openrouter.ai/api/v1";
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -32,7 +38,7 @@ async function sent(policy, answer, run) {
   return bodies[0];
 }
 const image = (policy) => sent(policy, () => json({ data: [{ b64_json: "AA==" }] }), () =>
-  createMediaProvider({ provider: "openrouter", apiKey: "k", baseUrl: OR, imageModel: "google/gemini-nano-banana-3", videoModel: "" }).generateImage({ prompt: "p", aspectRatio: "1:1" }));
+  new Images({ apiKey: "k", baseUrl: OR, imageModel: "google/gemini-nano-banana-3" }).generateImage({ prompt: "p", aspectRatio: "1:1" }));
 const video = (policy) => sent(policy, (url) => url.endsWith("/videos/models")
   ? json({ data: [{ id: "google/veo-3.1-fast", supported_durations: [6], supported_resolutions: ["720p"], supported_aspect_ratios: ["9:16"], supported_frame_images: ["first_frame"] }] })
   : json({ id: "j", polling_url: `${OR}/videos/j`, status: "pending" }), () =>
