@@ -213,6 +213,15 @@ export function mergeMetrics(...sources: PerformanceMetrics[]): PerformanceMetri
   return merged;
 }
 
+/**
+ * Meta serves Story statistics for about 24 hours, then answers with nothing,
+ * while the media node keeps answering likes 0 and comments 0. Only a read with
+ * an audience number is a real Story measurement.
+ */
+export function hasStoryStatistics(metrics: PerformanceMetrics): boolean {
+  return metrics.reach !== undefined || metrics.views !== undefined;
+}
+
 export function availableMetrics(metrics: PerformanceMetrics): PerformanceMetric[] {
   return PERFORMANCE_METRICS.filter((metric) => metrics[metric] !== undefined);
 }

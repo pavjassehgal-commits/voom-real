@@ -7,6 +7,7 @@ import { getInstagramServerCredentials } from "@/lib/instagram/data";
 import { INSIGHTS_METRICS_BY_KIND, hasInsightsPermission } from "@/lib/instagram/metrics";
 import {
   availableMetrics,
+  hasStoryStatistics,
   mergeMetrics,
   normalizeInsightPayload,
   normalizeMediaNode,
@@ -324,7 +325,8 @@ async function measureItem(input: {
     return { result };
   }
   const sources: MetricSources = {};
-  const nodeMetrics = normalizeMediaNode(details);
+  // Stories do not expose likes or comments; the node's zeros are not results.
+  const nodeMetrics = input.contentType === "story" ? {} : normalizeMediaNode(details);
   const nodeFixed: PerformanceMetrics = {};
   for (const metric of availableMetrics(nodeMetrics)) {
     nodeFixed[metric] = nodeMetrics[metric];
@@ -356,8 +358,9 @@ async function measureItem(input: {
   // real Meta values, so either alone is a legitimate snapshot.
   const merged = mergeMetrics(insightMetrics, nodeFixed);
   const stored = availableMetrics(merged);
-  if (!stored.length) {
-    // Nothing was exposed. Voom stores NOTHING rather than a row of zeros.
+  if (!stored.length || (input.contentType === "story" && !hasStoryStatistics(merged))) {
+    // Nothing was exposed. Voom stores NOTHING rather than a row of zeros, so
+    // a Story keeps the last real snapshot taken while Meta still served it.
     result.outcome = insightsBlocked ? "insights_unavailable" : "media_unavailable";
     result.code = insightsBlocked ?? "no_metrics_exposed";
     result.storedMetrics = [];

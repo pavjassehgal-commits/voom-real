@@ -5,6 +5,8 @@
  * requested:
  *   - `impressions` — deprecated for Instagram media insights (enforced from
  *     Graph v22); asking for it fails the whole call on current versions,
+ *   - `plays` — replaced by `views`; Meta refuses the whole call when a reel
+ *     request names it, which forced one extra call per metric,
  *   - `likes` on Stories — Stories do not expose likes, comments or saves,
  *   - retention/ratio metrics (`ig_reels_avg_watch_time`, `reels_skip_rate`,
  *     `navigation`) — they are not counts, so they cannot be compared with
@@ -23,7 +25,7 @@ export const INSTAGRAM_INSIGHTS_SCOPES = ["instagram_business_manage_insights", 
 /** Provider metric names requested per content kind, most valuable first. */
 export const INSIGHTS_METRICS_BY_KIND: Record<PerformanceContentType, string[]> = {
   post: ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions"],
-  reel: ["reach", "views", "plays", "likes", "comments", "saved", "shares", "total_interactions"],
+  reel: ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions"],
   story: ["reach", "views", "replies", "shares", "total_interactions", "profile_visits", "follows"],
 };
 

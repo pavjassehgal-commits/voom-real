@@ -5,6 +5,7 @@ import { buildPerformanceReport, type PerformanceMeasurement, type PerformanceRe
 import { buildPerformancePlanContext, type PerformancePlanContext } from "./plan-context.ts";
 import {
   availableMetrics,
+  hasStoryStatistics,
   performanceContentTypeForMediaKind,
   type MetricSources,
   type PerformanceContentType,
@@ -81,13 +82,18 @@ export async function loadPerformanceModel(
   const cutoff = new Date(now.getTime() - windowDays * 86_400_000).toISOString();
 
   // Snapshot rows and published-without-snapshot rows are independent reads.
-  const [snapshotsRead, publishedRead] = await Promise.all([
-    db.from(PERFORMANCE_SNAPSHOT_TABLE)
-      .select("instagram_media_id,draft_id,content_type,published_at,collected_at,metrics,metric_sources")
-      .eq("owner_user_id", ownerId)
-      .gte("published_at", cutoff)
-      .order("collected_at", { ascending: false })
-      .limit(SNAPSHOT_LIMIT),
+  // Stories are read separately: their last real snapshot is from their first
+  // day, so newer snapshots of other content must not push it past the limit.
+  const snapshotsOf = (contentTypes: PerformanceContentType[]) => db.from(PERFORMANCE_SNAPSHOT_TABLE)
+    .select("instagram_media_id,draft_id,content_type,published_at,collected_at,metrics,metric_sources")
+    .eq("owner_user_id", ownerId)
+    .in("content_type", contentTypes)
+    .gte("published_at", cutoff)
+    .order("collected_at", { ascending: false })
+    .limit(SNAPSHOT_LIMIT);
+  const [snapshotsRead, storiesRead, publishedRead] = await Promise.all([
+    snapshotsOf(["post", "reel"]),
+    snapshotsOf(["story"]),
     db.from("instagram_publish_queue")
       .select("draft_id,media_kind,instagram_media_id,published_at")
       .eq("owner_user_id", ownerId)
@@ -97,18 +103,20 @@ export async function loadPerformanceModel(
       .order("published_at", { ascending: false })
       .limit(PUBLISHED_LIMIT),
   ]);
-  const { data: snapshotRows } = snapshotsRead;
+  const snapshotRows = [...(snapshotsRead.data ?? []), ...(storiesRead.data ?? [])];
   const { data: publishedRows } = publishedRead;
 
-  // One measurement per media id: the newest collection window wins.
+  // One measurement per media id: the newest collection window wins. For a
+  // Story, the newest window that still held real statistics wins.
   const latest = new Map<string, PerformanceMeasurement>();
-  for (const row of snapshotRows ?? []) {
+  for (const row of snapshotRows) {
     const mediaId = typeof row.instagram_media_id === "string" ? row.instagram_media_id : null;
     const publishedAt = row.published_at ? String(row.published_at) : null;
     const contentType = contentTypeOf(row.content_type);
     if (!mediaId || !publishedAt || !contentType || latest.has(mediaId)) continue;
     const metrics = (row.metrics ?? {}) as PerformanceMetrics;
     if (!availableMetrics(metrics).length) continue;
+    if (contentType === "story" && !hasStoryStatistics(metrics)) continue;
     latest.set(mediaId, {
       instagramMediaId: mediaId,
       draftId: row.draft_id ? String(row.draft_id) : null,

@@ -272,7 +272,8 @@ test("normalization: Meta envelopes become Voom's model, and nothing is invented
   assert.deepEqual(perfTypes.mergeMetrics({ likes: 4 }, { likes: 99, comments: 1 }), { likes: 4, comments: 1 });
   // Only current, count metrics are requested; impressions is deprecated.
   assert.doesNotMatch(igMetrics.INSIGHTS_METRICS_BY_KIND.post.join(","), /impressions/);
-  assert.match(igMetrics.INSIGHTS_METRICS_BY_KIND.reel.join(","), /plays/);
+  assert.deepEqual(igMetrics.INSIGHTS_METRICS_BY_KIND.reel, ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions"],
+    "Meta refuses the whole reel call when it names plays");
   assert.match(igMetrics.INSIGHTS_METRICS_BY_KIND.story.join(","), /replies/);
   assert.deepEqual(igMetrics.INSIGHTS_METRICS_BY_KIND.story.filter((metric) => ["likes", "comments", "saved"].includes(metric)), []);
   assert.equal(igMetrics.hasInsightsPermission([]), true, "an empty scope list is unknown, so the call is attempted");
@@ -433,6 +434,27 @@ test("metrics Meta does not expose are ABSENT, never stored as zero", async () =
   const emptyResult = await sync.runInstagramPerformanceSync(empty);
   assert.equal(emptyResult.items[0].outcome, "insights_unavailable");
   assert.equal(snapshotRows(empty.db).length, 0);
+});
+
+test("a Story is stored only while Meta still serves its statistics, so later zeros never replace them", async () => {
+  const story = { "media-1": { id: "media-1", media_type: "IMAGE", media_product_type: "STORY", like_count: 0, comments_count: 0 } };
+  const tables = {
+    instagram_connections: [connectionRow()],
+    businesses: [{ id: "biz-a", owner_user_id: OWNER_A }],
+    instagram_publish_queue: [queueRow({ instagram_media_id: "media-1", media_kind: "story" })],
+  };
+  const secrets = { [OWNER_A]: secretFor(OWNER_A, "token-a") };
+  const deps = syncDeps({ tables, secrets, port: createFakeInstagram({ details: story, insights: { "media-1": { entries: [insightEntry("reach", 7), insightEntry("views", 9)] } } }) });
+  await sync.runInstagramPerformanceSync(deps);
+  assert.deepEqual(snapshotRows(deps.db).map((row) => row.metrics), [{ reach: 7, views: 9 }], "no invented likes or comments");
+
+  // The same hour and a later window, after Meta has stopped answering.
+  for (const now of [deps.now, new Date(deps.now.getTime() + 6 * 3_600_000)]) {
+    const expired = await sync.runInstagramPerformanceSync({ ...deps, now, client: createFakeInstagram({ details: story, insights: { "media-1": { entries: [] } } }) });
+    assert.equal(expired.stored, 0);
+    assert.equal(expired.items[0].code, "no_metrics_exposed");
+  }
+  assert.deepEqual(snapshotRows(deps.db).map((row) => row.metrics), [{ reach: 7, views: 9 }]);
 });
 
 test("without the insights permission Voom still stores the real node metrics and says what it could not read", async () => {

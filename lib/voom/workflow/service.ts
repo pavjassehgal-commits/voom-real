@@ -25,6 +25,7 @@ import { loadOwnerTrendPromptContext, type TrendWorkflowClient } from "@/lib/tre
 import { loadBusinessTrendIdeas } from "@/lib/trends/business-trends";
 import { buildMarketingState } from "@/lib/coordinator/state";
 import { identifyCalendarGaps } from "@/lib/coordinator/engine";
+import { recordTrendRejection, trendRejectionCode } from "@/lib/voom/workflow/trend-rejection";
 import { MAX_TREND_IDEAS_PER_RUN } from "@/lib/trends/relevance";
 import type { TrendRpcClient } from "@/lib/trends/supabase-rpc";
 import { buildPlannedContentPayload, plannedContentJsonSchema, plannedContentSchema, plannedContentSystemPrompt } from "./prompt";
@@ -78,7 +79,15 @@ export const WORKFLOW_CONVERSATION_TITLE = "Voom marketing workflow";
 
 // Only these local evidence checks permit a fresh evergreen idea. A provider
 // or transport failure must never be mistaken for an evidence rejection.
-class TrendContentRejectedError extends Error {}
+class TrendContentRejectedError extends Error {
+  readonly reasonCode: string;
+  readonly operationKey: string;
+  constructor(reasonCode: string, operationKey: string) {
+    super("content_generation_failed");
+    this.reasonCode = reasonCode;
+    this.operationKey = operationKey;
+  }
+}
 /** A received answer that failed one of Voom's own content checks. */
 class ContentRejectedError extends Error {}
 
@@ -443,6 +452,11 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
     async generateContent(slot) {
       await assertPlanChannelAllowed(admin, context.ownerId, slot.channel);
       const plan = await trendPlanForRun();
+      const noteRejection = async (reason: unknown) => {
+        if (reason instanceof TrendContentRejectedError) {
+          await recordTrendRejection(admin, { ownerId: context.ownerId, operationKey: reason.operationKey, code: reason.reasonCode });
+        }
+      };
       const base = {
         ownerId: context.ownerId,
         businessId: context.businessId,
@@ -458,8 +472,13 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         ...(context.planningDeps?.provider ? { provider: context.planningDeps.provider } : {}),
       };
       if (plan.mode === "reviewed") {
-        const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: plan.context });
-        return { ...content, ideaBasis: ideaBasisFor("reviewed_trend", plan.context) };
+        try {
+          const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: plan.context });
+          return { ...content, ideaBasis: ideaBasisFor("reviewed_trend", plan.context) };
+        } catch (reason) {
+          await noteRejection(reason);
+          throw reason;
+        }
       }
       if (plan.mode === "matched" && matchedSlotsUsed < plan.contexts.length) {
         const opportunity = plan.contexts[matchedSlotsUsed];
@@ -471,6 +490,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           // A trend idea that cannot be written within its evidence becomes an
           // evergreen idea for this slot. A rate limit is never retried.
           if (!(reason instanceof TrendContentRejectedError)) throw reason;
+          await noteRejection(reason);
         }
       }
       const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null });
@@ -1010,6 +1030,10 @@ export async function generateWorkflowPlannedContent(input: {
     trendOpportunity: input.trendOpportunity ?? null,
     brandKit: input.brandKit ?? null,
   });
+  // One key per generation call: a replacement for a rejected idea, a
+  // re-run after a failed save or a trend fallback is a separate paid
+  // call and must be recorded, not merged into the slot's first attempt.
+  const operationKey = `workflow-plan:${input.businessId ?? input.ownerId}:${slot.channel}:${slot.format}:${slot.publishAt}:${randomUUID()}`;
   try {
     const plan = await (input.provider ?? createAiProvider()).structured({
       messages: [
@@ -1021,10 +1045,7 @@ export async function generateWorkflowPlannedContent(input: {
       ...(input.ownerId ? { usage: {
         ownerId: input.ownerId,
         businessId: input.businessId ?? null,
-        // One key per generation call: a replacement for a rejected idea, a
-        // re-run after a failed save or a trend fallback is a separate paid
-        // call and must be recorded, not merged into the slot's first attempt.
-        operationKey: `workflow-plan:${input.businessId ?? input.ownerId}:${slot.channel}:${slot.format}:${slot.publishAt}:${randomUUID()}`,
+        operationKey,
         operationType: "mara_workflow_plan",
         category: "recommendation" as const,
       } } : {}),
@@ -1051,7 +1072,7 @@ export async function generateWorkflowPlannedContent(input: {
     }
     if (input.trendOpportunity) {
       const generated = { ...plan, script };
-      if (!checkTrendUsage(generated, input.trendOpportunity).grounded) throw new TrendContentRejectedError("content_generation_failed");
+      const { grounded } = checkTrendUsage(generated, input.trendOpportunity);
       const claims = checkTrendGroundedContent(generated, input.trendOpportunity, {
         name: String(business.brand_name ?? "Your business"),
         description: String(business.brand_description ?? ""),
@@ -1061,7 +1082,10 @@ export async function generateWorkflowPlannedContent(input: {
           ? business.target_customer.map(String)
           : business.target_customer ? [String(business.target_customer)] : [],
       });
-      if (!claims.clean) throw new TrendContentRejectedError("content_generation_failed");
+      if (!grounded || !claims.clean) {
+        throw new TrendContentRejectedError(
+          trendRejectionCode({ topicNamed: grounded, topic: input.trendOpportunity.topic, findings: claims.findings }), operationKey);
+      }
     }
     return {
       concept: plan.concept,
