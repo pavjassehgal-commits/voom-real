@@ -1,5 +1,7 @@
 "use client";
 
+import { PostFilm } from "@/components/voom/films/PostFilm";
+import { useFilms } from "@/components/voom/films/engine";
 import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Field, Input, Tag, Textarea } from "@/components/voom/ui/primitives";
@@ -65,6 +67,7 @@ interface SocialDraft {
 
 export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onChanged?: () => void }) {
   const { close } = useModal();
+  const films = useFilms();
   const { timeZone } = useVoomState();
   const [draft, setDraft] = useState<SocialDraft | null>(null);
   const [title, setTitle] = useState("");
@@ -367,6 +370,9 @@ export function SocialEditorModal({ draftId, onChanged }: { draftId: string; onC
           {draft.asset ? <Tag tone="t-green">Video attached: {draft.asset.displayName}</Tag> : <Tag tone="t-grey">No video attached yet</Tag>}
         </div>
 
+        {films && (draft.kind === "tiktok_video" || draft.kind === "youtube_short") && <Field label="Make it with MARA">
+          <PostFilm post={draftId} blocked={locked ? "This post is already with the platform or published." : dirty ? "Save your changes first, so MARA plans with them." : undefined} onDone={() => { void load(); onChanged?.(); }} />
+        </Field>}
         {draft.channel === "tiktok" && <Field label="Upload TikTok video" hint="Your private video is saved independently of unsaved text. Nothing is approved or published by uploading.">
           <TikTokVideoUpload key={draftId} draftId={draftId} disabled={busy || locked} onBusy={setUploading} onAttached={value => {
             const updated = value as SocialDraft;

@@ -9,6 +9,7 @@ import { getTikTokServerCredentials } from "@/lib/tiktok/data";
 import { TIKTOK_POST_CONSENT_VERSION, tiktokConsentFingerprint, type TikTokPostConsent } from "@/lib/tiktok/post-consent";
 import {
   checkTikTokPostSettings,
+  EMPTY_TIKTOK_POST_SETTINGS,
   tiktokDeclaration,
   tiktokPostFields,
   toTikTokCreatorOptions,
@@ -219,7 +220,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       ...(loaded.provider === "postonce" ? { provider: "postonce" } : {}),
       caption: loaded.draft.caption,
       scheduledAt: loaded.draft.scheduledAt,
-      settings: loaded.draft.tiktokPost?.settings ?? null,
+      settings: loaded.draft.tiktokPost?.settings ?? (loaded.draft.filmIsAi ? { ...EMPTY_TIKTOK_POST_SETTINGS, aiGenerated: true } : null),
       video: loaded.asset ? {
         previewUrl,
         mimeType: loaded.asset.mimeType,
@@ -298,6 +299,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }, 400);
     }
 
+    // TikTok asks for this label on realistic AI footage, and Voom knows this film has it.
+    if (loaded.draft.filmIsAi && !input.aiGenerated) return json({ error: "This film contains AI footage, so TikTok's AI-generated label has to stay on.", code: "ai_label_required" }, 400);
     const settings = {
       privacy: input.privacy,
       allowComment: input.allowComment,

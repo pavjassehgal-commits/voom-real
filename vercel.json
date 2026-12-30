@@ -37,7 +37,8 @@
       "release/postonce-customer-activation": false,
       "development/phase-4-customer-experience": false,
       "arena/62570ccf-voom-real": false,
-      "release/studio-pilot": false
+      "release/studio-pilot": false,
+      "feature/studio-integration": false
     }
   },
   "crons": [

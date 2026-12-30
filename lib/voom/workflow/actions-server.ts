@@ -1,4 +1,5 @@
 "use server";
+import { engineRefusal, isEngineRefusal, videoChoice } from "@/lib/creative/studio/engine";
 import { BrandKitReadError, BusinessContextReadError } from "@/lib/brand/context";
 import { approvalConflictMessage } from "@/lib/post/approval-safety";
 
@@ -108,7 +109,7 @@ function revalidate() {
  * so a retry that only re-checked an existing job never claims a new video was
  * started, and a retry that did submit one says so plainly.
  */
-export async function producePlanItemMedia(draftId: string, options: { regenerate?: boolean } = {}): Promise<ActionResult> {
+export async function producePlanItemMedia(draftId: string, options: { regenerate?: boolean; /** The older silent video, picked by name. */ engine?: string } = {}): Promise<ActionResult> {
   const ctx = await context();
   if (!ctx) return { ok: false, error: "Your session has expired. Please log in again." };
   const draft = await loadOwnedDraft(ctx.admin, ctx.userId, draftId);
@@ -123,8 +124,10 @@ export async function producePlanItemMedia(draftId: string, options: { regenerat
   const outcome = await produceWorkflowMedia(ctx.admin, mediaRequest(ctx.userId, draft, contentType), {
     idempotencyToken,
     explicit: true,
+    engine: videoChoice(options.engine),
   });
   if (!outcome.ok) {
+    if (isEngineRefusal(outcome.code)) return { ok: false, error: engineRefusal(outcome.code).message };
     // The database's one-active-job guard refused a second job: truthful
     // idempotency, not a failure — nothing new was started or charged.
     if (outcome.code === "video_start_conflict") return { ok: true, message: mediaOutcomeMessage("exists") };

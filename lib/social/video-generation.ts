@@ -7,6 +7,7 @@ import { VIDEO_JOB_SELECT, isNativeVideoKind, type VideoGenerationPorts, type Vi
 import { isActiveVideoState, videoIdempotencyKey } from "@/lib/mara/video-job";
 import { toClientGenerationView } from "@/lib/mara/video-view";
 import { MediaError } from "@/lib/media/types";
+import type { VideoChoice } from "@/lib/creative/studio/engine";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -121,7 +122,7 @@ export async function nativeGenerationView(admin: AdminClient, row: VideoJobRow 
 }
 
 export async function startNativePlanVideo(admin: AdminClient, ownerId: string, draftId: string, token: string,
-  deps: { buildService?: typeof buildVideoService } = {}) {
+  deps: { buildService?: typeof buildVideoService; engine?: VideoChoice } = {}) {
   const draft = await loadNativePlanVideoDraft(admin, ownerId, draftId);
   if (!draft) return { status: 404, error: "That TikTok or YouTube Shorts recommendation was not found." };
   if (!UUID.test(token)) return { status: 400, error: "That generation request was not valid." };
@@ -145,7 +146,7 @@ export async function startNativePlanVideo(admin: AdminClient, ownerId: string, 
   const result = await startVideoJob(native, {
     draftId, conversationId: String(draft.conversation_id), scope: "post", kind: draft.kind,
     concept: String(draft.title), script, brief: String(meta.productionGuidance ?? meta.concept ?? draft.title),
-    idempotencyKey: key, sourceAsset: null, source: "user_request", durationTarget: 6, generationId,
+    idempotencyKey: key, sourceAsset: null, source: "user_request", durationTarget: 6, engine: deps.engine, generationId,
   });
   if (!result.ok) {
     const row = result.view ? null : await service.ports.findGeneration(ownerId, generationId);

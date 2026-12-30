@@ -16,7 +16,7 @@ import { creditCostForFilm } from "@/lib/billing/credits";
 import { canGenerateExplicitMedia, normalizePlan, type PlanId } from "@/lib/billing/plans";
 import { loadAdminCreditState } from "@/lib/billing/starter";
 import { encodeDraftChannel } from "@/lib/post/core";
-import { ensureStudioConversation, POST_ASSET_BUCKET } from "@/lib/post/server-data";
+import { ensureStudioConversation, POST_ASSET_BUCKET, syncPostToCalendar } from "@/lib/post/server-data";
 import { inProduction } from "../lab/access.ts";
 import type { LabRequest } from "../lab/records.ts";
 import { filmAccess, filmsForCustomers } from "./flags.ts";
@@ -26,6 +26,8 @@ import { ownClipRequest, RESERVE } from "./makers.ts";
 import { clipName, customerBrief, FOOTAGE, newFilmId, type CustomerBrief, type FootageRow } from "./material.ts";
 import { serverRenderer, type FilmFiles, type FilmRenderer } from "./render.ts";
 import { advanceProduction, cleanWish, copyPath, defaultStudioDeps, filmingAllowance, finalCut, folderOf, handIn, isPaused, keyCovers, needFrom, ownFiles, readBytes, readProduction, reserve, reviewsOf, rows, store, STUDIO_BUCKET, studioBlockers, StudioFailure, timed, under, whyRefused, type FinishedFilm, type StudioDeps, type StudioRow } from "./runner.ts";
+import { postState } from "./post.ts";
+import { loadNewestBrandAssets } from "@/lib/brand/asset-storage";
 import { recordedByContent } from "./simulate.ts";
 import { FIRST_LOOK, musts, type FinalState } from "./final.ts";
 import { signature } from "./variety.ts";
@@ -45,7 +47,7 @@ export async function weekOf(deps: Pick<CustomerDeps, "admin" | "owner">): Promi
   const { data, error } = await deps.admin.rpc("creative_studio_week", { p_owner: deps.owner }), week = data as FilmWeek | null;
   if (error || typeof week?.full !== "boolean") throw new StudioFailure("unavailable"); return week;
 }
-const refusedBy = (message = "") => (message.includes("creative_studio_week_full") ? "weekly_limit" as const : message.includes("creative_studio_stopped") ? "paused" as const : message.includes("creative_studio_no_budget") ? "no_budget" as const : "unavailable" as const);
+const refusedBy = (message = "") => (message.includes("creative_studio_week_full") ? "weekly_limit" as const : message.includes("creative_studio_stopped") ? "paused" as const : message.includes("creative_studio_no_budget") ? "no_budget" as const : message.includes("creative_studio_post_closed") ? "post_closed" as const : message.includes("creative_studio_post_busy") ? "post_busy" as const : "unavailable" as const);
 
 /** Whether this plan includes films at all. The balance is decided by the ledger, when the credits are set aside. */
 export async function filmsInPlan(deps: Pick<CustomerDeps, "admin" | "owner">): Promise<{ plan: PlanId; allowed: boolean }> {
@@ -53,8 +55,12 @@ export async function filmsInPlan(deps: Pick<CustomerDeps, "admin" | "owner">): 
   const plan = normalizePlan(found.plan); return { plan, allowed: canGenerateExplicitMedia(plan) || (plan === "free" && (await loadAdminCreditState(deps.admin, deps.owner)).eligible) };
 }
 
-export async function startFilm(deps: CustomerDeps, input: { wish: unknown; product: unknown; photos: unknown; clips: unknown }): Promise<string> {
+export async function startFilm(deps: CustomerDeps, input: { wish: unknown; product: unknown; photos: unknown; clips: unknown; /** The planned post it is for. */ post?: unknown }): Promise<string> {
   await on(deps);
+  const post = input.post === undefined || input.post === null ? undefined : String(input.post);
+  if (post !== undefined && !(await postState(deps.admin, deps.owner, post)).open) throw new StudioFailure("post_closed");
+  // For a planned post one press is enough: the main product photo is used if there is one.
+  if (post !== undefined && input.product === undefined) { const main = (await loadNewestBrandAssets(deps.admin, deps.owner)).find((asset) => asset.kind === "product"); input = { ...input, product: Boolean(main), photos: main ? [main.id] : [] }; }
   const wish = cleanWish(input.wish), list = (value: unknown, most: number) => (Array.isArray(value) && value.length <= most && value.every((item) => typeof item === "string" && item.length <= 80) ? [...new Set(value as string[])] : null), photos = list(input.photos ?? [], 5), clips = list(input.clips ?? [], 4);
   if (!wish || !photos || !clips || typeof input.product !== "boolean" || !clips.every((id) => /^[0-9a-f-]{36}$/.test(id))) throw new StudioFailure("invalid");
   if (!(await filmsInPlan(deps)).allowed) throw new StudioFailure("plan");
@@ -67,9 +73,9 @@ export async function startFilm(deps: CustomerDeps, input: { wish: unknown; prod
   if (mode === "simulated" && inProduction(deps.env)) throw new StudioFailure("paid_off");
   // A plan costs money too. Without enough on the key for the simplest film after it, the plan could never be made.
   if (mode === "paid") { await canDeliver(deps); await keyCovers(deps, RESERVE.director + filmingAllowance({ shots: [] }, "lite")); }
-  const id = newFilmId(), brief = await customerBrief(deps.admin, { owner: deps.owner, film: id, product: input.product, photos, clips });
+  const id = newFilmId(), brief = await customerBrief(deps.admin, { owner: deps.owner, film: id, product: input.product, photos, clips, post });
   if (mode === "simulated") brief.standIn = brief.assets.product ? "tumble" : clips.length ? "cafe" : "services";
-  const made = await deps.admin.from("creative_studio_productions").insert({ id, created_by: deps.owner, owner_user_id: deps.owner, brief_key: "customer", brief, mode, wish, files: ownFiles(brief.assets) }).select("id").single();
+  const made = await deps.admin.from("creative_studio_productions").insert({ id, created_by: deps.owner, owner_user_id: deps.owner, brief_key: "customer", brief, mode, wish, files: ownFiles(brief.assets), ...(post ? { post_id: post } : {}) }).select("id").single();
   if (made.error || !made.data) {
     await deps.admin.storage.from(STUDIO_BUCKET).remove([brief.assets.product, brief.assets.logo, ...Object.values(brief.assets.photos ?? {}).map((photo) => photo.path)].filter((path): path is string => Boolean(path))).catch(() => null);
     throw new StudioFailure(made.error?.code === "23505" ? "one_at_a_time" : refusedBy(made.error?.message));
@@ -143,8 +149,8 @@ export async function recoverFilm(deps: CustomerDeps, id: string): Promise<strin
     if (played) await deps.admin.from("studio_footage").update({ review }).eq("id", kept.id).eq("owner_user_id", deps.owner);
   }
   // Held from the first moment, so no worker can mistake it for a film that still has to be planned.
-  const now = new Date(deps.now()).toISOString(), brief: CustomerBrief = { ...old, unchecked: [], recovers: from.id, assets: { ...old.assets, ...(old.assets.footage ? { footage } : {}) } };
-  const made = await deps.admin.from("creative_studio_productions").insert({ id: newFilmId(), created_by: deps.owner, owner_user_id: deps.owner, brief_key: from.brief_key, brief, mode: from.mode, wish: from.wish, files: from.files, direction: from.direction, signature: signature(from.direction!.best!.production), shots: from.shots.map((shot) => ({ id: shot.id, stage: "done", clipPath: shot.clipPath })), ...(from.edit?.done && from.edit.best ? { edit: from.edit, ...(from.final?.report?.by === "watched" && musts(from.final.report) ? { final: { ...FIRST_LOOK, report: from.final.report } } : {}) } : {}), claimed_at: now, making_at: now }).select("id").single();
+  const now = new Date(deps.now()).toISOString(), post = from.post_id && (await postState(deps.admin, deps.owner, from.post_id)).open ? from.post_id : null, brief: CustomerBrief = { ...old, unchecked: [], recovers: from.id, assets: { ...old.assets, ...(old.assets.footage ? { footage } : {}) } };
+  const made = await deps.admin.from("creative_studio_productions").insert({ id: newFilmId(), created_by: deps.owner, owner_user_id: deps.owner, brief_key: from.brief_key, ...(post ? { post_id: post } : {}), brief, mode: from.mode, wish: from.wish, files: from.files, direction: from.direction, signature: signature(from.direction!.best!.production), shots: from.shots.map((shot) => ({ id: shot.id, stage: "done", clipPath: shot.clipPath })), ...(from.edit?.done && from.edit.best ? { edit: from.edit, ...(from.final?.report?.by === "watched" && musts(from.final.report) ? { final: { ...FIRST_LOOK, report: from.final.report } } : {}) } : {}), claimed_at: now, making_at: now }).select("id").single();
   if (made.error || !made.data) throw new StudioFailure(made.error?.code === "23505" ? "one_at_a_time" : refusedBy(made.error?.message));
   const next = (made.data as { id: string }).id;
   if (rows(await deps.admin.from("creative_studio_productions").update({ stage: "plan", claimed_at: null, making_at: null }).eq("id", next).eq("stage", "direct").select("id")).length !== 1) throw new StudioFailure("unavailable");
@@ -226,7 +232,9 @@ async function deliver(deps: CustomerDeps, row: StudioRow): Promise<void> {
   const path = `${deps.owner}/mara-generated-videos/${createHash("sha256").update(`studio-film:${row.id}`).digest("hex").slice(0, 16)}-${row.id}.mp4`, { error } = await deps.admin.storage.from(POST_ASSET_BUCKET).upload(path, film, { contentType: "video/mp4", upsert: true }); if (error) throw new Error("not_stored");
   const conversation = await ensureStudioConversation(deps.admin as never, deps.owner), generated = production.shots.length > 0;
   const { data, error: refused } = await deps.admin.rpc("deliver_customer_film", { p_owner: deps.owner, p_film: row.id, p_conversation: conversation, p_channel: encodeDraftChannel("reel", "9:16"), p_title: production.title, p_caption: production.title, p_path: path, p_bytes: film.length, p_seconds: facts!.seconds, p_meta: { studioFilm: true, aiGenerated: generated, containsSyntheticMedia: generated, ...(test || facts!.sound !== "aac" ? { testOnly: true } : {}) } });
-  if (refused || data !== row.id) throw new Error("not_delivered");
+  if (refused || (data !== row.id && data !== row.post_id)) throw new Error("not_delivered");
+  // As for every other new video: what the calendar shows follows the post, which is a draft again.
+  if (data === row.post_id && ["reel", "story"].includes(row.brief!.post?.kind ?? "")) await syncPostToCalendar(deps.admin as never, deps.owner, row.post_id!).catch(() => null);
 }
 
 export type FilmPause = "over" | "customer" | "waiting" | "time";

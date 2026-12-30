@@ -18,6 +18,7 @@ import { guardAndReserveMedia, releaseReservationOnFailure, confirmReservation }
 import { normalizeAllowAutomaticPaidMedia, estimateMediaCostUsd } from "@/lib/mara/media-spend";
 import { assertAutonomousWorkAllowed } from "@/lib/voom/automation-safety";
 import { createUsageRecorder, recordUsageSafely } from "@/lib/ai/usage";
+import { isEngineRefusal, refuseOlderEngine, type VideoChoice } from "@/lib/creative/studio/engine";
 
 /**
  * Media generation for one workflow item, reusing the EXISTING durable MARA
@@ -310,6 +311,8 @@ export async function produceWorkflowMedia(
     /** Internal marker: recheck channel preference at the final paid boundary. */
     automaticPlanningRetry?: boolean;
     explicit?: boolean;
+    /** Set only when the owner picked the older video engine by name. */
+    engine?: VideoChoice;
     mode?: "manual" | "assisted" | "autopilot";
     now?: Date;
     deps?: Partial<WorkflowMediaDeps>;
@@ -352,6 +355,12 @@ export async function produceWorkflowMedia(
 
   if (decision.kind === "timeout") {
     return stopTimedOutGeneration(admin, request.ownerId, decision.generationId, now, deps);
+  }
+
+  // Before any credits are set aside: an owner with films gets a film, and never the older engine unasked.
+  if (request.contentType === "reel") {
+    const refused = await refuseOlderEngine(admin, { owner: request.ownerId, post: request.draftId, choice: options.engine });
+    if (refused) return { ok: false, code: refused.code };
   }
 
   // Billing context: prefer explicit passed in request, else load from DB
@@ -451,6 +460,7 @@ export async function produceWorkflowMedia(
         brief: request.visualBrief,
         idempotencyToken: resolveGenerationToken(decision.token, request.draftId),
         source: isExplicit ? "user_request" : "autopilot",
+        engine: options.engine,
         generationId: generationIdForLedger,
       });
     } catch {
@@ -463,9 +473,9 @@ export async function produceWorkflowMedia(
       // Only the orchestrator's known pre-submission failures and explicit
       // provider refusals prove that this reservation is safe to release.
       // Future/unrecognized error codes must not silently become refunds.
-      const definite = result.code && ["active", "too_many", "spend_limit", "insufficient_credits", "plan_not_allowed",
+      const definite = result.code && (isEngineRefusal(result.code) || ["active", "too_many", "spend_limit", "insufficient_credits", "plan_not_allowed",
         "automatic_media_disabled", "not_configured", "plan_failed", "unsupported_input", "unavailable",
-        "invalid_output", "storage_failure", "rate_limited", "rejected"].includes(result.code);
+        "invalid_output", "storage_failure", "rate_limited", "rejected"].includes(result.code));
       if (!definite || !result.code) return { ok: false, code: "video_submission_uncertain" };
       // No job was started under THIS call's ledger identity — including on a
       // 409, where the active job (and its own reservation) belongs to a

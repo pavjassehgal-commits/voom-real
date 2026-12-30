@@ -14,6 +14,8 @@ import { formatAspectRatio, POST_FORMATS, type PostFormat } from "@/lib/post/cor
 import { formatIngestionClientError } from "@/lib/media/ingestion-error";
 import { checkSchedule, minScheduleDate, minScheduleTime } from "@/lib/voom/schedule-guard";
 import { DEFAULT_TIMEZONE, formatLocalTime, isoToLocalDate } from "@/lib/voom/timezone";
+import { PostFilm } from "@/components/voom/films/PostFilm";
+import { useFilms } from "@/components/voom/films/engine";
 import { GenerationPanel, type ClientGeneration } from "./GenerationPanel";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { primaryApproveLabel } from "@/lib/voom/editor/channel-rules";
@@ -84,6 +86,7 @@ const EDITOR_TAG_CLASSES = "px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-[3px] sm:tex
  */
 export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CHANGE_PORT }: { postId: string; onChanged?: () => void; changePort?: ChangeRequestPort }) {
   const { close } = useModal();
+  const films = useFilms();
   // Confirmed-connected only: null/undefined (status still loading, unavailable
   // or no provider) never triggers an auto-publish claim in this editor.
   const igConnected = useIgConnectedOptional();
@@ -198,10 +201,10 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
     return () => { active = false; };
   }, [postId, versionKey]);
 
-  async function startVideoJob() {
+  async function startVideoJob(engine?: "quick") {
     if (!post || busy !== null || videoJobActive || genInFlightRef.current) return;
     genInFlightRef.current = true;
-    const sig = `${postId}|video|${post.kind}|${mediaBrief.trim()}`;
+    const sig = `${postId}|video|${post.kind}|${mediaBrief.trim()}${engine ? `|${engine}` : ""}`;
     const idempotencyKey = idempotencyKeyFor(videoIdemRef, sig);
     setVideoJob({ preparing: true, generation: null });
     setError("");
@@ -210,7 +213,7 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
       const response = await fetch(`${endpoint}/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ media: "video", brief: mediaBrief, idempotencyKey }),
+        body: JSON.stringify({ media: "video", brief: mediaBrief, idempotencyKey, ...(engine ? { engine } : {}) }),
       });
       const body = (await response.json().catch(() => ({}))) as {
         generation?: ClientGeneration | null;
@@ -767,8 +770,11 @@ export function PostEditorModal({ postId, onChanged, changePort = UNAVAILABLE_CH
                   </HoldButton>
                 ) : null}
 
-                {(isReel || isStory) && !videoJobActive ? (
-                  <HoldButton block tone={post.visualReady ? "paid-quiet" : "paid"} cost={CREDIT_COSTS.video} disabled={busy !== null} onConfirm={startVideoJob}>
+                {(isReel || isStory) && !videoJobActive && films ? (
+                  <PostFilm post={postId} note={mediaBrief} blocked={isDirty ? "Save your changes first, so MARA plans with them." : undefined} onQuick={() => startVideoJob("quick")} onDone={() => { void load(true); onChanged?.(); }} />
+                ) : null}
+                {(isReel || isStory) && !videoJobActive && !films ? (
+                  <HoldButton block tone={post.visualReady ? "paid-quiet" : "paid"} cost={CREDIT_COSTS.video} disabled={busy !== null} onConfirm={() => startVideoJob()}>
                     <Icon name="spark" size={14} /> {post.visual?.mimeType.startsWith("video/") ? "Regenerate video with MARA" : "Generate video with MARA"}
                   </HoldButton>
                 ) : null}

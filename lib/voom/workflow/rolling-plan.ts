@@ -540,7 +540,14 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
     try {
       const media = await ports.ensureMedia(item);
       if (media.ok) result.mediaQueued += 1;
-      else {
+      else if (media.code === "film_first") {
+        // This owner's videos are films, and a film starts with their yes. The post waits for them; nothing failed.
+        if (item.status === "draft") {
+          await ports.requestApproval(item);
+          result.awaitingApproval += 1;
+        }
+        continue;
+      } else {
         mediaFailed = true;
         result.failures.push({ slot: slot.date, stage: "media", code: media.code ?? "media_failed" });
       }

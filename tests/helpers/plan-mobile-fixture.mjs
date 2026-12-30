@@ -24,7 +24,7 @@ const ENTRY = `
   import { businessRecord } from "@/tests/helpers/shell-surface";
   import { PlanWorkspace } from "@/components/voom/operating/PlanWorkspace";
   createRoot(document.getElementById("root")).render(
-    <Providers initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord({ timezone: "Asia/Dubai" })}>
+    <Providers films={window.__films ?? false} initialOwnerId="owner-a" initialDisplayName="Ada" initialEmail="ada@example.com" initialBusiness={businessRecord({ timezone: "Asia/Dubai" })}>
       <AppShell><PlanWorkspace initial={window.__snapshot} ownerId="owner-a" uncoveredDates={window.__uncovered} attentionDecisions={window.__decisions ?? []}
         channelReadiness={[{channel:"instagram",connected:true,configured:true},{channel:"tiktok",connected:true,configured:true},{channel:"linkedin",connected:true,configured:true}]} /></AppShell>
     </Providers>,

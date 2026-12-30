@@ -56,6 +56,7 @@ export const REVIEWED_BRANCH_OPT_OUTS = [
   "development/phase-4-customer-experience",
   "arena/62570ccf-voom-real",
   "release/studio-pilot",
+  "feature/studio-integration",
 ];
 
 export function assertReviewedVercelConfig() {

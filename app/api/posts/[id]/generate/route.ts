@@ -11,6 +11,7 @@ import { approvalConflictMessage } from "@/lib/post/approval-safety";
 import { assertPostNotOnInstagram } from "@/lib/post/instagram-lock";
 import { getPostDraft, loadPostBrandContext, loadPostPlanContext, normalizeMediaBrief, putPostAsset, removePostAssetObject, syncPostToCalendar } from "@/lib/post/server-data";
 import { startPostStudioVideo } from "@/lib/mara/video-service";
+import { isEngineRefusal, videoChoice, type VideoChoice } from "@/lib/creative/studio/engine";
 import { estimateMediaCostUsd, normalizeAllowAutomaticPaidMedia } from "@/lib/mara/media-spend";
 import { aspectMatches, inspectImageBytes } from "@/lib/media/media-inspect";
 import { applyPostOverlay } from "@/lib/media/image-overlay";
@@ -226,16 +227,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   let briefInput: string | null | undefined;
   let wantsVideo = false;
+  let engine: VideoChoice;
   let preserveRequested = false;
   let idempotencyToken: string = randomUUID();
   let clientSuppliedIdempotencyKey = false;
   try {
-    const body = await request.json() as { brief?: unknown; media?: unknown; idempotencyKey?: unknown; preserveCopy?: unknown };
+    const body = await request.json() as { brief?: unknown; media?: unknown; idempotencyKey?: unknown; preserveCopy?: unknown; engine?: unknown };
     if (typeof body.brief === "string") {
       const trimmed = body.brief.trim();
       briefInput = trimmed ? trimmed.slice(0, 800) : null;
     }
     wantsVideo = body.media === "video";
+    engine = videoChoice(body.engine);
     preserveRequested = body.preserveCopy === true;
     if (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) {
       idempotencyToken = body.idempotencyKey.trim();
@@ -281,11 +284,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       post: { id, kind: post.kind, conversationId: post.conversationId, concept: post.concept },
       brief: effectiveBrief,
       idempotencyToken,
+      engine,
       generationId: generationIdForLedger,
     });
 
     if ("error" in result) {
-      return Response.json({ generation: result.generation, error: result.error }, { status: result.status });
+      return Response.json({ generation: result.generation, error: result.error, ...(isEngineRefusal(result.code) ? { code: result.code } : {}) }, { status: result.status });
     }
 
     return Response.json(

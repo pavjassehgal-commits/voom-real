@@ -7,6 +7,7 @@ import { classifyReelProduction } from "@/lib/mara/reel-production";
 import { assetKindForMime, assignReelVisuals } from "@/lib/mara/reel-visuals";
 import { startPostStudioVideo, advanceVideoJob, buildVideoService, enforceVideoJobHardTimeout, latestVideoGeneration } from "@/lib/mara/video-service";
 import { VIDEO_JOB_TIMEOUT_ERROR_CODE, videoJobSafeError } from "@/lib/mara/video-job";
+import { isEngineRefusal, refuseOlderEngine, videoChoice, type VideoChoice } from "@/lib/creative/studio/engine";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { consumeAiRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 
@@ -48,9 +49,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   if (!(await consumeAiRateLimit(user.id, "reel_produce"))) return rateLimitedResponse();
   const { actionId } = await params;
   if (!UUID_RE.test(actionId)) return Response.json({ error: "That Reel request is not valid." }, { status: 400 });
-  let idempotencyToken: string | null = null;
+  let idempotencyToken: string | null = null, engine: VideoChoice;
   try {
-    const body = await request.json() as { idempotencyKey?: unknown };
+    const body = await request.json() as { idempotencyKey?: unknown; engine?: unknown };
+    engine = videoChoice(body.engine);
     if (typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()) idempotencyToken = body.idempotencyKey.trim();
   } catch { /* no body on the first production click */ }
   // Every query below is owner-filtered. The service-role client is used
@@ -72,6 +74,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   const assetPack = (assetRows ?? []).filter((row) => typeof row.id === "string" && assetKindForMime(String(row.mime_type)) !== null);
   const usesAsset = assetPack.length > 0;
   if (assetReceived && !usesAsset) return Response.json({ error: "The required private asset could not be verified." }, { status: 409 });
+
+  // Before the card changes, and before the composition fallback further down: an owner with films gets a film here.
+  const refused = await refuseOlderEngine(admin, { owner: user.id, post: action.new_value.draftId, choice: engine });
+  if (refused) return Response.json({ error: refused.message, code: refused.code }, { status: refused.status });
 
   // ---- Real video production (preferred when a video provider is configured)
   let service: Awaited<ReturnType<typeof buildVideoService>>;
@@ -104,9 +110,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       script: String(action.new_value.script ?? "").slice(0, 1200),
       brief: "",
       idempotencyToken: idempotencyToken ?? actionId,
+      engine,
       sourceAsset,
     });
     if ("error" in result) {
+      if (isEngineRefusal(result.code)) {
+        // A film was started a moment ago. The card goes back to how it was.
+        await db.from("mara_pending_actions").update({ new_value: action.new_value, sanitized_arguments: action.sanitized_arguments, result_summary: action.result_summary, error_summary: action.error_summary }).eq("id", actionId).eq("owner_user_id", user.id).eq("status", "pending");
+        return Response.json({ error: result.error, code: result.code }, { status: result.status });
+      }
       if (result.code === "brand_kit_unavailable" || result.code === "business_context_unavailable") {
         return Response.json({ error: result.error, code: result.code, retryable: true }, { status: 503 });
       }

@@ -15,6 +15,8 @@ import {
 import { actionStateTone } from "@/lib/campaign/status";
 import { formatLocalTimeInput, isoToLocalDate, localToUtcIso } from "@/lib/voom/timezone";
 import type { CampaignDeliveryView } from "@/lib/voom/types";
+import { PostFilm } from "@/components/voom/films/PostFilm";
+import { useFilms } from "@/components/voom/films/engine";
 import { GlassVideo, HoldButton } from "@/components/voom/interaction";
 import { uploadPostAsset } from "@/lib/post/upload-client";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
@@ -576,6 +578,7 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
   onChanged: () => void;
 }) {
   const ig = action.instagram;
+  const films = useFilms() && action.channel === "instagram_reel";
   const [busy, setBusy] = useState<"production" | "generation" | "upload" | null>(null);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
@@ -622,7 +625,7 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
     }
   }
 
-  async function generateWithMara() {
+  async function generateWithMara(engine?: "quick") {
     if (generationLocked) {
       setErr("AI media generation is locked on Free. Upgrade to Pro or Max, then retry here.");
       return;
@@ -639,6 +642,7 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
         body: JSON.stringify({
           brief: instagram.visualDirection || instagram.concept,
           ...(isVideo ? { media: "video" } : {}),
+          ...(engine ? { engine } : {}),
           idempotencyKey: crypto.randomUUID(),
         }),
       });
@@ -696,9 +700,10 @@ function InstagramDetails({ campaignId, action, timeZone, onChanged }: {
       <div className="rounded-xl border border-line bg-bg p-3">
         <p className="mb-2 text-[12.5px] font-semibold text-text-2">Produce this {labelForFormat(instagram.format)} here</p>
         <div className="flex flex-wrap gap-2">
-          {methods.includes("create_with_mara") && (
+          {films && methods.includes("create_with_mara") && <PostFilm post={instagram.draftId} blocked={productionLocked ? "This action can no longer be changed." : undefined} quickBusy={busy === "generation"} onQuick={generationLocked ? undefined : () => generateWithMara("quick")} onDone={onChanged} />}
+          {!films && methods.includes("create_with_mara") && (
             <HoldButton cost={CREDIT_COSTS[action.channel === "instagram_reel" ? "video" : "image"]} busy={busy === "generation"} busyLabel="Starting…" hint={productionLocked ? "This action can no longer be changed" : generationLocked ? "Needs Pro or Max" : undefined}
-              disabled={Boolean(busy) || generationLocked || productionLocked} onConfirm={generateWithMara}>
+              disabled={Boolean(busy) || generationLocked || productionLocked} onConfirm={() => generateWithMara()}>
               <Icon name="spark" size={13} /> Create with MARA
             </HoldButton>
           )}

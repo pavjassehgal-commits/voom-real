@@ -18,7 +18,7 @@
 import { countProblems } from "./final.ts";
 import { z } from "zod";
 import { AiError, type AiProvider } from "@/lib/ai/types";
-import type { StudioBrief, Wish } from "./briefs.ts";
+import type { PostBrief, StudioBrief, Wish } from "./briefs.ts";
 import { continued, CutOff, cutOff, pack, stopsShort, unpack } from "./compact.ts";
 import { cutProblems, describeFootage, factsFrom, isOwn, type ClipReview, type Reviews } from "./footage.ts";
 import { craftProblems, CUTS, ENTERS, EXITS, IDLES, layerDefaults, MOODS, productionSchema, REGISTERS, SHADES, SOUNDS, TYPEFACES, undrawable, type Production } from "./language.ts";
@@ -173,9 +173,18 @@ function productFacts({ assets: { productShape: shape, cutsOut } }: StudioBrief)
   const tallness = productAspect(shape!), [w, h] = largeEnough("9:16", shape!), n = (value: number) => Number(value.toFixed(2));
   return { ...(cutsOut === false ? {} : { cutout: `w and h are the product itself, without the photo around it. It is ${n(tallness)} times as tall as it is wide: give w and leave h out.` }), wholePhoto: `The photo is ${n(shape!.aspect)} times as tall as it is wide, and the product fills only ${Math.round(shape!.inside[2])}% of its width and ${Math.round(shape!.inside[3])}% of its height.`, showLarge: `${Math.ceil(w)} wide and ${Math.ceil(h)} tall, or more, in 9:16` };
 }
+const PLACE = { reel: "an Instagram Reel", story: "an Instagram Story", tiktok_video: "a TikTok video", youtube_short: "a YouTube Short" } as const;
+/** The post this film is for. What it's about is settled; how it's told isn't. */
+function plannedPost({ kind, campaign, goesOut, ...post }: PostBrief) {
+  const said = Object.fromEntries(Object.entries({ ...post, caption: post.caption.slice(0, 1500), script: post.script.slice(0, 1500) }).filter(([, text]) => text));
+  return {
+    assignment: `The client has already planned this film as ${PLACE[kind]}, 9:16. Every route is a different film for THIS post: its subject, its promise and its audience stay. The idea, style, scenes, words, humour, sound and pace are yours, and the script is a starting point you may beat. The caption is published beside the film, so the film doesn't read it out. The planned words are not proof: a price, number or claim still has to be in the client's own facts${campaign?.offer ? " or in the campaign's offer" : ""}.`,
+    ...said, ...(goesOut ? { goesOut } : {}), ...(campaign ? { campaign: Object.fromEntries(Object.entries(campaign).filter(([, text]) => text)) } : {}),
+  };
+}
 export function clientPayload(brief: StudioBrief, wish: Wish, recent: readonly Signature[]) {
   return {
-    business: { ...brief.business, description: brief.business.description.slice(0, 800) }, products: brief.products.slice(0, 20), ...(brief.brandKit ? { brandKit: brief.brandKit } : {}), weeklyNote: brief.weeklyNote.slice(0, 800),
+    business: { ...brief.business, description: brief.business.description.slice(0, 800) }, products: brief.products.slice(0, 20), ...(brief.brandKit ? { brandKit: brief.brandKit } : {}), weeklyNote: brief.weeklyNote.slice(0, 800), ...(brief.post ? { plannedPost: plannedPost(brief.post) } : {}),
     assets: { product: brief.assets.product && brief.assets.productShape ? productFacts(brief) : Boolean(brief.assets.product), ...(brief.assets.cutsOut === false ? { productCutout: "Not possible: the background in this photo isn't plain. Use the photo whole or cropped, never with cutout." } : {}), logo: Boolean(brief.assets.logo), photos: Object.entries(brief.assets.photos ?? {}).map(([id, photo]) => ({ id, shows: photo.shows })), footage: Object.entries(brief.assets.footage ?? {}).map(([id, clip]) => ({ ...describeFootage({ [id]: clip.review })[0], shows: clip.shows })) },
     wish: { register: wish.register, people: wish.people, ...(wish.newClips === undefined ? {} : { newFootage: wish.newClips ? `At most ${wish.newClips} new filmed shot${wish.newClips > 1 ? "s" : ""}. Fewer is fine.` : "None. Use only the client's own clips and photos, type, drawing and sound: every route is film:none and shots stays empty." }), ...(wish.note ? { note: wish.note.slice(0, 400) } : {}) },
     recentWork: [...recent.slice(0, 6).map(({ title, ...looks }) => ({ title, ...looks })), ...brief.recentIdeas.slice(0, 12)],
@@ -185,7 +194,7 @@ export function clientPayload(brief: StudioBrief, wish: Wish, recent: readonly S
 /** What the film says must come from the owner, and a presenter must not pose as a customer. */
 export function truthProblems(production: Production, brief: StudioBrief): string[] {
   const out: string[] = [], said = [...production.scenes.flatMap((scene) => scene.layers.flatMap((item) => (item.kind === "text" ? [item.text.replace(/[*\n]/g, " ")] : []))), ...production.shots.flatMap((shot) => shot.lines)];
-  const known = ` ${plain(JSON.stringify([brief.business, brief.products, brief.brandKit, brief.weeklyNote]))} `, everything = said.join(" . "), shown = production.shots.flatMap((shot) => [shot.person, shot.place, shot.framing, shot.action]).join(" . ").replace(/\b(?:no|not|without|never)\s+[^.,;]*/gi, " ");
+  const known = ` ${plain(JSON.stringify([brief.business, brief.products, brief.brandKit, brief.weeklyNote, brief.post?.campaign ? [brief.post.campaign.offer, brief.post.campaign.notes] : []]))} `, everything = said.join(" . "), shown = production.shots.flatMap((shot) => [shot.person, shot.place, shot.framing, shot.action]).join(" . ").replace(/\b(?:no|not|without|never)\s+[^.,;]*/gi, " ");
   for (const claim of everything.match(/(?:[$€£%]|\b(?:aed|usd|dhs?)\b)\s*\d[\d.,]*|\b\d[\d.,]*\s*(?:%|percent\b|aed\b|usd\b|dhs?\b|dollars?\b|years?\b|customers?\b|people\b|reviews?\b|stars?\b|x\b)/gi) ?? []) if (!known.includes(plain(claim))) out.push(`"${claim.trim()}" was not supplied by the owner.`);
   for (const word of brief.brandKit?.bannedWords ?? []) if (plain(word) && ` ${plain(everything)} `.includes(` ${plain(word)} `)) out.push(`It uses the banned word "${word}".`);
   const testimony = production.shots.flatMap((shot) => shot.lines).join(" ").match(/\b(?:i(?:'ve| have) been using|changed my life|i bought|since i (?:started|switched|got)|i(?:'m| am) a customer|as a customer|my (?:skin|back|hair) (?:is|has|feels|cleared)|best .* i(?:'ve| have) ever)\b/i);
@@ -251,7 +260,7 @@ export function pitchProblems(routes: readonly Route[], wish: Wish): string[] {
 /** Everything that would stop this film going to the client as it is. */
 export function filmProblems(production: Production, brief: StudioBrief, recent: readonly Signature[], wish?: Wish): string[] {
   const repeat = repeatProblem(production, recent);
-  return [...bindingProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
+  return [...(brief.post && production.shape !== "9:16" ? ["This post needs a 9:16 film."] : []), ...bindingProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
 }
 
 type Ai = Pick<AiProvider, "structured">;

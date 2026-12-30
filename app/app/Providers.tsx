@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { VoomProvider } from "@/lib/voom/store";
 import { ModalProvider } from "@/lib/voom/modal";
+import { FilmsProvider } from "@/components/voom/films/engine";
 import { ModalHost } from "@/components/voom/ui/Modal";
 import { ToastHost } from "@/components/voom/ui/ToastHost";
 import { MotionRuntime } from "@/components/voom/motion/MotionRuntime";
@@ -18,12 +19,15 @@ export function Providers({
   initialDisplayName,
   initialEmail,
   initialBusiness,
+  films = false,
 }: {
   children: ReactNode;
   initialOwnerId: string;
   initialDisplayName: string | null;
   initialEmail: string | null;
   initialBusiness: BusinessRecord | null;
+  /** This owner's videos are films. Around the modals too, because the editors open there. */
+  films?: boolean;
 }) {
   useEffect(() => {
     if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return;
@@ -36,12 +40,12 @@ export function Providers({
 
   return (
     <VoomProvider key={initialOwnerId} initialDisplayName={initialDisplayName} initialEmail={initialEmail} initialBusiness={initialBusiness}>
-      <ModalProvider>
+      <FilmsProvider films={films}><ModalProvider>
         {children}
         <ModalHost />
         <ToastHost />
         <MotionRuntime />
-      </ModalProvider>
+      </ModalProvider></FilmsProvider>
     </VoomProvider>
   );
 }

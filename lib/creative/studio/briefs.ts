@@ -7,10 +7,16 @@ import type { Facts } from "./layout.ts";
 import { RECORDED } from "./recorded.ts";
 
 export type Register = (typeof REGISTERS)[number];
+/** What was already decided about the post a film is made for. MARA wrote most of it, so it says what to make, never what is true. */
+export interface PostBrief {
+  kind: "reel" | "story" | "tiktok_video" | "youtube_short"; title: string; concept: string; caption: string; script: string; guidance: string; callToAction: string; goesOut: string | null;
+  /** offer and notes are the owner's own words. */ campaign?: { name: string; goal: string; purpose: string; offer: string; notes: string };
+}
 export interface StudioBrief {
   key: string; kind: string;
   business: { name: string; description: string; industry: string; audience: string[]; goal: string; personality: string[] };
   /** Only when nothing is paid for: the invented business whose sample film stands in for this customer's. */ standIn?: string;
+  /** When the film is for a post that is already planned. */ post?: PostBrief;
   products: string[]; brandKit: BrandKitPromptContext | null; weeklyNote: string; recentIdeas: string[];
   /** Real files the owner supplied, by their place in private storage. */
   assets: {

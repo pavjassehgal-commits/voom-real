@@ -12,6 +12,8 @@ import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { localDate, localMinutes } from "@/lib/voom/timezone";
 import { useRouter } from "next/navigation";
 import { BTN, ChannelGlyph, StatusChip } from "@/components/voom/redesign/ui";
+import { PostFilm } from "@/components/voom/films/PostFilm";
+import { useFilms } from "@/components/voom/films/engine";
 import { useModal } from "@/lib/voom/modal";
 import { cx } from "@/lib/voom/cx";
 import { DisabledReason, ErrorNote, GlassVideo, HoldButton } from "@/components/voom/interaction";
@@ -93,10 +95,10 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
     } catch (reason) { setError(failureText(reason, "Voom couldn't produce that Reel safely.")); } finally { setBusy(null); }
   }
   /** New video job with a fresh idempotency key (regenerate / retry). */
-  async function produceVideo(id: string) {
+  async function produceVideo(id: string, engine?: "quick") {
     setBusy(id); setError("");
     try {
-    const response = await fetch(`/api/reels/produce/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: crypto.randomUUID() }) });
+    const response = await fetch(`/api/reels/produce/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), ...(engine ? { engine } : {}) }) });
     const body = await response.json() as { action?: ApprovalItem; error?: string };
     if (response.ok && body.action) { setItems((current) => current.map((item) => item.id === id ? body.action! : item)); window.dispatchEvent(new Event("voom:data-changed")); }
     else setError(body.error ?? "Voom couldn't start that Reel video safely.");
@@ -278,7 +280,7 @@ function QueueStatus({ item, draft }: { item: ApprovalItem; draft: ApprovalDraft
 
 type Decision = (id: string, decision: "confirm" | "cancel" | "edit" | "production", changes?: Record<string, unknown>) => Promise<boolean>;
 
-function ReelProductionCard({ item, busy, onDecision, onProduce, onProduceVideo, onRefresh }: { item: ApprovalItem; busy: boolean; onDecision: Decision; onProduce: (id: string) => Promise<void>; onProduceVideo: (id: string) => Promise<void>; onRefresh: (id: string, action: ApprovalItem) => void }) {
+function ReelProductionCard({ item, busy, onDecision, onProduce, onProduceVideo, onRefresh }: { item: ApprovalItem; busy: boolean; onDecision: Decision; onProduce: (id: string) => Promise<void>; onProduceVideo: (id: string, engine?: "quick") => Promise<void>; onRefresh: (id: string, action: ApprovalItem) => void }) {
   const value = item.new_value ?? {}; const methods = Array.isArray(value.availableMethods) ? value.availableMethods.filter((method): method is string => typeof method === "string") : [];
   const selected = typeof value.selectedProductionMethod === "string" ? value.selectedProductionMethod : null;
   const shots = Array.isArray(value.shotInstructions) ? value.shotInstructions.filter((shot): shot is string => typeof shot === "string") : [];
@@ -288,7 +290,9 @@ function ReelProductionCard({ item, busy, onDecision, onProduce, onProduceVideo,
   const videoProduced = produced && typeof value.generationId === "string";
   const videoFailed = productionStatus === "video_failed";
   const [video, setVideo] = useState<{ id: string; status: string; durationSeconds: number | null; previewUrl: string | null } | null>(null);
-  const shownMethods = assetReady && !methods.includes("create_with_mara") ? [...methods, "create_with_mara"] : methods;
+  const allMethods = assetReady && !methods.includes("create_with_mara") ? [...methods, "create_with_mara"] : methods;
+  // The owner's Reels are films. A job the older engine already started is still followed to its end.
+  const films = useFilms() && !videoActive && typeof value.draftId === "string" && allMethods.includes("create_with_mara"), shownMethods = films ? allMethods.filter((method) => method !== "create_with_mara") : allMethods;
 
   // Real job polling: each GET lazily advances the server-side video job and
   // returns a fresh signed preview URL when the video is validated and stored.
@@ -316,6 +320,7 @@ function ReelProductionCard({ item, busy, onDecision, onProduce, onProduceVideo,
     <div className="mt-4 flex flex-wrap gap-2">{shownMethods.map((method) => method === "create_with_mara" && !(produced && !videoFailed) ? <HoldButton key={method} cost={CREDIT_COSTS.video} busy={busy || videoActive} busyLabel={videoActive ? "MARA is generating…" : "Starting…"} disabled={busy || videoActive} onConfirm={() => videoFailed ? onProduceVideo(item.id) : onProduce(item.id)}>
       {videoFailed ? "Try again" : methodLabel(method)}{!selected && value.recommendedMethod === method ? " · Recommended" : ""}
     </HoldButton> : <Btn key={method} size="sm" variant={method === "create_with_mara" || selected === method || (!selected && value.recommendedMethod === method) ? "primary" : "outline"} disabled={busy || videoActive || (produced && method === "create_with_mara")} onClick={() => method === "create_with_mara" ? (videoProduced || videoFailed ? void onProduceVideo(item.id) : void onProduce(item.id)) : void onDecision(item.id, "production", { method })}>{method === "create_with_mara" && produced ? "Produced" : videoFailed && method === "create_with_mara" ? "Try again" : methodLabel(method)}{!selected && value.recommendedMethod === method ? " · Recommended" : ""}</Btn>)}</div>
+    {films && <div className="mt-4"><PostFilm post={String(value.draftId)} quickBusy={busy} onQuick={() => onProduceVideo(item.id, "quick")} onDone={() => void fetch(`/api/reels/produce/${item.id}`, { cache: "no-store" }).then((response) => response.json()).then((body: { action?: ApprovalItem }) => { if (body.action) onRefresh(item.id, body.action); }).catch(() => undefined)} /></div>}
     {selected && <p className="mt-3 text-sm font-medium text-text-2">{item.result_summary}</p>}
     {videoActive && <div className="mt-3 rounded-xl border border-brand/35 bg-[var(--brand-soft)] p-3.5"><p className="text-sm font-medium text-brand">{productionStatus === "video_processing" ? "MARA is processing the generated video." : "MARA is generating this Reel video."}</p><p className="mt-1 text-[12.5px] leading-relaxed text-text-2">This can take a few minutes. The card updates on its own — your previous asset is unchanged until the new video is validated and stored.</p></div>}
     {videoFailed && <div role="alert" className="mt-3 rounded-xl border border-red/35 bg-red/10 p-3.5"><p className="text-sm font-medium text-red">Reel video production stopped safely.</p><p className="mt-1 text-[12.5px] leading-relaxed text-text-2">{item.error_summary ?? "Generation couldn't finish. Your previous asset is unchanged — try again when you're ready."}</p></div>}
@@ -327,7 +332,7 @@ function ReelProductionCard({ item, busy, onDecision, onProduce, onProduceVideo,
         <p className="mt-2 text-center text-[11px] text-text-3">{video?.durationSeconds ? `${video.durationSeconds}s · ` : ""}MARA-generated video · stored privately in Voom · nothing published</p>
         <div className="mt-2.5 flex flex-wrap justify-center gap-2">
           <Link href="/app/studio" className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-text-2 hover:bg-surface-2"><Icon name="plus" size={13} /> Open in Studio</Link>
-          <HoldButton tone="paid-quiet" cost={CREDIT_COSTS.video} busy={busy} disabled={busy} onConfirm={() => onProduceVideo(item.id)}><Icon name="spark" size={13} /> Regenerate video</HoldButton>
+          {!films && <HoldButton tone="paid-quiet" cost={CREDIT_COSTS.video} busy={busy} disabled={busy} onConfirm={() => onProduceVideo(item.id)}><Icon name="spark" size={13} /> Regenerate video</HoldButton>}
         </div>
       </div>
     )}

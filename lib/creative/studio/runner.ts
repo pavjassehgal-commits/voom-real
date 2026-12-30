@@ -36,7 +36,7 @@ export type StudioMode = "simulated" | "paid";
 export type StudioStage = "direct" | "plan" | "film" | "review" | "ready" | "failed" | "uncertain";
 export type StudioError = "unavailable" | "invalid" | "paid_off" | "no_budget" | "no_sample" | "limit" | "key_too_low" | "product_rule" | "reason_needed" | "name_differs"
   // For customers.
-  | "plan" | "credits" | "price_changed" | "daily_limit" | "monthly_limit" | "one_at_a_time" | "no_business" | "no_product_photo" | "picture_unreadable" | "no_aac" | "clip_too_large" | "clip_limit" | "clip_needs_words" | "clip_needs_rights" | "clip_missing" | "clip_kind" | "clip_length" | "clip_shape" | "cannot_recover" | "paused" | "weekly_limit"
+  | "plan" | "credits" | "price_changed" | "daily_limit" | "monthly_limit" | "one_at_a_time" | "no_business" | "no_product_photo" | "picture_unreadable" | "no_aac" | "clip_too_large" | "clip_limit" | "clip_needs_words" | "clip_needs_rights" | "clip_missing" | "clip_kind" | "clip_length" | "clip_shape" | "cannot_recover" | "paused" | "weekly_limit" | "post_closed" | "post_busy"
   // For operators.
   | "customers_full";
 export interface ShotState { id: string; stage: "opening" | "submit" | "wait" | "done" | "failed" | "uncertain"; openingPath?: string; clipPath?: string; jobId?: string; pollingUrl?: string | null; sentAt?: string; /** Refused before anything was charged. Skipped until an operator says to try again. */ error?: string; detail?: string; review?: ClipReview; /** When someone is really heard speaking, measured from the clip's sound. */ heard?: { start: number; end: number }[] }
@@ -44,7 +44,7 @@ export interface StudioRow {
   id: string; brief_key: string; mode: StudioMode; wish: Wish; stage: StudioStage; claimed_at: string | null; direction: DirectionState | null; signature: Signature | null; video_choice: VideoChoice; shots: ShotState[];
   edit: EditState | null; /** The last look at the finished film. */ final: FinalState | null;
   files: { product?: string; logo?: string; photos?: Record<string, string>; clips?: Record<string, string> }; requests: LabRequest[]; reserved_usd: number | string; reported_usd: number | string | null; error_code: string | null; created_at: string; filming_approved_at: string | null;
-  /** Set for a customer's film, together with what the director is told about them. */ owner_user_id: string | null; brief: StudioBrief | null; credits: number | null; film: FinishedFilm | null; making_at: string | null; delivered_at: string | null; draft_id: string | null;
+  /** Set for a customer's film, together with what the director is told about them. */ owner_user_id: string | null; brief: StudioBrief | null; credits: number | null; film: FinishedFilm | null; making_at: string | null; delivered_at: string | null; draft_id: string | null; /** The planned post this film is for. */ post_id: string | null;
 }
 export interface FinishedFilm { tries: number; path?: string; bytes?: number; seconds?: number; sound?: "aac" | "opus" }
 export interface StudioDeps { /** Whose film this is. Without one only staff films can be reached, and with one only that customer's. */ owner?: string; admin: SupabaseClient; env: NodeJS.ProcessEnv; now(): number; director(record: LabRecorder): Pick<AiProvider, "structured">; makers(): StudioMakers; allowance(): Promise<number | null> }
@@ -72,7 +72,7 @@ export function studioBlockers(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-const COLUMNS = "id,brief_key,mode,wish,stage,claimed_at,direction,signature,video_choice,shots,edit,final,files,requests,reserved_usd,reported_usd,error_code,created_at,filming_approved_at,owner_user_id,brief,credits,film,making_at,delivered_at,draft_id";
+const COLUMNS = "id,brief_key,mode,wish,stage,claimed_at,direction,signature,video_choice,shots,edit,final,files,requests,reserved_usd,reported_usd,error_code,created_at,filming_approved_at,owner_user_id,brief,credits,film,making_at,delivered_at,draft_id,post_id";
 export const rows = <T,>(result: { data: unknown; error: unknown }): T[] => { if (result.error || !Array.isArray(result.data)) throw new StudioFailure("unavailable"); return result.data as T[]; };
 /** One film, and only for the side it belongs to: staff never open a customer's by its id, nor one customer another's. */
 export const readProduction = async (admin: SupabaseClient, id: string, owner?: string) => { const query = admin.from("creative_studio_productions").select(COLUMNS).eq("id", id); return rows<StudioRow>(await (owner ? query.eq("owner_user_id", owner) : query.is("owner_user_id", null)).limit(1))[0] ?? null; };

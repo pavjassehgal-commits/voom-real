@@ -136,7 +136,8 @@ test('hold, slide, switch, copy, menu and player behave the same on iPhone, desk
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 test('every paid generation control shows its price from the shared credit table and must be held', () => {
   const paid = {
-    'components/voom/modals/PostEditorModal.tsx': [/<HoldButton[^>]*cost=\{CREDIT_COSTS\.image\}[^>]*onConfirm=\{generateImage\}/, /<HoldButton[^>]*cost=\{CREDIT_COSTS\.video\}[^>]*onConfirm=\{startVideoJob\}/],
+    'components/voom/films/PostFilm.tsx': [/<HoldButton[^>]*cost=\{CREDIT_COSTS\.video\}[^>]*onConfirm=\{onQuick\}/],
+    'components/voom/modals/PostEditorModal.tsx': [/<HoldButton[^>]*cost=\{CREDIT_COSTS\.image\}[^>]*onConfirm=\{generateImage\}/, /<HoldButton[^>]*cost=\{CREDIT_COSTS\.video\}[^>]*onConfirm=\{\(\) => startVideoJob\(\)\}/],
     'components/voom/modals/GenerationPanel.tsx': [/<HoldButton[^>]*cost=\{CREDIT_COSTS\.video\}[^>]*onConfirm=\{regenerate\}[\s\S]*<HoldButton[^>]*cost=\{CREDIT_COSTS\.video\}[^>]*onConfirm=\{regenerate\}/],
     'components/voom/modals/AutomatedCampaignModal.tsx': [/<HoldButton cost=\{CREDIT_COSTS\[/],
     'components/voom/operating/PlanItemCard.tsx': [/cost=\{creditCostForMedia\(/, /CREDIT_COSTS\.video/],

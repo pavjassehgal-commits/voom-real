@@ -8,6 +8,8 @@ import { UnifiedEditor } from "@/components/voom/editor/UnifiedEditor";
 import { ExplainedAction, GlassVideo, HoldButton, SlideToConfirm } from "@/components/voom/interaction";
 import { creditCostForMedia, CREDIT_COSTS } from "@/lib/billing/credits";
 import Link from "next/link";
+import { PostFilm } from "@/components/voom/films/PostFilm";
+import { useFilms } from "@/components/voom/films/engine";
 import { useModal } from "@/lib/voom/modal";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { Icon } from "@/components/voom/icons";
@@ -103,6 +105,8 @@ function InstagramPlanItemCard({
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"ok" | "error">("ok");
   const [rescheduling, setRescheduling] = useState(false);
+  // The owner's Reels are films. A job the older engine already started is still followed to its end.
+  const films = useFilms() && item.format === "reel" && item.status !== "media_delayed" && item.mediaStatus !== "queued" && item.mediaStatus !== "generating" && item.mediaStatus !== "processing";
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const production = item.format === "reel" ? reelProductionFacts(item) : null;
@@ -197,6 +201,7 @@ function InstagramPlanItemCard({
       return <Link key={action.id} href="/app/approvals" className="inline-flex"><Btn variant="primary" size={size}>Open Approvals</Btn></Link>;
     }
     if (action.id === "produce_with_mara" || action.id === "regenerate_media" || action.id === "retry_media") {
+      if (films) return <PostFilm key="film" post={item.draftId} quickBusy={busyNow} onDone={() => void refreshSnapshot()} onQuick={() => run(action.id, () => producePlanItemMedia(item.draftId, { regenerate: item.hasMedia || action.id !== "produce_with_mara", engine: "quick" }))} />;
       const regenerate = action.id === "regenerate_media";
       const produce = () => run(action.id, () => producePlanItemMedia(item.draftId, { regenerate }));
       // A delayed job is only checked again, never paid for twice: nothing to confirm.
@@ -378,6 +383,7 @@ function ExplainLine({ icon, label, text }: { icon: string; label: string; text:
 
 function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItemCardProps) {
   const { open } = useModal();
+  const films = useFilms();
   const identity = channelIdentity(item.channel);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -407,7 +413,7 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [eligible, generating, item.draftId, onChanged, preview]);
 
-  async function generate() {
+  async function generate(engine?: "quick") {
     if (generationInFlight.current) return;
     generationInFlight.current = true;
     setBusy(true); setNotice(""); setError("");
@@ -415,7 +421,7 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
     requestToken.current ??= window.crypto.randomUUID();
     try {
       const response = await fetch(`/api/social-drafts/${item.draftId}/generation`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: requestToken.current }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: requestToken.current, ...(engine ? { engine } : {}) }),
       });
       const body = await response.json() as { error?: string; message?: string; generation?: { status: string } | null };
       if (!response.ok) {
@@ -458,9 +464,10 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
             <ProgressDots className="mt-2" steps={readinessSteps(item)} />
           </div>}
           <div className={preview ? "flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11" : "flex min-w-0 flex-wrap items-center gap-2 lg:justify-end"}>
-            {eligible && !(preview && generating) && <HoldButton tone={preview && item.hasMedia ? "paid-quiet" : "paid"} busy={busy || generating} busyLabel={busy ? "Starting…" : "MARA is generating…"}
+            {eligible && films && !generating && !item.mediaSubmissionUncertain && <PostFilm post={item.draftId} blocked={nativeBlocked ? "This post can't take a new video right now." : undefined} quickBusy={busy} onQuick={() => generate("quick")} onDone={() => void refresh()} />}
+            {eligible && !(films && !generating && !item.mediaSubmissionUncertain) && !(preview && generating) && <HoldButton tone={preview && item.hasMedia ? "paid-quiet" : "paid"} busy={busy || generating} busyLabel={busy ? "Starting…" : "MARA is generating…"}
               cost={item.mediaSubmissionUncertain ? undefined : CREDIT_COSTS.video} hint={nativeBlocked ? "Not available right now" : undefined}
-              disabled={nativeBlocked} onConfirm={generate}><Icon name="spark" size={13} />
+              disabled={nativeBlocked} onConfirm={() => generate()}><Icon name="spark" size={13} />
               {item.mediaSubmissionUncertain ? "Generation needs attention" : item.hasMedia || item.mediaStatus === "failed" ? "Generate a new video" : "Generate with MARA"}
             </HoldButton>}
             <Btn variant={awaitingReview ? "primary" : "outline"} size="sm" className={awaitingReview ? "order-first" : undefined} onClick={() => open(<UnifiedEditor draftId={item.draftId} channel={item.channel} onChanged={() => void refresh()} />)}>
@@ -473,7 +480,7 @@ function NativeSocialPlanItemCard({ item, onChanged, preview = false }: PlanItem
         {error && <p role="alert" className="text-[12px] text-red">{error}</p>}
         {eligible && item.mediaGenerationError && <p role="alert" className="text-[12px] text-red">{item.mediaGenerationError}</p>}
         {notice && <p role="status" className="text-[12px] text-text-2">{notice}</p>}
-        {eligible && <p className="text-[12px] text-text-3">Pro/Max · {CREDIT_COSTS.video} credits per new generation. Replacing a video withdraws old approval. Review the generated clip and platform disclosures before publishing.</p>}
+        {eligible && !films && <p className="text-[12px] text-text-3">Pro/Max · {CREDIT_COSTS.video} credits per new generation. Replacing a video withdraws old approval. Review the generated clip and platform disclosures before publishing.</p>}
         {eligible && item.canGenerateNativeVideo === false && <p className="text-[12px] text-amber">Upgrade to Pro or Max to generate videos with MARA.</p>}
         {eligible && providerOwned && <p className="text-[12px] text-amber">This post is already with the platform or published; its media cannot be replaced.</p>}
         {!preview && eligible && item.mediaPreviewUrl && <GlassVideo preload="metadata" src={item.mediaPreviewUrl}

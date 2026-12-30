@@ -1,5 +1,6 @@
 import { brandKitFailureResponse } from "@/lib/brand/context";
 import { z } from "zod";
+import { QUICK } from "@/lib/creative/studio/engine";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { consumeAiRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
@@ -11,7 +12,7 @@ import { isActiveVideoState } from "@/lib/mara/video-job";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
-const input = z.object({ token: z.uuid() }).strict();
+const input = z.object({ token: z.uuid(), engine: z.literal(QUICK).optional() }).strict();
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!await consumeAiRateLimit(user.id, "post_generate")) return rateLimitedResponse();
   try {
     const { id } = await params;
-    const result = await startNativePlanVideo(createAdminClient(), user.id, id, parsed.data.token);
+    const result = await startNativePlanVideo(createAdminClient(), user.id, id, parsed.data.token, { engine: parsed.data.engine });
     return json(result, result.status);
   } catch (reason) { const failure = brandKitFailureResponse(reason); if (failure) return failure; return json({ error: "Voom couldn't confirm generation. Retry the same request before starting another." }, 503); }
 }

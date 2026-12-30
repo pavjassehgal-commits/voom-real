@@ -8,6 +8,8 @@ import { StudioFailure } from "./runner.ts";
 
 /** Whether to offer films to this customer. Anything unclear hides them. */
 export const offersFilms = async (owner: string): Promise<boolean> => filmsForCustomers() && (await accessOf(customerDeps(owner)).catch(() => "off")) === "on";
+/** What the video buttons should offer. The server decides again on every request, so a wrong guess here can't start anything. */
+export const makesFilms = async (owner: string): Promise<boolean> => filmsForCustomers() && (await accessOf(customerDeps(owner)).catch(() => "off")) !== "off";
 export const FILM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 /** The cause in a few words, on test sites only. */

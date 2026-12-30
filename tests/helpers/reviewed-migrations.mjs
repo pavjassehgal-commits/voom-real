@@ -139,6 +139,7 @@ export const REVIEWED_MIGRATIONS = {
   "0132_creative_studio_control.sql": "87cbd825b77881904335cb67c2a3eb6bf38030f538328b286292f16dc5090f5a",
   // Pilot: weekly limit, one customer at a time, budgets opened by an operator.
   "0133_creative_studio_pilot.sql": "0942e3a97fdd671a1daf8cc92eb3178682ce8f84155e6be8557046c04b989b2d",
+  "0134_creative_studio_posts.sql": "151fd92378bbcd34556fa38d26048bf956b9189388344c658ab3bc7d9762979b",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

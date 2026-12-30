@@ -6,6 +6,7 @@ import { accessOf, canRecover, filmsInPlan, priceOf, weekOf, type CustomerDeps }
 import { duration } from "./language.ts";
 import type { CustomerBrief } from "./material.ts";
 import { listClips } from "./own-clips.ts";
+import { postState } from "./post.ts";
 import { finalCut, needFrom, readProduction, rows, type StudioError, type StudioRow } from "./runner.ts";
 
 /** Plain words for everything that can go wrong. */
@@ -16,6 +17,7 @@ export const FILM_WORDS: Record<StudioError, string> = {
   unavailable: "Films aren't available right now. Nothing was charged. Please try again in a moment.", invalid: "That didn't work. Reload the page and try again.", paid_off: "Films aren't available right now. Nothing was charged.", no_budget: "Films aren't available right now. Nothing was charged.", no_sample: "Films aren't available right now. Nothing was charged.", limit: "That's enough for now. Try again later.", key_too_low: "Films aren't available right now. Nothing was charged.", no_aac: "Films aren't available right now. Nothing was charged.",
   product_rule: "This plan would show your product or facts wrongly, so it can't be made. Discard it and ask for another.",
   plan: "Films are part of the Pro and Max plans.", credits: "You don't have enough credits for this film. Nothing was charged.", price_changed: "The price of this film changed. Reload the page to see it.", monthly_limit: "You've had ten plans this month that weren't made into films. You can ask for another when the oldest is 30 days old.", daily_limit: "You've had three plans in the last 24 hours. You can ask for another tomorrow.", one_at_a_time: "You already have a film in the works. Finish or discard it first.",
+  post_closed: "This post can't take a new film any more: it was published, is on its way, or was removed. Nothing was charged.", post_busy: "A video for this post is being made right now. Wait for it to finish. Nothing was charged.",
   no_business: "Tell Voom about your business first, on the Brand page.", no_product_photo: "Add a product photo to your Brand Kit first, or make this film without the product.", picture_unreadable: "One of your Brand Kit pictures couldn't be opened. Replace it on the Brand page and try again.",
   clip_too_large: "That clip is too big. Choose one up to 40 MB.", clip_limit: "You have 20 clips already. Remove one first.", clip_needs_words: "Say in a few words what the clip shows.", clip_needs_rights: "Confirm that you may use this clip.", clip_missing: "The upload didn't finish. Please try again.", clip_kind: "This clip couldn't be read. Try another one, or record it again on your phone.", clip_length: "Clips need to be between 2 and 20 seconds.", cannot_recover: "This film can't be picked up again. Ask MARA for a new plan.", clip_shape: "Clips need to be upright, the way a phone films them.",
 };
@@ -25,6 +27,7 @@ export type FilmStep = "planning" | "approve" | "filming" | "checking" | "finish
 const stepOf = (row: StudioRow): FilmStep => row.delivered_at ? "done" : row.stage === "direct" ? "planning" : row.stage === "plan" ? "approve" : row.stage === "film" ? (row.shots.some((shot) => shot.stage !== "done") ? "filming" : "checking") : row.stage === "review" ? "checking" : row.stage === "ready" ? "finishing" : "ended";
 export interface CustomerFilm {
   id: string; step: FilmStep; title: string; test: boolean; createdAt: string; ended: { why: string; credits: string; /** The same plan can be picked up once more. */ recover: boolean } | null; draftId: string | null;
+  /** The planned post it is for, and whether the finished film went into it. If the post changed meanwhile, the film is its own draft. */ post: { id: string; inside: boolean | null; /** It opens in Create, not in the TikTok or YouTube editor. */ studio: boolean } | null;
   plan: { idea: string; truth: string; seconds: number; scenes: { what: string; words: string[]; seconds: number }[]; filmed: { what: string; person: string; says: string[] }[]; uses: string[]; credits: number } | null;
   leftOut: { shows: string; why: string }[]; corrections: number; /** Films are stopped for now. Nothing is lost. */ paused: boolean;
 }
@@ -35,6 +38,7 @@ export async function loadFilm(deps: CustomerDeps, id: string): Promise<Customer
   const ledger = step === "ended" && row.credits ? rows<{ status: string }>(await deps.admin.from("voom_credit_ledger").select("status").eq("owner_user_id", deps.owner).eq("generation_id", row.id).limit(1))[0]?.status : null;
   return {
     id: row.id, step, title: row.signature?.title ?? "Your film", test: row.mode === "simulated", createdAt: row.created_at, draftId: row.draft_id,
+    post: row.post_id ? { id: row.post_id, inside: row.delivered_at ? row.draft_id === row.post_id : null, studio: ["reel", "story"].includes(brief.post?.kind ?? "") } : null,
     ended: step === "ended" ? { why: ENDED[row.error_code ?? ""] ?? ENDED.could_not_finish, credits: !row.credits ? "No credits were used." : ledger === "refunded" ? `Your ${row.credits} credits were given back.` : "Your credits are being checked.", recover: await canRecover(deps, row) } : null,
     plan: production && row.direction?.done ? {
       idea: production.idea, truth: row.direction.pitch?.customerTruth ?? "", seconds: duration(production), credits: row.credits ?? priceOf(row),
@@ -45,6 +49,16 @@ export async function loadFilm(deps: CustomerDeps, id: string): Promise<Customer
     paused: !["done", "ended"].includes(step) && await accessOf(deps) !== "on", leftOut: brief.leftOut, corrections: (row.final?.fixes ?? 0) + (row.final?.checks?.fixes ?? 0),
   };
 }
+/** Everything a post's own screen needs to offer a film: whether it can have one, the newest one, and what it would use. */
+export async function loadPostFilm(deps: CustomerDeps, post: string) {
+  const [state, access, { allowed, plan }, week, newest, busy, assets] = await Promise.all([postState(deps.admin, deps.owner, post), accessOf(deps), filmsInPlan(deps), weekOf(deps),
+    deps.admin.from("creative_studio_productions").select("id").eq("owner_user_id", deps.owner).eq("post_id", post).order("created_at", { ascending: false }).limit(1),
+    deps.admin.from("creative_studio_productions").select("id,post_id").eq("owner_user_id", deps.owner).is("delivered_at", null).in("stage", ["direct", "plan", "film", "review", "ready"]).limit(1), loadNewestBrandAssets(deps.admin, deps.owner)]);
+  const [film, credits] = await Promise.all([rows<{ id: string }>(newest)[0] ? loadFilm(deps, rows<{ id: string }>(newest)[0].id) : null, getCreditSummary(deps.admin, deps.owner, plan)]), other = rows<{ id: string; post_id: string | null }>(busy)[0];
+  return { open: state.open, approved: state.approved, paused: access !== "on", allowed, week, credits: credits.remaining, product: assets.some((asset) => asset.kind === "product"), film, /** One film at a time: another one that is under way. */ elsewhere: other && other.post_id !== post ? other.id : null };
+}
+export type PostFilmHome = Awaited<ReturnType<typeof loadPostFilm>>;
+
 /** Whether the page should nudge the server to go on. */
 export const canGoOn = (row: StudioRow) => !row.delivered_at && ["direct", "film", "review", "ready"].includes(row.stage) && !row.claimed_at && (!row.making_at || needFrom(row) === null);
 

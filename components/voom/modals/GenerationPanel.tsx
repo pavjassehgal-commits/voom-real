@@ -7,6 +7,7 @@ import { Icon } from "@/components/voom/icons";
 import { WaitingMessage } from "@/components/voom/feedback/Waiting";
 import { CREDIT_COSTS } from "@/lib/billing/credits";
 import { GlassVideo, HoldButton } from "@/components/voom/interaction";
+import { useFilms } from "@/components/voom/films/engine";
 import { VOOMFlight } from "@/components/voom/game/VOOMFlight";
 
 /**
@@ -73,6 +74,7 @@ export function GenerationPanel({
   const [action, setAction] = useState<string | null>(null);
   const [used, setUsed] = useState(false);
   const [flightOpen, setFlightOpen] = useState(false);
+  const films = useFilms();
   const settledRef = useRef(false);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const flightWasOpen = useRef(false);
@@ -269,14 +271,14 @@ export function GenerationPanel({
             <Btn variant="primary" phase={action === "use" ? "busy" : used ? "done" : "idle"} className="!h-12" disabled={action !== null || used} onClick={() => void confirmUse()}>
               {action === "use" ? "Saving…" : used ? "In use" : "Use this"}
             </Btn>
-            <HoldButton tone="paid-quiet" cost={CREDIT_COSTS.video} busy={action === "regenerate"} busyLabel="Starting…" disabled={action !== null} onConfirm={regenerate}>
+            {!films && <HoldButton tone="paid-quiet" cost={CREDIT_COSTS.video} busy={action === "regenerate"} busyLabel="Starting…" disabled={action !== null} onConfirm={regenerate}>
               <Icon name="spark" size={13} /> Regenerate
-            </HoldButton>
+            </HoldButton>}
           </div>}
         </div>
       ) : null}
 
-      {failed && !watch ? (
+      {failed && !watch && !films ? (
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <HoldButton cost={CREDIT_COSTS.video} busy={action === "regenerate"} busyLabel="Starting…" disabled={action !== null} onConfirm={regenerate}>
             <Icon name="spark" size={13} /> Try again

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getBusinessRecord, getProfileRecord } from "@/lib/voom/server-data";
 import { OfflinePage } from "@/components/voom/shell/OfflinePage";
+import { makesFilms } from "@/lib/creative/studio/customer-request";
 import { Providers } from "./Providers";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -12,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const claims = data.claims as { sub: string; email?: string };
-  const [profile, business] = await Promise.all([getProfileRecord(), getBusinessRecord()]);
+  const [profile, business, films] = await Promise.all([getProfileRecord(), getBusinessRecord(), makesFilms(claims.sub)]);
 
   return (
     <Providers
@@ -20,6 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       initialDisplayName={profile?.display_name ?? null}
       initialEmail={claims.email ?? null}
       initialBusiness={business}
+      films={films}
     >
       <OfflinePage />
       {children}

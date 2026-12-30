@@ -100,6 +100,8 @@ export interface SocialDraftView {
   privacy: "public" | "private" | "unlisted" | null;
   containsSyntheticMedia?: boolean | null;
   maraGeneratedVideo?: boolean;
+  /** The attached film was made by the Studio and contains AI footage. */
+  filmIsAi?: boolean;
   /**
    * Explicit TikTok privacy choice (TikTok's own four values), or null when
    * not yet declared. TikTok has NO default privacy level, so null is a real,
@@ -461,6 +463,7 @@ function toSocialDraftView(row: Record<string, unknown>, asset: Record<string, u
     privacy,
     containsSyntheticMedia: typeof meta.containsSyntheticMedia === "boolean" ? meta.containsSyntheticMedia : null,
     maraGeneratedVideo: meta.maraGeneratedVideo === true,
+    ...(meta.studioFilm === true && meta.aiGenerated === true ? { filmIsAi: true } : {}),
     tiktokPrivacy,
     // Sanitized: the fingerprint and the TikTok account id stay on the server.
     tiktokPost: consent ? {

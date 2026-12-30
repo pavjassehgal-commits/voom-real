@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/voom/server-data";
 import { getPostDraft, normalizeMediaBrief } from "@/lib/post/server-data";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { advanceVideoJob, buildVideoService, enforceVideoJobHardTimeout, latestVideoGeneration, startPostStudioVideo } from "@/lib/mara/video-service";
+import { isEngineRefusal, videoChoice } from "@/lib/creative/studio/engine";
 import { isActiveVideoState } from "@/lib/mara/video-job";
 import { toClientGenerationView } from "@/lib/mara/video-view";
 
@@ -150,9 +151,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     post: { id, kind: post.kind, conversationId: post.conversationId, concept: post.concept },
     brief: effectiveBrief,
     idempotencyToken: token,
+    engine: videoChoice(body.engine),
   });
   if ("error" in result) {
-    return Response.json({ generation: result.generation, error: result.error }, { status: result.status });
+    return Response.json({ generation: result.generation, error: result.error, ...(isEngineRefusal(result.code) ? { code: result.code } : {}) }, { status: result.status });
   }
   return Response.json(
     { generation: result.generation, post: await getPostDraft(admin, user.id, id), message: result.message },

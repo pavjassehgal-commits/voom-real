@@ -23,6 +23,7 @@ import {
 } from "./video-job";
 import { toClientGenerationView, type ClientGenerationView } from "./video-view";
 import { estimateMediaCostUsd, type MediaSource } from "./media-spend";
+import { refuseOlderEngine, type EngineRefusalCode, type VideoChoice } from "@/lib/creative/studio/engine";
 
 export interface VideoService {
   admin: AdminClient;
@@ -202,8 +203,11 @@ export async function enforceVideoJobHardTimeout(
 
 export type StartJobInput = Omit<StartInput, "ownerId" | "providerName" | "supportsImageToVideo" | "supportsTextToVideo" | "estimatedCostUsd" | "monthlySpendLimitUsd">;
 
-export async function startVideoJob(service: VideoService, input: StartJobInput & { durationTarget: number }): Promise<StartResult & { view: ClientGenerationView | null }> {
-  const { durationTarget, ...rest } = input;
+export async function startVideoJob(service: VideoService, input: StartJobInput & { durationTarget: number; /** Set only when the owner picked the older engine by name. */ engine?: VideoChoice }): Promise<(StartResult | { ok: false; status: number; code: EngineRefusalCode; errorCode: EngineRefusalCode; message: string }) & { view: ClientGenerationView | null }> {
+  const { durationTarget, engine, ...rest } = input;
+  // Every video in Voom starts here, so this is where an owner with films is never given the older engine by accident.
+  const refused = await refuseOlderEngine(service.admin, { owner: service.ownerId, post: input.draftId, choice: engine });
+  if (refused) return { ok: false, status: refused.status, code: refused.code, errorCode: refused.code, message: refused.message, view: null };
   // Before any planning, credit or provider call.
   if (service.videoConfig.provider === "openrouter" && openRouterVideoRefused()) {
     return { ok: false, status: 503, code: "not_configured", errorCode: "not_configured", message: "Video is switched off by Voom's privacy settings. Nothing was charged.", view: null };
@@ -250,6 +254,8 @@ export interface PostStudioVideoStartArgs {
   source?: MediaSource;
   script?: string;
   sourceAsset?: { storagePath: string; assetId: string | null } | null;
+  /** Set only when the owner picked the older engine by name. */
+  engine?: VideoChoice;
   /** Optional pre-generated ledger id to avoid double reservation (used by Post Studio route). */
   generationId?: string;
 }
@@ -291,6 +297,7 @@ export async function startPostStudioVideo(args: PostStudioVideoStartArgs): Prom
     sourceAsset: resolvedSource,
     source: args.source ?? "user_request",
     durationTarget: 8,
+    engine: args.engine,
     generationId: args.generationId,
   });
   if (!result.ok) {

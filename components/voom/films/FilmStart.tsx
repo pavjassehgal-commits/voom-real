@@ -15,20 +15,21 @@ const PEOPLE = [["any", "MARA decides"], ["yes", "Someone speaking"], ["no", "No
 const FOOTAGE = [["any", "MARA decides"], [0, "None, use what I have"], [1, "Up to 1 clip"], [2, "Up to 2 clips"]] as const;
 
 /** Asks for one film. Planning is free; the price comes with the plan. */
-export function FilmStart({ home }: { home: FilmsHome }) {
+export function FilmStart({ home, post }: { home: FilmsHome; /** The planned post this film goes into. */ post?: { id: string; title: string } }) {
   const router = useRouter(), [note, setNote] = useState(""), [register, setRegister] = useState<string>("any"), [people, setPeople] = useState<string>("any"), [newClips, setNewClips] = useState<"any" | 0 | 1 | 2>("any");
   const [photos, setPhotos] = useState<string[]>(() => home.photos.slice(0, 1).map((photo) => photo.id)), [clips, setClips] = useState(home.clips), [using, setUsing] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const flip = (list: string[], id: string, most: number) => (list.includes(id) ? list.filter((item) => item !== id) : list.length < most ? [...list, id] : list);
   async function start() {
     setBusy(true); setError("");
-    try { const { id } = await askFilms<{ id: string }>("/api/voom/films", { wish: { note, register, people, newClips }, product: photos.length > 0, photos, clips: using }); router.push(`/app/films/${id}`); }
+    try { const { id } = await askFilms<{ id: string }>("/api/voom/films", { wish: { note, register, people, newClips }, product: photos.length > 0, photos, clips: using, ...(post ? { post: post.id } : {}) }); router.push(`/app/films/${id}`); }
     catch (reason) { setError((reason as Error).message); setBusy(false); }
   }
   return (
     <form className="voom-card flex min-w-0 flex-col gap-6 p-5 sm:p-6" aria-busy={busy} onSubmit={(event) => { event.preventDefault(); if (!busy) void start(); }}>
+      {post && <p className={FORM.note}>This film goes into your planned post <strong>{post.title}</strong>. Its caption, time and campaign stay as they are.</p>}
       <div className="min-w-0">
-        <label htmlFor="film-note" className={FORM.label}>What should it be about?</label>
-        <textarea id="film-note" rows={3} maxLength={400} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} className={FORM.area} placeholder="Leave this empty and MARA finds the idea herself." />
+        <label htmlFor="film-note" className={FORM.label}>{post ? "Anything MARA should know?" : "What should it be about?"}</label>
+        <textarea id="film-note" rows={3} maxLength={400} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} className={FORM.area} placeholder={post ? "Leave this empty and MARA works from the post." : "Leave this empty and MARA finds the idea herself."} />
         <span className={FORM.hint}>MARA already knows your business, your rules and this week&apos;s note.</span>
       </div>
       <fieldset className="min-w-0"><legend className={FORM.label}>Style</legend><div className="flex flex-wrap gap-2">{STYLES.map(([value, label]) => <Pill key={value} on={register === value} disabled={busy} onClick={() => setRegister(value)}>{label}</Pill>)}</div></fieldset>

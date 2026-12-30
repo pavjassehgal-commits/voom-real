@@ -308,7 +308,7 @@ test("paid: a provider that stays busy is waited for within reason, and then eve
 });
 
 test("0132: undo is complete", async () => {
-  const other = await createSupabaseLite(); await other.db.exec(readFileSync(new URL("../supabase/rollbacks/0133_creative_studio_pilot.sql", import.meta.url), "utf8")); await other.db.exec(readFileSync(new URL("../supabase/rollbacks/0132_creative_studio_control.sql", import.meta.url), "utf8"));
+  const other = await createSupabaseLite(); await other.db.exec(readFileSync(new URL("../supabase/rollbacks/0134_creative_studio_posts.sql", import.meta.url), "utf8")); await other.db.exec(readFileSync(new URL("../supabase/rollbacks/0133_creative_studio_pilot.sql", import.meta.url), "utf8")); await other.db.exec(readFileSync(new URL("../supabase/rollbacks/0132_creative_studio_control.sql", import.meta.url), "utf8"));
   assert.equal((await other.db.query("select (select count(*) from pg_proc where proname in ('creative_studio_access_of','creative_studio_require_on','creative_studio_change_alone','creative_studio_only_when_on','creative_studio_hold_spend','creative_studio_settle_spend','creative_studio_operator_only','creative_studio_set_switch','creative_studio_set_access'))+(select count(*) from pg_tables where tablename in ('creative_studio_switch','creative_studio_access','creative_studio_spend'))+(select count(*) from pg_trigger where tgname in ('creative_studio_only_when_on','creative_studio_settle_spend')) n")).rows[0].n, 0); await other.db.close();
 });
 
