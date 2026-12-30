@@ -28,6 +28,9 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
   // The words open by themselves only when they are the owner's next step.
   const [wordsOpen,setWordsOpen]=useState(item.wordsReviewPending===true);
   const first=useRef(true);
+  // A new picture or video also makes a new version. Only changed words are a conflict with what the owner reads here.
+  const readWords=useRef('');
+  const readAt=useCallback((words:PlanWords)=>{readWords.current=words.fingerprint;setBaseVersion(words.version);},[]);
   const endpoint=`/api/plan/items/${encodeURIComponent(item.draftId)}/words`;
   useEffect(()=>{
     let active=true;
@@ -36,10 +39,11 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       if(!active)return;
       if(!response.ok||body.ownerId!==ownerId||!body.words)throw new Error(body.error??'Words could not load.');
       setSaved(body.words);
-      if(first.current){first.current=false;setForm(wordsForm(body.words));setBaseVersion(body.words.version);if(!body.words.reviewed)setWordsOpen(true);}
+      if(first.current){first.current=false;setForm(wordsForm(body.words));readAt(body.words);if(!body.words.reviewed)setWordsOpen(true);}
+      else if(body.words.fingerprint===readWords.current)readAt(body.words);
     }).catch(reason=>{if(active)setError(reason.message??'Words could not load.');});
     return ()=>{active=false;};
-  },[endpoint,ownerId,item.contentVersion]);
+  },[endpoint,ownerId,item.contentVersion,readAt]);
 
   const protectedItem=item.approvalGranted||['scheduled','publishing','published','waiting_for_media','missed'].includes(item.status)||item.failedStage==='rejected';
   const dirty=saved?wordsChanged(form,saved):false;
@@ -54,7 +58,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       const body=await response.json();
       if(!response.ok||body.ownerId!==ownerId)throw new Error(body.error??'That request could not finish. Your edits are kept.');
       if(body.suggestion)setProposal(body.suggestion);
-      if(body.words){setSaved(body.words);setBaseVersion(body.words.version);if(action==='save')setForm(wordsForm(body.words));}
+      if(body.words){setSaved(body.words);readAt(body.words);if(action==='save')setForm(wordsForm(body.words));}
       setMessage(body.message??'Saved.');
       if(action!=='suggest'){
         window.dispatchEvent(new Event('voom:data-changed'));
@@ -63,7 +67,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       }
     }catch(reason){setError(failureText(reason, 'That request failed. Your saved words and edits are kept.'));}
     finally{setBusy(false);}
-  },[baseVersion,endpoint,form,instruction,onChanged,ownerId,saved]);
+  },[baseVersion,endpoint,form,instruction,onChanged,ownerId,readAt,saved]);
   useEffect(()=>{
     if(protectedItem||!saved){onPrimaryAction?.(protectedItem?cardAction:null);return;}
     const action:PlanWordsPrimaryAction=dirty
@@ -79,7 +83,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
       const response=await fetch(endpoint,{cache:'no-store',headers:{'X-VOOM-Owner':ownerId}});
       const body=await response.json();
       if(!response.ok||body.ownerId!==ownerId||!body.words)throw new Error(body.error??'Saved words could not load.');
-      setSaved(body.words);setForm(wordsForm(body.words));setBaseVersion(body.words.version);setProposal(null);setError('');
+      setSaved(body.words);setForm(wordsForm(body.words));readAt(body.words);setProposal(null);setError('');
     }catch(reason){setError(failureText(reason, 'Your typing is kept; retry loading the saved words.'));}
     finally{setBusy(false);}
   }

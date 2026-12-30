@@ -47,7 +47,7 @@ export function planMobileStart({ reelUrl = REEL_DATA_URL, only = null, patch = 
     planDraftIds: ${JSON.stringify(items.map((item) => item.draftId))}, items: ${JSON.stringify(items)} };
   window.__generation = { id: "g-1", status: "generating", phase: "generating", mediaType: "video", generationMode: "text_to_video", durationSeconds: 8,
     createdAt: "2035-03-11T06:00:00Z", startedAt: "2035-03-11T06:00:30Z", completedAt: null, safeError: null, previewUrl: null };
-  const wordsFor = (item) => ({ id: item.draftId, version: item.contentVersion, fingerprint: "a".repeat(64), title: item.concept, caption: item.caption,
+  const wordsFor = (item) => ({ id: item.draftId, version: item.contentVersion, fingerprint: item.wordsFingerprint ?? "a".repeat(64), title: item.concept, caption: item.caption,
     mediaBrief: "Warm morning light.", description: item.description ?? "", script: item.script, channel: item.channel, reviewed: !item.wordsReviewPending,
     hasMedia: item.hasMedia, imageSupported: item.format === "post", credits: 5, remaining: 240, entitled: true });
   const realFetch = window.fetch.bind(window);
