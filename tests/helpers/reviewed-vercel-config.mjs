@@ -16,6 +16,7 @@ export const REVIEWED_CRONS = [
   { path: "/api/cron/trend-collection", schedule: "0 4 * * *" },
   { path: "/api/cron/linkedin-publish", schedule: "*/5 * * * *" },
   { path: "/api/cron/account-storage", schedule: "17 * * * *" },
+  { path: "/api/cron/creative-studio", schedule: "*/5 * * * *" },
 ];
 
 export const REVIEWED_BRANCH_OPT_OUTS = [
@@ -54,6 +55,7 @@ export const REVIEWED_BRANCH_OPT_OUTS = [
   "release/postonce-customer-activation",
   "development/phase-4-customer-experience",
   "arena/62570ccf-voom-real",
+  "release/studio-pilot",
 ];
 
 export function assertReviewedVercelConfig() {
