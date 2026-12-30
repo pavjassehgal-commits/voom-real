@@ -78,6 +78,16 @@ export const ADMIN_TEAM_SECTION = {
   action: "admin.team.view",
 } as const;
 
+/** Operators only, and only where the Studio is switched on. */
+export const ADMIN_STUDIO_SECTION = {
+  key: "studio",
+  href: "/admin/creative-studio",
+  label: "Creative Studio",
+  number: "08",
+  description: "Who can have MARA direct films, what they may cost, and the switch that stops them all.",
+  action: "admin.creative_studio.view",
+} as const;
+
 export function adminSection(key: AdminSectionKey): AdminSection {
   const section = ADMIN_SECTIONS.find((candidate) => candidate.key === key);
   if (!section) throw new Error(`unknown admin section ${key}`);

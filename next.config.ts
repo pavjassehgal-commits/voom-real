@@ -21,10 +21,18 @@ const securityHeaders = [
   },
 ];
 
+const PACKAGED_BROWSER = ["./node_modules/@sparticuz/chromium/bin/**"], FILM_ENGINE = ["./.studio-engine/**", "./lib/creative/studio/fonts/*.woff2"];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The headless browser for the website look (slice 7) ships its own binary: never bundled.
   serverExternalPackages: ["puppeteer-core", "@sparticuz/chromium"],
+  // Files read by path at run time, which the build can't see for itself.
+  outputFileTracingIncludes: {
+    "/api/cron/creative-studio": [...PACKAGED_BROWSER, ...FILM_ENGINE],
+    "/api/voom/films/*": [...PACKAGED_BROWSER, ...FILM_ENGINE],
+    // VOOM_WEBSITE_SCREENSHOT is off. Turning it on also needs "/app/onboarding": PACKAGED_BROWSER here.
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -3,7 +3,7 @@ import type { MediaConfig } from "./config";
 import { providerReportedCostUsd } from "@/lib/ai/reported-cost";
 import { openRouterDataPolicy } from "@/lib/ai/openrouter-privacy";
 import { parseProviderDiagnostic } from "./diagnostic";
-import { MediaError, type GeneratedMedia, type MediaAspectRatio, type MediaProvider } from "./types";
+import { MediaError, type GeneratedMedia, type ImageReference, type MediaAspectRatio, type MediaProvider } from "./types";
 
 export function createMediaProvider(config: MediaConfig): MediaProvider {
   if (config.provider === "gemini") return new GeminiMediaProvider(config);
@@ -25,7 +25,8 @@ class GeminiMediaProvider implements MediaProvider {
    * nothing downstream mislabels them. Voom still sniffs the real container from
    * the bytes before any of it is stored.
    */
-  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio }) {
+  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio; references?: ImageReference[] }) {
+    if (input.references?.length) throw new MediaError("unsupported_input");
     const body = await jsonRequest(`${this.config.baseUrl}/interactions`, {
       method: "POST",
       headers: { "x-goog-api-key": this.config.apiKey, "Content-Type": "application/json" },
@@ -58,7 +59,8 @@ class OpenAiMediaProvider implements MediaProvider {
   private readonly config: MediaConfig;
   constructor(config: MediaConfig) { this.config = config; }
 
-  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio }) {
+  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio; references?: ImageReference[] }) {
+    if (input.references?.length) throw new MediaError("unsupported_input");
     const size = input.aspectRatio === "1:1" ? "1024x1024" : input.aspectRatio === "16:9" ? "1536x1024" : "1024x1536";
     const body = await jsonRequest(`${this.config.baseUrl}/images/generations`, {
       method: "POST", headers: this.headers(), body: JSON.stringify({ model: this.config.imageModel, prompt: input.prompt, size, response_format: "b64_json" }),
@@ -101,7 +103,7 @@ class OpenRouterMediaProvider implements MediaProvider {
   private readonly config: MediaConfig;
   constructor(config: MediaConfig) { this.config = config; }
 
-  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio }) {
+  async generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio; references?: ImageReference[] }) {
     const body = await jsonRequest(`${this.config.baseUrl}/images`, {
       method: "POST",
       headers: {
@@ -119,6 +121,8 @@ class OpenRouterMediaProvider implements MediaProvider {
         // hardcoded.
         resolution: "2K",
         aspect_ratio: input.aspectRatio,
+        // Left out of the request entirely when there are none.
+        input_references: input.references?.length ? input.references.map(imageReference) : undefined,
         ...openRouterDataPolicy("image"),
       }),
     });
@@ -195,3 +199,7 @@ function findOpenRouterOutputImage(body: Record<string, unknown>) {
 
 function stringAt(body: Record<string, unknown>, key: string) { const value = body[key]; if (typeof value !== "string" || !value) throw new MediaError("malformed_response"); return value; }
 function findString(value: unknown, path: string[]): string | null { let current = value; for (const key of path) { if (!current || typeof current !== "object") return null; current = (current as Record<string, unknown>)[key]; } return typeof current === "string" ? current : null; }
+
+function imageReference({ bytes, mimeType }: ImageReference) {
+  return { type: "image_url", image_url: { url: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}` } };
+}

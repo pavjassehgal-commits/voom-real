@@ -41,6 +41,12 @@ export interface AiJsonSchemaSpec {
 
 export interface AiStructuredRequest<T> extends AiRequest {
   parse: (value: unknown) => T;
+  /**
+   * Receives what was written when the answer stopped at maxTokens. Some
+   * providers close the brackets of such an answer, so it can look complete.
+   * Omitted = the existing behaviour: nobody is told.
+   */
+  onCutOff?: (text: string) => T;
   /** Optional hard request cap. Omitted = the existing bounded retry policy. */
   maxAttempts?: number;
   /** Do not resubmit after transport/5xx failures whose provider outcome is unknown. */

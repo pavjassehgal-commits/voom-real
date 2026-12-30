@@ -125,10 +125,14 @@ test("every stored visual is signed in ONE batched storage round trip", async ()
 // 3. Duplicate reads within one request stay eliminated
 // ──────────────────────────────────────────────────────────────────────────
 
+// One model load is two snapshot reads: posts and Reels, and Stories, whose last
+// real statistics are older and must not be pushed past the row limit.
+const SNAPSHOT_READS_PER_MODEL = 2;
+
 test("Today's request reads the performance model exactly once", async () => {
   const { trace } = await measure(todayRequest);
   const counts = trace.counts();
-  assert.equal(counts["rest:instagram_performance_snapshots"] ?? 0, 1, "the performance model is read twice per request again");
+  assert.equal(counts["rest:instagram_performance_snapshots"] ?? 0, SNAPSHOT_READS_PER_MODEL, "the performance model is read twice per request again");
 });
 
 test("getOperatingData does not re-read the businesses row the layouts resolved", async () => {
@@ -301,9 +305,12 @@ test("Today derives from the one shared operating read", async () => {
 
 test("loadPerformanceReport itself stays parallel and dedupe-safe", async () => {
   const { trace } = await measure(async () => perfData.loadPerformanceReport(await createClient(), OWNER_A));
-  assert.equal(trace.ops.length, 3, "the report's three reads changed shape unexpectedly");
+  assert.equal(trace.ops.length, 4, "the report's four reads changed shape unexpectedly");
   assert.ok(trace.criticalPathRtts <= 2);
-  const snapshotOp = trace.ops.find((op) => op.label === "rest:instagram_performance_snapshots");
+  const snapshotOps = trace.ops.filter((op) => op.label === "rest:instagram_performance_snapshots");
+  assert.equal(snapshotOps.length, SNAPSHOT_READS_PER_MODEL);
+  assert.ok(overlaps(...snapshotOps), "the Story read must not wait for the other one");
+  const [snapshotOp] = snapshotOps;
   const publishedOp = trace.ops.find((op) => op.label === "rest:instagram_publish_queue");
   assert.ok(overlaps(snapshotOp, publishedOp), "independent performance reads stopped overlapping");
 });

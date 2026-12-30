@@ -129,6 +129,6 @@ test("every worker that hides its error now records it, and still answers the sa
     assert.doesNotMatch(source, /Response\.json\([^)]*\berror\.(message|stack)/, worker);
     return true;
   });
-  assert.equal(catches.length, 15);
+  assert.equal(catches.length, 16);
   assert.match(readFileSync(new URL("../utils/supabase/admin.ts", import.meta.url), "utf8"), /global: \{ fetch: observedDatabaseFetch \}/);
 });

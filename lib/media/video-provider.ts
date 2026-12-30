@@ -226,8 +226,8 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
       duration,
       resolution: this.config.resolution,
       aspect_ratio: input.aspectRatio,
-      // Voom has no safe audio attachment/mixing workflow in V1.
-      generate_audio: false,
+      // Silent unless a caller that can mix sound asks for it (the Studio only).
+      generate_audio: this.config.audio === true,
       ...openRouterDataPolicy("video"),
     };
 

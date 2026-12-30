@@ -34,8 +34,11 @@ export interface PendingMedia {
   providerJobId: string;
 }
 
+export interface ImageReference { bytes: Uint8Array; mimeType: string }
+
 export interface MediaProvider {
-  generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio }): Promise<GeneratedMedia>;
+  /** `references` are real photos the picture must stay true to. A provider that can't use them refuses. */
+  generateImage(input: { prompt: string; aspectRatio: MediaAspectRatio; references?: ImageReference[] }): Promise<GeneratedMedia>;
   generateVideo(input: { prompt: string; aspectRatio: MediaAspectRatio; durationSeconds: number }): Promise<GeneratedMedia | PendingMedia>;
   pollVideo(providerJobId: string): Promise<GeneratedMedia | PendingMedia>;
 }

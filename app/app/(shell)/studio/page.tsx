@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { MakeOnePost } from "@/components/voom/create/MakeOnePost";
+import { BTN } from "@/components/voom/redesign/ui";
+import { offersFilms } from "@/lib/creative/studio/customer-request";
 import { initialOneOffKind, unavailableOneOffChannel } from "@/lib/voom/create/one-off";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { createClient } from "@/utils/supabase/server";
@@ -21,5 +24,15 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
   const { data, error } = await db.from("youtube_connections").select("owner_user_id").eq("owner_user_id", user.id).maybeSingle();
   const youtube = !error && Boolean(data);
   const { kind } = await searchParams;
-  return <MakeOnePost youtube={youtube} initialKind={initialOneOffKind(kind, { youtube })} unavailable={unavailableOneOffChannel(kind, { youtube })} />;
+  const form = <MakeOnePost youtube={youtube} initialKind={initialOneOffKind(kind, { youtube })} unavailable={unavailableOneOffChannel(kind, { youtube })} />;
+  if (!(await offersFilms(user.id))) return form;
+  return (
+    <>
+      <p className="voom-card mx-auto mb-5 flex max-w-[720px] flex-wrap items-center gap-x-4 gap-y-2 p-4 text-[14.5px] text-text-2">
+        <span className="min-w-0 flex-1">Want more than one shot? MARA can direct a short film for your business.</span>
+        <Link href="/app/films" className={BTN.outline}>Make a film</Link>
+      </p>
+      {form}
+    </>
+  );
 }

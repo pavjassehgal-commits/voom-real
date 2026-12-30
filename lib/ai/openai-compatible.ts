@@ -8,7 +8,7 @@ import { openRouterDataPolicy } from "./openrouter-privacy";
 
 type ChatResponse = {
   id?: string;
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
@@ -172,6 +172,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     // Provider-side failures in a schema-requested call are transient: a fresh
     // sample can succeed. Legacy json_object calls keep transient = false.
     const transient = request.jsonSchema !== undefined;
+    if (request.onCutOff && body.choices?.[0]?.finish_reason === "length") return request.onCutOff(typeof content === "string" ? content : "");
     if (typeof content !== "string") {
       throw new AiError("malformed_response", "The AI provider returned no structured response.", undefined, transient, "structured_content_missing");
     }

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { requireAdminConsole } from "@/lib/admin/guards";
+import { studioAvailable } from "@/lib/creative/lab/access";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +13,5 @@ export const dynamic = "force-dynamic";
  */
 export default async function AdminConsoleLayout({ children }: { children: ReactNode }) {
   const session = await requireAdminConsole({ action: "admin.console.view" });
-  return <AdminShell viewer={{ role: session.role, mfaVerifiedAt: session.mfaVerifiedAt.toISOString() }}>{children}</AdminShell>;
+  return <AdminShell viewer={{ role: session.role, mfaVerifiedAt: session.mfaVerifiedAt.toISOString(), creativeStudio: studioAvailable() }}>{children}</AdminShell>;
 }

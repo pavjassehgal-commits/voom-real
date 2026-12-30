@@ -3,6 +3,7 @@ const baseline='f588ec15164b08ce866f9fc662842602da3909fe';
 // Files of the frozen set that a later, separately released change edited: the
 // exact reviewed bytes. Any further edit fails here until it is reviewed too.
 const REVIEWED_LATER={
+ 'lib/billing/credits.ts':'688437139e3d116133342ce8e97ae587a6c91348a30d36c140b2f352e91a1fbb', // adds a price for films; every existing price is unchanged
  // One-click unsubscribe headers; what is sent, to whom and when is unchanged.
  'lib/email/branded/dispatch.ts':'75fc69c8de9fddb03a4fe61d9d93734ddd6a29c49c643bac99bbefc241c9ef57',
  'lib/email/branded/unsubscribe.ts':'498b54f87c90738f432f1f88058dc719ad01d8197fe4b2763562ae766faaf433',
@@ -25,9 +26,9 @@ const REVIEWED_LATER={
   'lib/billing/ledger.ts':'748152fee8d2937e1b9860fb1aa2f209be215a8ff9c6724017c8baeaa4b7fac3', // weekly review, starter pictures and gifted credits
   'lib/billing/plans.ts':'8be953b76d0abd207e3f3e12fa9c4cc0117b112d494dd2bb1ca2cea469dee780', // starter Assisted and gifted-credit pictures on Free
   'lib/email/branded/types.ts':'a4bee78a90f1c84835b57c9fe24e67e2477f2250a94de1867ecf942f8f9dab35', // example address in a comment
-  'lib/instagram/publish-flow.ts':'3f4e8fdb7b3533080ffe9ac0a387fd5b308b85f8be4dc8173b58d07979f4cf13', // a lost write after publishing is confirmed, never resent (stress hardening); an unreadable connection is retried
+  'lib/instagram/publish-flow.ts':'6f45f2729dacfe58c6e2cc18f2c0fb2dcd304790fe2a276d9da3f8dc492402df', // says when a Studio film holds AI footage; a lost write after publishing is confirmed, never resent (stress hardening); an unreadable connection is retried
   'lib/instagram/publish-queue.ts':'230e6fbe370ba425dc1901ff02b83a3f33e1cb0cf16bfd3baa2c550ec8fc57e1', // an uncertain post keeps its container (stress hardening)
-  'lib/instagram/publish-worker.ts':'18526ba3ec5b10ec817eebc42693a8285315c35e283485057dceaa19d29cd449', // an uncertain post keeps its claim (stress hardening); an unreadable connection is retried
+  'lib/instagram/publish-worker.ts':'f27d274d97e6764297b2b44d2624806efaac9bc8ac6349de5afbef5a690cd995', // a test film is never published and a Studio film's AI footage is labelled; an uncertain post keeps its claim (stress hardening); an unreadable connection is retried
   'lib/tiktok/publish-flow.ts':'dbf9a6dd37014116b1461e39e960b27fd75bb56b1a216456dfdfd9f760076556', // the last failed try no longer promises another; an unreadable connection is retried
   'lib/tiktok/publish-worker.ts':'3dbeee530cb924e7cf7973e3259f2bf7f849bafd547aeaeed62bbdc4e50f7a6e', // a connection that can't be read is retried, never called missing
   'lib/youtube/publish-flow.ts':'df6f35ddc126ba606f6cb1ede84f604a3a77557517b97df4e935756221c073b4', // a connection that can't be read is retried, never called missing

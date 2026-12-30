@@ -36,7 +36,17 @@ export async function resolveBrowser(): Promise<{ executablePath: string; args: 
     if (candidate && existsSync(candidate)) return { executablePath: candidate, args: ["--disable-gpu", "--disable-dev-shm-usage", "--disable-extensions", "--no-first-run"] };
   }
   const chromium = (await import("@sparticuz/chromium")).default;
-  return { executablePath: await chromium.executablePath(), args: chromium.args };
+  return { executablePath: await unpackOnce(() => chromium.executablePath()), args: chromium.args };
+}
+
+/**
+ * The package answers "already there" while another request is still unpacking the
+ * browser, and starting a half-written file fails. So everyone on this server
+ * waits for the same unpacking. One that failed is tried again by the next.
+ */
+const UNPACKING = Symbol.for("voom.browser.unpacking");
+export function unpackOnce(unpack: () => Promise<string>, shared: { [UNPACKING]?: Promise<string> } = globalThis as never): Promise<string> {
+  return (shared[UNPACKING] ??= unpack().catch((reason) => { delete shared[UNPACKING]; throw reason; }));
 }
 
 export type Resolver = (host: string) => Promise<string[]>;

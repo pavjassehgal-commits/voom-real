@@ -32,6 +32,8 @@ const ACTIONS: Record<string, string> = {
   "admin.plans.view": "Viewed Plans & Credits",
   "admin.health.view": "Viewed System Health",
   "admin.team.view": "Viewed Admin Team",
+  "admin.creative_studio.view": "Opened the Creative Studio",
+  "admin.creative_studio.film": "Opened a Studio film",
   "admin.account.billing": "Plan or credit change",
   "admin.account.recover": "Closing a stuck job",
   "admin.invitation.issue": "Issued an invitation",
@@ -52,6 +54,19 @@ const ACTIONS: Record<string, string> = {
 const REQUESTS: Record<string, string> = {
   "admin.account.billing": "Asked for a plan or credit change",
   "admin.account.recover": "Asked to close a stuck job",
+  "admin.creative_studio.stop": "Asked to stop the Creative Studio",
+  "admin.creative_studio.restart": "Asked to start the Creative Studio again",
+  "admin.creative_studio.give_access": "Asked to give a customer films",
+  "admin.creative_studio.take_access": "Asked to switch films off for a customer",
+  "admin.creative_studio.open_budget": "Asked to open a budget for films",
+  "admin.creative_studio.close_budget": "Asked to close the budget for films",
+  "admin.creative_studio.start": "Asked to start a Studio film",
+  "admin.creative_studio.continue": "Asked to continue a Studio film",
+  "admin.creative_studio.resume": "Asked to film a Studio film's missing shots",
+  "admin.creative_studio.copy": "Asked to store a small copy of a Studio film for its final check",
+  "admin.creative_studio.hand_in": "Handed in a Studio film for its final check",
+  "admin.creative_studio.recut": "Asked for a new edit of a Studio film's clips",
+  "admin.creative_studio.approve": "Asked to approve a Studio plan for filming",
 };
 const RESULT: Record<string, { label: string; tone: Tone }> = {
   granted: { label: "Allowed", tone: "green" },

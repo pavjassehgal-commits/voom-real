@@ -36,7 +36,8 @@
       "feature/postonce-pilot-safeguards": false,
       "release/postonce-customer-activation": false,
       "development/phase-4-customer-experience": false,
-      "arena/62570ccf-voom-real": false
+      "arena/62570ccf-voom-real": false,
+      "release/studio-pilot": false
     }
   },
   "crons": [
@@ -59,6 +60,10 @@
     {
       "path": "/api/cron/account-storage",
       "schedule": "17 * * * *"
+    },
+    {
+      "path": "/api/cron/creative-studio",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

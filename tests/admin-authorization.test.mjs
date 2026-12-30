@@ -1019,7 +1019,7 @@ function adminRouteFiles() {
 test("every admin page and layout authorizes before rendering anything", () => {
   const files = adminRouteFiles().filter((file) => /\/(page|layout)\.tsx$/.test(file));
   const consoleFiles = files.filter((file) => file.includes("(console)"));
-  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 8, "six console sections, the account page and the operators-only team page");
+  assert.equal(consoleFiles.filter((file) => file.endsWith("page.tsx")).length, 10, "six console sections, the account page, and the operators-only team and Creative Studio pages");
   for (const file of files) {
     const src = readFileSync(path.join(ROOT, file), "utf8");
     const body = src.slice(src.indexOf("export default async function"));
@@ -1035,10 +1035,15 @@ test("every admin page and layout authorizes before rendering anything", () => {
     }
   }
   const sectionPages = consoleFiles.filter((file) => file.endsWith("page.tsx"));
-  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action|action: "admin\.(account|team)\.view"/)?.slice(1).find(Boolean));
-  assert.deepEqual(actions.sort(), ["account", "health", "mara", "overview", "plans", "publishing", "team", "users"], "each page audits its own section action");
+  const actions = sectionPages.map((file) => readFileSync(path.join(ROOT, file), "utf8").match(/adminSection\("([a-z]+)"\)\.action|action: "admin\.(account|team|creative_studio|creative_studio\.film)(?:\.view)?"/)?.slice(1).find(Boolean));
+  assert.deepEqual(actions.sort(), ["account", "creative_studio", "creative_studio.film", "health", "mara", "overview", "plans", "publishing", "team", "users"], "each page audits its own section action");
   const team = readFileSync(path.join(ROOT, consoleFiles.find((file) => file.endsWith("team/page.tsx"))), "utf8");
   assert.match(team, /await requireAdminConsole\(\{ action: "admin\.team\.view", operatorOnly: true \}\)/, "who the administrators are is for operators only");
+  for (const file of consoleFiles.filter((name) => /creative-studio.*page\.tsx$/.test(name))) {
+    const lab = readFileSync(path.join(ROOT, file), "utf8"), gate = file.includes("[productionId]") ? "!creativeLabAvailable()" : "!studioAvailable()"; // Staff films never exist in Production.
+    assert.match(lab, /await requireAdminConsole\(\{ action: "[a-z_.]+", operatorOnly: true/, `${file}: operators only`);
+    assert.ok(lab.indexOf(gate) > 0 && lab.indexOf(gate) < lab.search(/await (?:loadStudioHome|loadFilmView)\(|\{await loadStudioHome\(/), `${file}: absent unless switched on`);
+  }
 });
 
 test("every admin Server Action re-authorizes as its first step", () => {
@@ -1057,17 +1062,20 @@ test("every admin Server Action re-authorizes as its first step", () => {
       const [call] = fn.match(/requireAdminAction\(\{[^;]*\}\);/) ?? [""];
       assert.match(call, /operator: true/, `${file}: a change needs the operator role, not just console access`);
       assert.match(call, /metadata: \{ stage: "requested" \}/, `${file}: the attempt is recorded before anything changes`);
-      assert.ok(fn.indexOf("requireAdminAction(") < fn.indexOf("defaultOperationDeps("), `${file}: no database access before authorization`);
+      const access = file.includes("creative-studio") ? "defaultStudioDeps(" : "defaultOperationDeps(";
+      assert.ok(fn.includes(access) && fn.indexOf("requireAdminAction(") < fn.indexOf(access), `${file}: no database access before authorization`);
     }
   }
 });
 
-test("there are no admin route handlers, and the only actions are MFA and the operator's account changes", () => {
+test("there are no admin route handlers, and the only actions are MFA, the operator's account changes and the Creative Studio", () => {
   const files = adminRouteFiles();
   assert.deepEqual(files.filter((file) => /route\.ts$/.test(file)), [], "no /admin route handlers yet");
-  assert.deepEqual(files.filter((file) => /actions\.ts$/.test(file)), ["app/admin/(console)/users/[businessId]/actions.ts", "app/admin/mfa/actions.ts"], "no other action surface");
+  assert.deepEqual(files.filter((file) => /actions\.ts$/.test(file)), ["app/admin/(console)/creative-studio/actions.ts", "app/admin/(console)/users/[businessId]/actions.ts", "app/admin/mfa/actions.ts"], "no other action surface");
   const changes = readFileSync(path.join(ROOT, "app/admin/(console)/users/[businessId]/actions.ts"), "utf8");
   assert.deepEqual([...changes.matchAll(/export (?:async function|const) (\w+)/g)].map((match) => match[1]), ["changeAccountBilling", "recoverAccountJob"]);
+  const studio = readFileSync(path.join(ROOT, "app/admin/(console)/creative-studio/actions.ts"), "utf8");
+  assert.deepEqual([...studio.matchAll(/export (?:async function|const) (\w+)/g)].map((match) => match[1]), ["startFilm", "continueFilm", "approvePlan", "resumeFilm", "recutFilm", "copyFilm", "handInFilm", "stopStudio", "restartStudio", "giveFilms", "takeFilms", "openBudget", "closeBudget"]);
   for (const file of sourceFiles(path.join(ROOT, "components/admin"))) {
     const src = readFileSync(file, "utf8");
     assert.doesNotMatch(src, /\b(insert|update|upsert|delete)\(/, `${path.relative(ROOT, file)} contains no data mutation`);

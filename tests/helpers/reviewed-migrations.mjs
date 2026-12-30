@@ -127,6 +127,18 @@ export const REVIEWED_MIGRATIONS = {
   // Finding failed videos whose credits were not returned.
   "0125_failed_video_refund_sweep.sql": "26bd640ea6de05cd3bdae315a6de88f91f64e13e5b3d8344ca865335bf628bb6",
   "0126_legal_acceptances.sql": "b4cc3ec11dcb2ade1e7ecacc051b1cac4803abd1ef2a6d99ccb4fb496d57c95f",
+  // Creative Lab: staff only, staging only until separately approved.
+  "0127_creative_lab.sql": "fa847825fe6e9ceffb9475a462769aaa6ee88982ee97a109cb1ff9d019e50f94",
+  // Creative Studio: staff only, staging only until separately approved.
+  "0128_creative_studio.sql": "8d785c982402a1fff277c488fbda9922f2ea8c97bc6231d8072ddf9130408aa6",
+  "0129_creative_studio_edit.sql": "083f881f8de24e8d1422223ad6397dc18108357aa2779e321a7ac10095997141",
+  "0130_creative_studio_final.sql": "ea481764f9023d0f6d91f5398e5f5f595d4dc2cc9ec0f980947f037243213f29",
+  // Films for customers: staging only until separately approved.
+  "0131_creative_studio_customers.sql": "29241e51a8954f41c6bf8022aa43c0d1b4efcb10ffbc1fd6f1cd843977ff01c4",
+  // Who has films, the stop switch and settling of spending: staging only until separately approved.
+  "0132_creative_studio_control.sql": "87cbd825b77881904335cb67c2a3eb6bf38030f538328b286292f16dc5090f5a",
+  // Pilot: weekly limit, one customer at a time, budgets opened by an operator.
+  "0133_creative_studio_pilot.sql": "0942e3a97fdd671a1daf8cc92eb3178682ce8f84155e6be8557046c04b989b2d",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

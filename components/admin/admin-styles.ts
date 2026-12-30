@@ -268,6 +268,29 @@ export const ADMIN_CSS = `
 .voom-admin .adm-auth-foot { margin-top: 18px; text-align: center; font-size: 13px; color: var(--adm-ink-3); }
 .voom-admin .adm-auth-foot a { color: var(--adm-ink-2); }
 
+/* ── Creative Lab ───────────────────────────────────── */
+.voom-admin .adm-button--fit { width: auto; min-height: 44px; }
+.voom-admin .adm-button--quiet { background: var(--adm-surface-2); color: var(--adm-ink); }
+.voom-admin .adm-button--quiet:hover { background: var(--adm-line); }
+.voom-admin .adm-lab-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+.voom-admin .adm-lab-pair { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; align-items: start; }
+.voom-admin .adm-lab-pair > * { min-width: 0; }
+.voom-admin .adm-lab-side h4 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.voom-admin .adm-lab-media { display: block; width: 100%; max-height: 560px; object-fit: contain; border-radius: 12px; background: var(--adm-surface-2); }
+.voom-admin .adm-lab-nomedia { display: grid; place-items: center; min-height: 96px; padding: 16px; border-radius: 12px; background: var(--adm-surface-2); color: var(--adm-ink-2); font-size: 13.5px; text-align: center; }
+.voom-admin .adm-lab-copy { margin: 14px 0 0; font-size: 14.5px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.voom-admin .adm-lab-recipe { margin: 20px 0 10px; }
+.voom-admin .adm-lab-prompt { margin: 6px 0 14px; padding: 12px 14px; border-radius: 10px; background: var(--adm-surface-2); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.voom-admin .adm-lab-set { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+.voom-admin .adm-lab-set legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--adm-ink-2); }
+.voom-admin .adm-lab-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.voom-admin .adm-lab-choice { position: relative; }
+.voom-admin .adm-lab-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.voom-admin .adm-lab-choice span { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 13px; border-radius: 10px; background: var(--adm-surface-2); font-size: 13.5px; font-weight: 600; }
+.voom-admin .adm-lab-choice input:checked + span { background: var(--adm-violet); color: #fff; }
+.voom-admin .adm-lab-choice input:focus-visible + span { box-shadow: 0 0 0 3px var(--adm-violet-soft), inset 0 0 0 2px var(--adm-violet); }
+@media (max-width: 767px) { .voom-admin .adm-lab-pair { grid-template-columns: 1fr; } }
+
 /* ── Responsive ─────────────────────────────────────── */
 @media (max-width: 1023px) {
   .voom-admin .adm-layout { flex-direction: column; }

@@ -43,7 +43,7 @@ export interface FlowItem {
 
 export interface FlowPorts {
   /** Server-side re-resolution of the draft. */
-  loadDraft(ownerId: string, draftId: string): Promise<{ status: string; content: string; contentVersion?: number; publishAt?: string | null } | null>;
+  loadDraft(ownerId: string, draftId: string): Promise<{ status: string; content: string; contentVersion?: number; publishAt?: string | null; aiGenerated?: boolean } | null>;
   /**
    * Approval-integrity re-check (migration 0059): true only while the draft is
    * still approved at `contentVersion`. Called right before the container is
@@ -60,7 +60,7 @@ export interface FlowPorts {
   loadAsset(ownerId: string, draftId: string): Promise<{ storagePath: string; mimeType: string; status: string } | null>;
   /** Short-lived signed URL scoped to exactly that object. */
   signMediaUrl(storagePath: string): Promise<string | null>;
-  createContainer(input: { kind: PublishMediaKind; accessToken: string; igUserId: string; mediaUrl: string; caption: string; video: boolean }): Promise<string>;
+  createContainer(input: { kind: PublishMediaKind; accessToken: string; igUserId: string; mediaUrl: string; caption: string; video: boolean; aiGenerated?: boolean }): Promise<string>;
   containerStatus(accessToken: string, containerId: string): Promise<string>;
   publishContainer(input: { accessToken: string; igUserId: string; containerId: string }): Promise<string>;
   /** Read-only recovery for an ambiguous response. */
@@ -106,7 +106,7 @@ export async function runPublishFlow(item: FlowItem, ports: FlowPorts): Promise<
   // approve. Only the latter is terminal: an unreadable draft is retried, so
   // one transient database blip can never permanently kill an approved
   // schedule by branding it "not approved".
-  let draft: { status: string; content: string; contentVersion?: number; publishAt?: string | null } | null;
+  let draft: { status: string; content: string; contentVersion?: number; publishAt?: string | null; aiGenerated?: boolean } | null;
   try {
     draft = await ports.loadDraft(item.ownerUserId, item.draftId);
   } catch {
@@ -182,7 +182,7 @@ export async function runPublishFlow(item: FlowItem, ports: FlowPorts): Promise<
     if ("publishAt" in draft && automaticPublishExpired(draft.publishAt, endedAt())) return expire(item, ports, timeline, null);
     try {
       containerId = await ports.createContainer({
-        kind: item.mediaKind, accessToken: credentials.accessToken, igUserId: credentials.igUserId, mediaUrl, caption, video,
+        kind: item.mediaKind, accessToken: credentials.accessToken, igUserId: credentials.igUserId, mediaUrl, caption, video, ...(draft.aiGenerated ? { aiGenerated: true } : {}),
       });
     } catch {
       return fail(item, ports, timeline, endedAt, "container_failed");

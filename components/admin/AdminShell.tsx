@@ -8,6 +8,8 @@ export type AdminShellViewer = {
   role: string;
   /** ISO timestamp of the second-factor verification backing this session. */
   mfaVerifiedAt: string;
+  /** Whether the Creative Studio exists here at all. */
+  creativeStudio?: boolean;
 };
 
 export function formatUtc(iso: string) {
@@ -28,7 +30,7 @@ export function AdminShell({ viewer, children }: { viewer: AdminShellViewer; chi
             <span className="adm-wordmark">Voom</span>
             <span className="adm-brand-tag">Admin</span>
           </Link>
-          <AdminNav showTeam={viewer.role === "operator"} />
+          <AdminNav showTeam={viewer.role === "operator"} showStudio={viewer.role === "operator" && viewer.creativeStudio === true} />
           <div className="adm-sidebar-foot">
             <span className="adm-pill adm-pill--violet">
               <span className="adm-dot" aria-hidden="true" />

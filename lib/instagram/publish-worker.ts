@@ -176,14 +176,17 @@ export function buildPorts(
   const timeline = options.timeline;
   return {
     async loadDraft(ownerId, draftId) {
-      const { data } = await db.from("mara_drafts").select("status,content,content_version,approved_content_version,proposed_publish_at")
+      const { data } = await db.from("mara_drafts").select("status,content,content_version,approved_content_version,proposed_publish_at,content_meta")
         .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
       if (!data) return null;
       // An approval that does not cover the current version is no approval.
       const current = data.approved_content_version !== null && data.approved_content_version !== undefined
         && Number(data.approved_content_version) === Number(data.content_version);
+      const meta = (data.content_meta ?? {}) as { studioFilm?: unknown; aiGenerated?: unknown; testOnly?: unknown };
       return {
-        status: data.status === "approved" && !current ? "draft" : String(data.status ?? ""),
+        // A film made in a test run is never sent anywhere, whatever was approved.
+        status: (data.status === "approved" && !current) || meta.testOnly === true ? "draft" : String(data.status ?? ""),
+        ...(meta.studioFilm === true && meta.aiGenerated === true ? { aiGenerated: true } : {}),
         content: String(data.content ?? ""),
         contentVersion: Number(data.content_version),
         publishAt: data.proposed_publish_at ? String(data.proposed_publish_at) : null,
@@ -236,7 +239,7 @@ export function buildPorts(
         });
       }
       return input.kind === "reel"
-        ? client.createReelContainer({ accessToken: input.accessToken, igUserId: input.igUserId, videoUrl: input.mediaUrl, caption: input.caption })
+        ? client.createReelContainer({ accessToken: input.accessToken, igUserId: input.igUserId, videoUrl: input.mediaUrl, caption: input.caption, aiGenerated: input.aiGenerated })
         : client.createImageContainer({ accessToken: input.accessToken, igUserId: input.igUserId, imageUrl: input.mediaUrl, caption: input.caption });
     },
     async containerStatus(accessToken, containerId) {

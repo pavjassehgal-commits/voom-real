@@ -28,6 +28,10 @@ export const CREDIT_COSTS = {
   videoMin: 40,
   /** Cost per second beyond the default, if duration-based pricing is added later. */
   videoPerSecond: 5,
+  /** One whole film: directing, editing, sound, checks and corrections. For the pilot; the final price is not decided. */
+  film: 40,
+  /** Each new clip that has to be filmed for it. For the pilot; the final price is not decided. */
+  filmClip: 20,
 } as const;
 
 export interface CreditCostInput {
@@ -51,6 +55,11 @@ export function creditCostForMedia(input: CreditCostInput): number {
   // For now, any video up to 15s is flat 40 credits. This can be replaced with real settlement later.
   if (duration <= 0) return CREDIT_COSTS.videoMin;
   return CREDIT_COSTS.video;
+}
+
+/** A finished film. What it costs to make depends on how much has to be filmed, so the price does too. */
+export function creditCostForFilm(clips: number): number {
+  return CREDIT_COSTS.film + Math.max(0, Math.trunc(clips)) * CREDIT_COSTS.filmClip;
 }
 
 /** Human-readable cost label for UI: "5 credits" / "40 credits" */

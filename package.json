@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/build-studio-engine.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/build-studio-engine.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -28,12 +30,14 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
+    "@mediabunny/aac-encoder": "1.66.8",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.6",
+    "mediabunny": "1.66.8",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

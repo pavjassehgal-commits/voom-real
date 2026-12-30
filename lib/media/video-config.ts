@@ -31,6 +31,8 @@ export interface VideoConfig {
   resolution: string;
   /** Provider video duration; OpenRouter V1 defaults to six seconds. */
   durationSeconds: number | null;
+  /** Ask for the video's own sound (OpenRouter). Unset everywhere customers' videos are made, so those stay silent. */
+  audio?: boolean;
   /** True when this provider can animate a reference image (image-to-video). */
   supportsImageToVideo: boolean;
   /** True when this provider can generate video from a text prompt alone. */

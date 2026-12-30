@@ -204,12 +204,13 @@ export class InstagramClient {
   }
 
   /** Creates a REELS media container. Reels are video and transcode async. */
-  async createReelContainer(input: { accessToken: string; igUserId: string; videoUrl: string; caption: string; shareToFeed?: boolean }) {
+  async createReelContainer(input: { accessToken: string; igUserId: string; videoUrl: string; caption: string; shareToFeed?: boolean; /** Says so to Instagram, which labels it. Meta asks for this on realistic AI video. */ aiGenerated?: boolean }) {
     const body = new URLSearchParams({
       media_type: "REELS",
       video_url: input.videoUrl,
       caption: input.caption,
       share_to_feed: input.shareToFeed === false ? "false" : "true",
+      ...(input.aiGenerated ? { is_ai_generated: "true" } : {}),
       access_token: input.accessToken,
     });
     const value = await this.fetchJson(
