@@ -395,5 +395,5 @@ test("the Brand page's ready-made rules never block an ordinary film, and an own
   assert.deepEqual(director.truthProblems(plan, brief([...AVOID_RULES])), []);
   assert.deepEqual(director.truthProblems(plan, brief([...AVOID_RULES, "No mountains"])), ["It breaks the owner's rule: No mountains"]);
   const asked = (rules) => makers.shotPrompt(shot, brief(rules));
-  assert.doesNotMatch(asked([...AVOID_RULES]), /buy now|Never show/); assert.match(asked([...AVOID_RULES, "No gyms or athletes"]), /Never show: gyms or athletes\./);
+  assert.doesNotMatch(asked([...AVOID_RULES]), /buy now|Never show/); assert.match(asked([...AVOID_RULES, "No gyms or athletes"]), /Never show: No gyms or athletes\./);
 });
