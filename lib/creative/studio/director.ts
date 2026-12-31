@@ -340,9 +340,11 @@ export async function directStep(ai: Ai, brief: StudioBrief, wish: Wish, recent:
   const film = read.film, parsed = productionSchema.safeParse(film), rounds = state.rounds + 1;
   const problems = read.problems.length ? read.problems : parsed.success ? [...filmProblems(parsed.data, brief, recent, wish), ...(parsed.data.register === route.register ? [] : [`The chosen film is ${route.register}.`])] : parsed.error.issues.slice(0, 12).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
   // A plan that can't be filmed is worse than one with several smaller faults.
-  const weight = (item: { production: Production; problems: string[] }) => item.problems.length + (bindingProblems(item.production, brief).length + tooManyClips(item.production, wish).length) * 100;
+  const weight = (item: { production: Production; problems: string[] }) => item.problems.length + (bindingProblems(item.production, brief).length + tooManyClips(item.production, wish).length + dateProblems(item.production, brief).length) * 100;
   const best = parsed.success && !read.problems.length && (!state.best || weight({ production: parsed.data, problems }) < weight(state.best)) ? { production: parsed.data, problems } : state.best, done = (parsed.success && !problems.length) || rounds >= MAX_ROUNDS || last;
   if (done && !best) throw new DirectionError("film_unusable", problems);
+  // Words that are untrue on the day are never offered, however good the rest is.
+  if (done && dateProblems(best!.production, brief).length) throw new DirectionError("film_unusable", dateProblems(best!.production, brief));
   return { ...next, rounds, lastVersion: done ? null : film ?? state.lastVersion, problems, best, done, cut: null };
 }
 
@@ -365,7 +367,7 @@ export async function editStep(ai: Ai, brief: StudioBrief, wish: Wish, recent: r
   if (read.cut) return { ...state, rounds, cut: read.cut, problems: state.problems, done: Boolean(state.best && rounds >= MAX_EDITS && state.best.firm === 0), error: undefined, detail: undefined };
   const film = read.film, parsed = productionSchema.safeParse(typeof film === "object" && film !== null ? { ...film, shots: approved.shots, shape: approved.shape } : film), repeat = parsed.success ? repeatProblem(parsed.data, recent) : null;
   // What must never go out, and what a better cut would also put right.
-  const firm = parsed.success ? [...editProblems(parsed.data, brief, reviews), ...truthProblems({ ...parsed.data, shots: [] }, brief)] : [];
+  const firm = parsed.success ? [...editProblems(parsed.data, brief, reviews), ...truthProblems({ ...parsed.data, shots: [] }, brief), ...dateProblems({ ...parsed.data, shots: [] }, brief)] : [];
   const problems = read.problems.length ? read.problems : parsed.success
     ? [...firm, ...craftProblems(parsed.data, { ...material(brief), filmed: true }), ...compositionProblems(parsed.data, factsFrom({ ...ownReviews(brief), ...reviews }, brief.assets.productShape)), ...countProblems(parsed.data), ...(repeat ? [repeat] : [])]
     : parsed.error.issues.slice(0, 12).map((issue) => `${issue.path.join(".")}: ${issue.message}`);

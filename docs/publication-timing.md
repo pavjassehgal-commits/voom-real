@@ -9,7 +9,7 @@ MARA's words have to be true on the day a post goes out. `lib/voom/publication.t
 | Weekly Plan, new idea, campaigns written by MARA | One correction, then refused. A saved post stays as it was; a campaign action keeps its plain draft. |
 | Post and Story picture generation | One more answer is asked for, then refused before the picture is made. Credits go back. |
 | Quick video plan | Refused before the video is made. |
-| Creative Studio | Sent back to the director with the reason, like any other film problem. |
+| Creative Studio | Sent back to the director with the reason, for the plan and for every later cut. A plan still wrong after its last round is refused. The date is the one the post had when planning started. |
 | Automatic approval | Held for the owner's review. |
 | Moved posts, suggested words | The owner is told. Nothing is blocked or rewritten. |
 | Campaign posts the owner edits | A note is added to the reasons to look again. |
