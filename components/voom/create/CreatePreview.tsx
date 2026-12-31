@@ -136,12 +136,12 @@ export function PhoneFrame({ draft }: { draft: CreateDraft }) {
   return (
     <div className="mx-auto w-full max-w-[300px]">
       <div className="rounded-[40px] bg-[#16181f] p-3 shadow-[var(--shadow-lg)]">
-        <div className="relative flex aspect-[9/18] flex-col overflow-hidden rounded-[30px] bg-[linear-gradient(170deg,#c9c3ff,#a9d8f0)]">
+        <div className="group/phone relative flex aspect-[9/18] flex-col overflow-hidden rounded-[30px] bg-[linear-gradient(170deg,#c9c3ff,#a9d8f0)]">
           <div className="mx-auto mt-2 h-5 w-24 rounded-full bg-[#16181f]" aria-hidden="true" />
-          <div className={cx("relative mx-auto mt-6 w-full overflow-hidden bg-white/25", horizontal ? "aspect-video" : square ? "aspect-square" : "flex-1")}>
+          <div className={cx("relative mx-auto mt-6 w-full overflow-hidden", isVideo && draft.previewUrl ? "bg-[#15131c]" : "bg-white/25", horizontal ? "aspect-video" : square ? "aspect-square" : "flex-1")}>
             {draft.previewUrl ? (
               isVideo
-                ? <GlassVideo src={draft.previewUrl} wrapperClassName="!absolute inset-0" className="h-full w-full object-cover" muted aria-label="Stored video preview" />
+                ? <GlassVideo src={draft.previewUrl} wrapperClassName="!absolute inset-0" className={cx("h-full w-full", square ? "object-cover" : "object-contain")} preload="metadata" aria-label="Stored video preview" />
                 // eslint-disable-next-line @next/next/no-img-element -- short-lived signed preview URL
                 : <img src={draft.previewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
             ) : (
@@ -149,7 +149,8 @@ export function PhoneFrame({ draft }: { draft: CreateDraft }) {
             )}
           </div>
           {draft.kind !== "story" && (
-            <div className={cx("p-4 text-[12px] leading-snug text-white", !horizontal && !square && "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/45 to-transparent pt-10")}>
+            // Over a full-height video the caption sits above the controls, never takes a tap meant for them, and makes way for the film while it plays.
+            <div className={cx("p-4 text-[12px] leading-snug text-white", !horizontal && !square && "pointer-events-none absolute inset-x-0 bg-gradient-to-t from-black/45 to-transparent pt-10", !horizontal && !square && (isVideo && draft.previewUrl ? "bottom-[58px] pb-2 transition-opacity duration-200 group-has-[[data-playing]]/phone:opacity-0" : "bottom-0"))}>
               <p className="font-semibold">{draft.title || "Untitled"}</p>
               {(draft.caption || draft.description) && <p className="mt-1 line-clamp-3 text-white/85">{draft.caption || draft.description}</p>}
             </div>

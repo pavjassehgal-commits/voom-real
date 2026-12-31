@@ -207,7 +207,7 @@ export function ApprovalsBoard({ items, setItems, onDecision, drafts = {}, timeZ
         {!selectedDraft && typeof selected.new_value?.content === "string" && <p className="mt-1 text-[13px] text-text-3">The media preview isn’t available for this item — its post is outside the current plan horizon. The caption is shown below.</p>}
         {selectedDraft && <div className="mt-2 grid min-w-0 gap-4 sm:grid-cols-[150px_minmax(0,1fr)]">
           <div className="relative grid aspect-[4/5] place-items-center overflow-hidden rounded-[14px] bg-[linear-gradient(150deg,var(--brand-soft),var(--surface-3))] text-text-3">
-            {selectedDraft.mediaPreviewUrl ? (selectedDraft.mediaMimeType?.startsWith("video") ? <GlassVideo src={selectedDraft.mediaPreviewUrl} aria-label="Post video" preload="metadata" wrapperClassName="!absolute inset-0" className="h-full w-full object-cover" /> : <img src={selectedDraft.mediaPreviewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />)
+            {selectedDraft.mediaPreviewUrl ? (selectedDraft.mediaMimeType?.startsWith("video") ? <GlassVideo src={selectedDraft.mediaPreviewUrl} aria-label="Post video" preload="metadata" wrapperClassName="!absolute inset-0" className="h-full w-full object-contain" /> : <img src={selectedDraft.mediaPreviewUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />)
               : <span className="px-3 text-center text-[12px]">{selectedDraft.hasMedia ? "Media attached" : "Awaiting media"}</span>}
           </div>
           <div className="min-w-0 text-[13.5px] leading-relaxed text-text-2">
