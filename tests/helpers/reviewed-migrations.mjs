@@ -143,6 +143,8 @@ export const REVIEWED_MIGRATIONS = {
   "0135_creative_studio_switch_where.sql": "adce7dd56f04a9e1da31ec432d0a615b1e1a6d4e5e8b15a6bed9279c17fb252f",
   // Weeks customers asked for finish by themselves: not applied anywhere until separately approved.
   "0136_weekly_plan_requests.sql": "8bb021a423ed575c02775a3a735312589ee1dfdff5790c63e32dbc1fd3e8e4f8",
+  // Full-size Studio films go into planned posts: not applied anywhere until separately approved.
+  "0137_studio_film_size.sql": "9fb65b478cd97c65b23e4897dae057f9b5342ad0f90a80eb1f91d0c7c5e544a0",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

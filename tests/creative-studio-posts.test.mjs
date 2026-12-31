@@ -165,3 +165,27 @@ test("one film at a time across posts, a recovered film keeps its post, and undo
   const other = await createSupabaseLite(), read = (name) => readFileSync(new URL(`../supabase/${name}/0134_creative_studio_posts.sql`, import.meta.url), "utf8"), shape = async () => (await other.db.query("select string_agg(md5(pg_get_functiondef(p.oid)),',' order by p.proname) f,(select count(*)::int from information_schema.columns where table_name='creative_studio_productions') c,(select count(*)::int from pg_trigger where not tgisinternal) t from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f'")).rows[0];
   const now = await shape(); await other.db.exec(read("rollbacks")); const undone = await shape(); assert.equal(undone.c, now.c - 2); assert.equal(undone.t, now.t - 3); await other.db.exec(read("migrations")); assert.deepEqual(await shape(), now); await other.db.close();
 });
+
+// 31 December 2026: every stand-in film was small, so nobody saw that a real one was refused by the database.
+test("a film of a real size goes into every kind of post, and nothing else gets more room", async () => {
+  const size = async (path, bytes, { owner = A, post, origin = "uploaded_asset", type = "video/mp4" }) => q("insert into post_draft_assets(owner_user_id,draft_id,storage_path,display_name,mime_type,byte_size,origin,status) values($1,$2,$3,'x',$4,$5,$6,'uploaded')", [owner, post, path, type, bytes, origin]);
+  // Production's own ceiling for other files is 4 MiB.
+  const rule = async () => (await q("select conname,pg_get_constraintdef(oid) def from pg_constraint where conrelid='public.post_draft_assets'::regclass and contype='c' and pg_get_constraintdef(oid) like '%byte_size%'"))[0], installed = await rule();
+  await q(`alter table post_draft_assets drop constraint ${installed.conname}`); await q(`alter table post_draft_assets add constraint ${installed.conname} ${installed.def.replaceAll("20971520", "4194304")}`);
+  const big = { ...drawer(), render: async (production, _files, what) => { const seconds = language.duration(production), film = movie(seconds); return { ok: true, film: what === "full" ? Buffer.concat([film, new Uint8Array(18_498_891 - film.length)]) : film, sound: "aac", notes: [], seconds }; } };
+  for (const kind of ["reel", "story", "tiktok_video", "youtube_short"]) {
+    await db.exec("set session_replication_role=replica; delete from creative_studio_productions; set session_replication_role=origin");
+    const post = await planned_(kind), before = await draft(post), d = deps(A, { renderer: big }), id = await planFor(post, d); await approve(d, id); const done = await finish(id, d), now = await draft(post);
+    assert.equal(done.draft_id, post, kind); assert.equal((await q("select byte_size from post_draft_assets where draft_id=$1", [post]))[0].byte_size * 1, 18_498_891); assert.equal((await ledger(id)).status, "settled");
+    for (const kept of ["title", "content", "channel", "kind", "social_channel", "social_format", "media_brief"]) assert.deepEqual(now[kept], before[kept], kept); assert.equal(+new Date(now.proposed_publish_at), +new Date(before.proposed_publish_at)); assert.equal(now.status, "draft");
+  }
+  const post = await planned_("reel"), hex = "a".repeat(16), other = newId(), mine = `${A}/mara-generated-videos/${hex}-${other}.mp4`, refused = /post_draft_assets_byte_size_check/;
+  await assert.rejects(size(mine, 104_857_601, { post }), refused, "more than a film may be"); await assert.rejects(size(mine.replace(A, B), 9_000_000, { post }), refused, "someone else's folder");
+  await assert.rejects(size(`${A}/posts/${hex}-${other}.mp4`, 9_000_000, { post }), refused, "another folder"); await assert.rejects(size(mine, 9_000_000, { post, origin: "uploaded_existing" }), refused); await assert.rejects(size(mine, 9_000_000, { post, type: "image/png" }), refused);
+  await size(mine, 104_857_600, { post });
+  // Undone and put back, the rule reads exactly as before, and a film that is already in its post stays.
+  const run = (folder) => db.exec(readFileSync(new URL(`../supabase/${folder}/0137_studio_film_size.sql`, import.meta.url), "utf8")), now = await rule();
+  await run("migrations"); assert.deepEqual(await rule(), now, "a second time changes nothing"); await run("rollbacks"); const undone = await rule(); assert.doesNotMatch(undone.def, /104857600/); assert.match(undone.def, /NOT VALID$/); assert.equal(await asset(post), mine);
+  await run("migrations"); assert.match((await rule()).def, /104857600.*NOT VALID$/); await q("delete from post_draft_assets"); await run("rollbacks"); assert.doesNotMatch((await rule()).def, /104857600|NOT VALID/); await assert.rejects(size(mine, 9_000_000, { post }), refused);
+  await q(`alter table post_draft_assets drop constraint ${installed.conname}`); await q(`alter table post_draft_assets add constraint ${installed.conname} ${installed.def}`);
+});
