@@ -145,8 +145,6 @@ export interface PlanRequestProgress {
   retry: number;
   /** Dates whose answer was lost: never asked again by itself, so nothing is paid for twice. */
   unconfirmed: number;
-  /** Automation is paused, so background work waits. */
-  paused: boolean;
 }
 
 export async function loadPlanRequestProgress(admin: AdminClient, ownerId: string): Promise<PlanRequestProgress | null> {
@@ -154,7 +152,7 @@ export async function loadPlanRequestProgress(admin: AdminClient, ownerId: strin
     const { data, error } = await admin.rpc("plan_request_progress", { p_owner: ownerId });
     const value = data as Partial<PlanRequestProgress> | null;
     if (error || !value || ![value.remaining, value.retry, value.unconfirmed].every(Number.isSafeInteger)) return null;
-    return { remaining: value.remaining!, retry: value.retry!, unconfirmed: value.unconfirmed!, paused: value.paused === true };
+    return { remaining: value.remaining!, retry: value.retry!, unconfirmed: value.unconfirmed! };
   } catch {
     return null; // unknown is never shown as finished or failed
   }

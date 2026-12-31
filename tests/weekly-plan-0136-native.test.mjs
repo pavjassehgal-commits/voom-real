@@ -80,6 +80,6 @@ test("eight racing workers, four customers, random refusals: every date asked an
   assert.equal(answered.length, 28); assert.equal(new Set(answered).size, 28, "no date was paid for twice");
   for (const c of customers) {
     assert.equal(await one(root, "select count(distinct source_plan_item_key)::int from mara_drafts where owner_user_id=$1 and status='draft'", [c.owner]), 7);
-    assert.deepEqual(await one(root, "select plan_request_progress($1)", [c.owner]), { remaining: 0, retry: 0, unconfirmed: 0, paused: false });
+    assert.deepEqual(await one(root, "select plan_request_progress($1)", [c.owner]), { remaining: 0, retry: 0, unconfirmed: 0 });
   }
 });

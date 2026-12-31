@@ -173,7 +173,7 @@ export function PlanWorkspace({
 
   // MARA finishes a requested week by herself; follow along while this tab is open.
   const planning = snapshot.planning;
-  const planningNow = Boolean(planning && planning.remaining > 0 && !planning.paused);
+  const planningNow = Boolean(planning && planning.remaining > 0);
   useEffect(() => {
     if (!planningNow || busy) return;
     const timer = setInterval(() => { if (document.visibilityState === "visible") void reader.refresh(true); }, 15_000);
@@ -525,12 +525,9 @@ function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {
 /** The truthful middle of a requested week: what is saved, and what MARA is still writing. */
 export function PlanningProgress({ planning, ready }: { planning: PlanRequestProgress; ready: number }) {
   const total = ready + planning.remaining;
-  const left = planning.remaining === 1 ? "1 post" : `${planning.remaining} posts`;
   return <div role="status" data-planning-progress="" className="mb-4 rounded-2xl border border-line bg-surface px-4 py-3 text-[14px] text-text-2">
-    <p className="font-semibold text-text">{planning.paused ? "Your week is on hold" : "MARA is planning your week"}</p>
-    <p className="mt-0.5">{planning.paused
-      ? <>{left} still to write. Automation is paused, so MARA is waiting. <Link href="/app/automations" className="font-semibold underline">Review automation</Link></>
-      : <>{ready} of {total} posts ready. The rest usually take a few minutes, longer when MARA is busy. You can leave this page.</>}</p>
+    <p className="font-semibold text-text">MARA is planning your week</p>
+    <p className="mt-0.5">{ready} of {total} posts ready. The rest usually take a few minutes, longer when MARA is busy. You can leave this page.</p>
     <div role="progressbar" aria-label="Posts ready" aria-valuemin={0} aria-valuemax={total} aria-valuenow={ready} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
       <span className="block h-full rounded-full bg-brand transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${(ready / total) * 100}%` }} />
     </div>

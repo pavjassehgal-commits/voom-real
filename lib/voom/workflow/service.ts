@@ -128,7 +128,8 @@ export interface WorkflowRunInput {
   /**
    * Finishes a week the customer already asked for (migration 0136). Whatever
    * their plan or mode, it writes text drafts only: it is never scheduled
-   * planning, and never makes media, approves, schedules or publishes.
+   * planning, and never makes media, approves, schedules or publishes. A pause
+   * stops automation, not the week the customer asked for.
    */
   finishingRequest?: boolean;
   /** See RollingPlanInput.creatableDates. Replenish derives it when omitted. */
@@ -218,7 +219,7 @@ export async function runOwnerWorkflow(admin: AdminClient, request: WorkflowRunI
   // or a forged/stale value runs as Manual (or Assisted for Autopilot on Pro).
   const mode = effectiveAutomationMode(business.automation_level, planId, planId === "free" && business.automation_level === "assisted" ? (await loadStarterCreditState(admin,input.ownerId)).eligible : false);
   const trigger: WorkflowTrigger = input.trigger === "replenish" ? "replenish" : "scheduled";
-  if ((trigger === "scheduled" || input.finishingRequest) && (business as { automation_paused_at?: string | null }).automation_paused_at) {
+  if (trigger === "scheduled" && (business as { automation_paused_at?: string | null }).automation_paused_at) {
     throw new Error("automation_paused");
   }
   // Manual and unconfirmed legacy answers have no standing authorization.
@@ -798,12 +799,6 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // downgrade or mode change mid-run stops them. An explicit Replenish is
       // the owner's own request; its paid media and approvals re-check at
       // their own boundaries.
-      if (context.finishingRequest) {
-        const { data, error } = await admin.from("businesses").select("automation_paused_at").eq("owner_user_id", context.ownerId).maybeSingle();
-        if (error || !data) throw new Error("automation_state_unavailable");
-        if (data.automation_paused_at) throw new Error("automation_paused");
-        return;
-      }
       if (context.trigger !== "scheduled") return;
       await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode, true);
     },

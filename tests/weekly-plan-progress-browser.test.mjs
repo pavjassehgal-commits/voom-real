@@ -15,7 +15,7 @@ const facts = `({progress:document.querySelector('[data-planning-progress]')?.in
   writes:window.__calls.filter(c=>c.method!=='GET').map(c=>c.path)})`;
 
 test("a week being finished shows progress on phone and desktop, then settles by itself", async (t) => {
-  const busy = { remaining: 5, retry: 0, unconfirmed: 0, paused: false };
+  const busy = { remaining: 5, retry: 0, unconfirmed: 0 };
   // A press whose answer is an error, or never arrives, while the server is in fact still working.
   const press = `const post=window.fetch;window.fetch=async(i,init={})=>{if((init.method||'GET')==='POST'&&String(i)==='/api/plan'){window.__calls.push({method:'POST',path:'/api/plan'});window.__snapshot={...window.__snapshot,planning:${JSON.stringify(busy)}};throw new TypeError('connection lost');}return post(i,init);};`;
   let results;
@@ -23,9 +23,8 @@ test("a week being finished shows progress on phone and desktop, then settles by
     results = await measureRenderedPages([
       { name: "phone", width: 390, height: 844, mobile: true, onDocumentStart: start(busy), evaluate: `(async()=>{${ready}return ${facts}})()`, ...(shots ? { screenshot: `${shots}/plan-progress-phone.png` } : {}) },
       { name: "desktop", width: 1280, height: 900, onDocumentStart: start(busy), evaluate: `(async()=>{${ready}return ${facts}})()`, ...(shots ? { screenshot: `${shots}/plan-progress-desktop.png` } : {}) },
-      { name: "paused", width: 390, height: 844, mobile: true, onDocumentStart: start({ ...busy, paused: true }), evaluate: `(async()=>{${ready}return ${facts}})()` },
-      { name: "unconfirmed", width: 390, height: 844, mobile: true, onDocumentStart: start({ remaining: 0, retry: 0, unconfirmed: 1, paused: false }), evaluate: `(async()=>{${ready}return ${facts}})()` },
-      { name: "retry", width: 390, height: 844, mobile: true, onDocumentStart: start({ remaining: 0, retry: 2, unconfirmed: 0, paused: false }), evaluate: `(async()=>{${ready}return ${facts}})()` },
+      { name: "unconfirmed", width: 390, height: 844, mobile: true, onDocumentStart: start({ remaining: 0, retry: 0, unconfirmed: 1 }), evaluate: `(async()=>{${ready}return ${facts}})()` },
+      { name: "retry", width: 390, height: 844, mobile: true, onDocumentStart: start({ remaining: 0, retry: 2, unconfirmed: 0 }), evaluate: `(async()=>{${ready}return ${facts}})()` },
       { name: "lost press", width: 390, height: 844, mobile: true, onDocumentStart: start(null, press), evaluate: `(async()=>{${ready}(await __wait(()=>{const b=document.querySelector('[data-plan-primary]');return b&&!b.disabled&&/Replenish/.test(b.innerText)&&b},'no button')).click();await __wait(()=>document.querySelector('[data-planning-progress]'),'no progress');return ${facts}})()` },
       { name: "finishes", width: 390, height: 844, mobile: true, onDocumentStart: `const every=window.setInterval.bind(window);window.setInterval=(f,ms,...a)=>every(f,ms===15000?60:ms,...a);${start({ ...busy, remaining: 1 })}`,
         evaluate: `(async()=>{${ready}const {planning,...rest}=window.__snapshot;window.__snapshot=rest;await __wait(()=>!document.querySelector('[data-planning-progress]'),'progress stayed');return ${facts}})()` },
@@ -45,7 +44,6 @@ test("a week being finished shows progress on phone and desktop, then settles by
     assert.equal(by[name].bar, "2"); assert.deepEqual(by[name].alerts, [], name); assert.doesNotMatch(by[name].primary, /Replenish|Build/, name);
   }
   assert.deepEqual(by.phone.writes, []); assert.deepEqual(by["lost press"].writes, ["/api/plan"]);
-  assert.match(by.paused.progress, /on hold/); assert.match(by.paused.progress, /Automation is paused/);
   assert.match(by.unconfirmed.unconfirmed, /doesn’t ask twice/); assert.equal(by.unconfirmed.progress, null);
   assert.match(by.retry.primary, /Retry unplanned dates/);
   assert.equal(by.finishes.progress, null); assert.deepEqual(by.finishes.writes, []);

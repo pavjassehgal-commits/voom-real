@@ -83,7 +83,7 @@ test("a Free account's week finishes by itself after the speed limit, keeping th
   assert.equal(first.created, 2); assert.equal(first.mode, "manual", "no automatic planning on this account");
   const kept = await posts(owner);
   const snapshot = marketingPlanSnapshot(await loadWorkflowSnapshot(admin, owner));
-  assert.deepEqual(snapshot.planning, { remaining: 5, retry: 0, unconfirmed: 0, paused: false });
+  assert.deepEqual(snapshot.planning, { remaining: 5, retry: 0, unconfirmed: 0 });
   const outcome = planReplenishOutcome(first, snapshot);
   assert.equal(outcome.state, "in_progress"); assert.equal(outcome.remaining, 5); assert.equal(outcome.added, 2);
 
@@ -170,7 +170,7 @@ test("a crash loses nothing: untouched dates resume, a paid answer is reused, a 
   const result = await worker(280_000);
   assert.equal(result.added, 5); await assertOnePerDate(owner, 6); await assertTextOnly(owner);
   assert.equal(calls, 7, "every date was asked for once");
-  assert.deepEqual((await loadWorkflowSnapshot(admin, owner)).planning, { remaining: 0, retry: 0, unconfirmed: 1, paused: false });
+  assert.deepEqual((await loadWorkflowSnapshot(admin, owner)).planning, { remaining: 0, retry: 0, unconfirmed: 1 });
   // The first worker wakes up late: it is fenced out and cannot add a second post.
   die(new AiError("unavailable", "late", undefined, true, "transport")); await crashed;
   await assertOnePerDate(owner, 6);
@@ -195,7 +195,7 @@ test("provider failures end truthfully: bad answers stop after three, a lost ans
   script = () => new AiError("malformed_response", "bad", undefined, false, "structured_schema_validation");
   await press(owner); await worker(1_000_000);
   assert.equal(calls, 3, "three attempts at most");
-  assert.deepEqual(await loadPlanRequestProgress(admin, owner), { remaining: 0, retry: 1, unconfirmed: 0, paused: false });
+  assert.deepEqual(await loadPlanRequestProgress(admin, owner), { remaining: 0, retry: 1, unconfirmed: 0 });
   // The customer asks again, explicitly.
   await admin.rpc("retry_exhausted_plan_slots", { p_owner: owner }); script = () => "ok";
   await press(owner); await assertOnePerDate(owner, 1);
@@ -204,7 +204,7 @@ test("provider failures end truthfully: bad answers stop after three, a lost ans
   calls = 0; script = () => new AiError("unavailable", "lost", undefined, true, "transport");
   await press(lost); await worker(1_000_000);
   assert.equal(calls, 1, "a lost answer is never asked for again by itself");
-  assert.deepEqual(await loadPlanRequestProgress(admin, lost), { remaining: 0, retry: 0, unconfirmed: 1, paused: false });
+  assert.deepEqual(await loadPlanRequestProgress(admin, lost), { remaining: 0, retry: 0, unconfirmed: 1 });
   const failed = planReplenishOutcome(await press(lost), await loadWorkflowSnapshot(admin, lost));
   assert.equal(failed.state, "failed"); assert.equal(calls, 1);
 
@@ -219,19 +219,26 @@ test("provider failures end truthfully: bad answers stop after three, a lost ans
   assert.equal(tries, 1, "a fault that repeats is not hammered"); assert.equal(idle.failed, 1);
 });
 
-test("pause, a changed mind and a removed channel are all respected", async () => {
+test("a paused account still gets the week it asked for and nothing else; a changed mind and a removed channel are respected", async () => {
   const owner = await customer();
   script = (n) => n > 2 ? limited(20) : "ok";
   await press(owner);
   await q("update businesses set automation_paused_at=now() where owner_user_id=$1", [owner]);
-  await pass(120_000); script = () => "ok"; const spent = calls;
-  await worker(200_000);
-  assert.equal(calls, spent); assert.deepEqual((await loadWorkflowSnapshot(admin, owner)).planning, { remaining: 5, retry: 0, unconfirmed: 0, paused: true });
-  await q("update businesses set automation_paused_at=null where owner_user_id=$1", [owner]);
+  const pausedAt = await q("select automation_paused_at from businesses where owner_user_id=$1", [owner]);
+  script = () => "ok"; assert.equal((await worker(200_000)).added, 5);
+  await assertOnePerDate(owner, 7); await assertTextOnly(owner);
+  assert.deepEqual(await q("select automation_paused_at from businesses where owner_user_id=$1", [owner]), pausedAt, "still paused");
+  await assert.rejects(run(admin, { ownerId: owner, trigger: "scheduled" }), /automation_paused/, "automation itself stays off");
+
+  // Pressing while already paused works the same way.
+  const changed = await customer();
+  await q("update businesses set automation_paused_at=now() where owner_user_id=$1", [changed]);
+  calls = 0; script = (n) => n > 2 ? limited(20) : "ok";
+  await press(changed); await pass(120_000); script = () => "ok"; const spent = calls;
   // Fewer posts a week: dates that were waiting for the old rhythm are dropped.
-  await press(owner, { cadence: "weekly" }); await worker(200_000);
-  assert.equal(calls, spent); assert.equal((await posts(owner)).length, 2);
-  assert.equal(await loadPlanRequestProgress(admin, owner).then((p) => p.remaining), 0);
+  await press(changed, { cadence: "weekly" }); await worker(200_000);
+  assert.equal(calls, spent); assert.equal((await posts(changed)).length, 2);
+  assert.equal(await loadPlanRequestProgress(admin, changed).then((p) => p.remaining), 0);
 
   const other = await customer();
   calls = 0; script = (n) => n > 1 ? limited(20) : "ok";

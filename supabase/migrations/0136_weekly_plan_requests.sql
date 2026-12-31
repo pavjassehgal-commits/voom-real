@@ -5,7 +5,8 @@
 -- planning, so everyone else's week stayed half empty.
 --
 -- `requested_at` marks a date the CUSTOMER asked for (Build / Replenish). Only
--- these dates are finished in the background, and only as text drafts: the mark
+-- these dates are finished in the background, even while automation is paused
+-- (the customer asked for them), and only as text drafts: the mark
 -- never authorizes scheduled planning, pictures, videos, approval or publishing.
 begin;
 
@@ -168,7 +169,7 @@ end $$;
 
 -- Requested dates that still have no post, with the moment each may be tried.
 create function public.requested_plan_slot_state()
-returns table(owner_user_id uuid,plan_id uuid,slot_key text,due_at timestamptz,paused boolean,needs text)
+returns table(owner_user_id uuid,plan_id uuid,slot_key text,due_at timestamptz,needs text)
 language sql stable security definer set search_path='' as $$
   select a.owner_user_id,a.plan_id,a.slot_key,
     greatest(
@@ -178,7 +179,6 @@ language sql stable security definer set search_path='' as $$
       (select l.leased_until from public.plan_slot_generation_leases l where l.owner_user_id=a.owner_user_id and l.plan_id=a.plan_id and l.slot_key=a.slot_key),
       case when a.state<>'ready' then (select max(w.retry_at) from public.plan_slot_generation_attempts w where w.owner_user_id=a.owner_user_id and w.state='retry_wait') end,
       case when a.state<>'ready' then (select c.until from public.plan_provider_cooldown c) end),
-    b.automation_paused_at is not null,
     -- 'retry': the customer may ask again. 'unconfirmed': the answer was lost and may have been paid for.
     case when a.state='exhausted' then 'retry'
       when a.state='uncertain' or (a.state='submitting' and not exists(select 1 from public.plan_slot_generation_leases l
@@ -193,21 +193,19 @@ language sql stable security definer set search_path='' as $$
 $$;
 
 -- The next date of each customer, so one long week never holds up the others.
--- A pause stops background work, including work that was asked for.
 create function public.next_requested_plan_slots(p_limit integer default 50)
 returns table(owner_user_id uuid,plan_id uuid,slot_key text,wait_ms bigint)
 language sql stable security definer set search_path='' as $$
   select x.owner_user_id,x.plan_id,x.slot_key,greatest(0,ceil(extract(epoch from x.due_at-clock_timestamp())*1000))::bigint
   from (select s.*,row_number() over(partition by s.owner_user_id order by s.due_at,s.slot_key) n
-    from public.requested_plan_slot_state() s where not s.paused and s.needs is null) x
+    from public.requested_plan_slot_state() s where s.needs is null) x
   where x.n=1 order by x.due_at,x.owner_user_id limit least(greatest(coalesce(p_limit,50),1),100);
 $$;
 
 create function public.plan_request_progress(p_owner uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
   select jsonb_build_object('remaining',count(*) filter(where s.needs is null),'retry',count(*) filter(where s.needs='retry'),
-    'unconfirmed',count(*) filter(where s.needs='unconfirmed'),
-    'paused',coalesce(bool_or(s.paused),false))
+    'unconfirmed',count(*) filter(where s.needs='unconfirmed'))
   from public.requested_plan_slot_state() s where s.owner_user_id=p_owner;
 $$;
 
