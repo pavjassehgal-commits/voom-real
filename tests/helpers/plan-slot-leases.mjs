@@ -13,6 +13,9 @@ export function planSlotLeaseRpc(leases = new Map(), now = () => Date.now()) {
   const attempts = new Map();
   return function handle(name, args = {}) {
     const key = `${args.p_owner_user_id ?? args.p_owner}|${args.p_plan_id ?? args.p_plan}|${args.p_slot_key ?? args.p_slot}`;
+    // Migration 0136, exercised for real in tests/weekly-plan-resume.test.mjs.
+    if (name === "save_requested_plan_slots") return { data: args.p_slots.length, error: null };
+    if (name === "waiting_requested_plan_slots") return { data: [], error: null };
     if (name === "test_retire_ready_slot") {
       if (["ready", "done"].includes(attempts.get(key)?.state)) attempts.delete(key);
       return { data: true, error: null };

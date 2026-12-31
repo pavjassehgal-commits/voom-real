@@ -133,6 +133,10 @@ export interface RollingPlanPorts {
    * immediately before a generation and before a draft write. Throws to stop.
    */
   assertStillAuthorized?(): Promise<void>;
+  /** Remembers the dates an explicit request still has to fill, before any AI request. */
+  queueRequestedSlots?(planId: string, slotKeys: string[]): Promise<void>;
+  /** Requested dates still waiting for a post; they keep the channel they were given. */
+  waitingSlotKeys?(planId: string): Promise<string[]>;
   /** Read current channel authorization before creating a paid attempt. */
   assertSlotAllowed?(slot: PlanSlot): Promise<void>;
 }
@@ -200,6 +204,8 @@ export interface RollingPlanInput {
   stage?: WorkflowStage;
   /** Manual only plans on an explicit owner Replenish, and then planning-only. */
   trigger?: WorkflowTrigger;
+  /** Background work finishing an earlier explicit request; it asks for nothing new. */
+  finishingRequest?: boolean;
 }
 
 /**
@@ -391,11 +397,19 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
   const existingItems = reconciliation.detachDraftIds.length
     ? await ports.listItems(planId)
     : initialItems;
+  // A date still waiting keeps its identity, so no later run can give the same
+  // date a second post on another channel.
+  const filledDates = new Set(existingItems.map((item) => parseWorkflowSlotIdentity(item.slotKey)?.date));
+  const waiting = (await ports.waitingSlotKeys?.(planId) ?? []).flatMap((slotKey): ExistingPlanAssignment[] => {
+    const identity = parseWorkflowSlotIdentity(slotKey);
+    return identity?.channel && identity.format && !filledDates.has(identity.date)
+      ? [{ slotKey, channel: identity.channel, format: identity.format, status: "draft" }] : [];
+  });
   const slots = buildSlots({
     ...input,
     selectedChannels,
     retainedChannels,
-    existingAssignments: existingItems,
+    existingAssignments: [...existingItems, ...waiting],
     channelCoverage: input.channelCoverage,
   });
   const workDateSet = input.targetDates === undefined
@@ -417,6 +431,10 @@ export async function ensureRollingPlan(ports: RollingPlanPorts, input: RollingP
       itemsForPlan.set(existingItem.slotKey, existingItem);
       summaryByKey.set(existingItem.slotKey, summaryItem(existingItem, input.timeZone, false));
     }
+  }
+
+  if (trigger === "replenish" && !input.finishingRequest) {
+    await ports.queueRequestedSlots?.(planId, workSlots.filter((slot) => !existingByKey.has(slot.slotKey)).map((slot) => slot.slotKey));
   }
 
   let stopped: string | null = null;

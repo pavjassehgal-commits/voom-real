@@ -34,6 +34,7 @@ test('durable slot attempts fence workers, persist cooldown and output, and neve
   assert.equal((await begin('slot-a',early)).state,'retry_wait');
   await release('slot-a',early);
   await db.query("update public.plan_slot_generation_attempts set retry_at=now()-interval '1 second' where state='retry_wait'");
+  await db.query("update public.plan_provider_cooldown set until=now()-interval '1 second'"); // the shared wait ends too (0136)
   const due = (await db.query('select * from public.due_plan_slot_attempts(100)')).rows;
   assert.ok(due.some((row) => row.slot_key === todaySlot && row.resume_stage === 'planning_only'));
   assert.ok(due.every((row) => row.owner_user_id === OWNER && row.plan_id === plan));

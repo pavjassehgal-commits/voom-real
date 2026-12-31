@@ -5,6 +5,8 @@ import type { WorkflowSnapshot } from "@/lib/voom/workflow/read";
 
 export type PlanReplenishState =
   | "added"
+  /** Some posts are saved and MARA is finishing the rest by herself. */
+  | "in_progress"
   | "already_up_to_date"
   | "no_supported_social_channels_selected"
   | "no_connected_social_channels"
@@ -17,6 +19,8 @@ export interface PlanReplenishOutcome {
   horizonEnd: string | null;
   /** Server-authored labels for only the rows durably added by this run. */
   addedChannelFormats: string[];
+  /** Dates still being written; only with "in_progress". */
+  remaining?: number;
 }
 
 /**
@@ -83,7 +87,7 @@ export function failedPlanReplenishOutcome(
  */
 export function planReplenishOutcome(
   run: RollingPlanResult,
-  snapshot: Pick<WorkflowSnapshot, "today" | "planValidUntil">,
+  snapshot: Pick<WorkflowSnapshot, "today" | "planValidUntil" | "planning">,
 ): PlanReplenishOutcome {
   const horizonStart = run.plan?.validFrom ?? snapshot.today;
   const horizonEnd = run.plan?.validUntil ?? snapshot.planValidUntil;
@@ -106,6 +110,9 @@ export function planReplenishOutcome(
     || !run.plan
     || run.created !== createdItems.length
     || run.created + run.reused !== run.slots;
+  if (incompletePersistence && snapshot.planning && snapshot.planning.remaining > 0) {
+    return { state: "in_progress", added: run.created, remaining: snapshot.planning.remaining, horizonStart, horizonEnd, addedChannelFormats: [] };
+  }
   if (incompletePersistence) {
     return {
       state: "failed",

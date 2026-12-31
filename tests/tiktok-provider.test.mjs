@@ -2612,5 +2612,6 @@ test("rolling-plan channel assignment stays server-owned: only the reviewed migr
     "0063_native_plan_video_generation.sql",
     "0110_plan_slot_attempts.sql",
     "0115_plan_slot_definite_recovery.sql",
+    "0136_weekly_plan_requests.sql",
   ], "no other migration is coupled to slot assignment");
 });

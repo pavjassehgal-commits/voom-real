@@ -1748,7 +1748,8 @@ async function raceFixture() {
   const memoryRpc = admin.rpc;
   admin.rpc = async (name, args) => {
     if (CREDIT_READ_RPCS.has(name)) return memoryRpc(name, args);
-    if (!LEASE_RPCS.has(name)) return { data: null, error: { message: "RPC not configured in this test" } };
+    if (name === "waiting_requested_plan_slots") return { data: (await db.query(`select * from public.${name}($1,$2) x`, [args.p_owner, args.p_plan])).rows.map((row) => row.x), error: null };
+    if (!LEASE_RPCS.has(name) && name !== "save_requested_plan_slots") return { data: null, error: { message: "RPC not configured in this test" } };
     if (name === "mark_plan_slot_persisted") await mirrorDraft(args.p_slot);
     const params = Object.values(args);
     const placeholders = Object.keys(args).map((key, index) => `${key} => $${index + 1}`).join(", ");

@@ -125,6 +125,12 @@ export interface WorkflowRunInput {
   targetDates?: string[];
   /** Resume only these durable slot identities, not a reassigned channel. */
   targetSlotKeys?: string[];
+  /**
+   * Finishes a week the customer already asked for (migration 0136). Whatever
+   * their plan or mode, it writes text drafts only: it is never scheduled
+   * planning, and never makes media, approves, schedules or publishes.
+   */
+  finishingRequest?: boolean;
   /** See RollingPlanInput.creatableDates. Replenish derives it when omitted. */
   creatableDates?: string[];
   /**
@@ -196,7 +202,8 @@ function ideaBasisFor(kind: "reviewed_trend" | "verified_trend", context: TrendP
  * account "as Assisted" (the production Replenish bug) — Manual stays Manual
  * for the whole run, and the paid-media ports refuse accordingly.
  */
-export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInput): Promise<RollingPlanResult> {
+export async function runOwnerWorkflow(admin: AdminClient, request: WorkflowRunInput): Promise<RollingPlanResult> {
+  const input: WorkflowRunInput = request.finishingRequest ? { ...request, trigger: "replenish", stage: "planning_only" } : request;
   const now = input.now ?? new Date();
   const { data: business } = await admin.from("businesses")
     .select("id,brand_name,brand_description,industry,target_customer,main_goal,brand_personality,preferred_channels,automation_plan_channel_opt_outs,content_frequency,automation_level,automation_paused_at,onboarding_completed,timezone,plan")
@@ -204,14 +211,14 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   if (!business) throw new Error("business_not_found");
 
   const timeZone = accountTimezone((business as { timezone?: string | null }).timezone);
-  const cadence = input.cadence ?? normalizeCadence(business.content_frequency);
+  let cadence = input.cadence ?? normalizeCadence(business.content_frequency);
   
   const planId = normalizePlan((business as { plan?: string | null }).plan);
   // Only a confirmed mode, capped at the plan, may act: an unconfirmed answer
   // or a forged/stale value runs as Manual (or Assisted for Autopilot on Pro).
   const mode = effectiveAutomationMode(business.automation_level, planId, planId === "free" && business.automation_level === "assisted" ? (await loadStarterCreditState(admin,input.ownerId)).eligible : false);
   const trigger: WorkflowTrigger = input.trigger === "replenish" ? "replenish" : "scheduled";
-  if (trigger === "scheduled" && (business as { automation_paused_at?: string | null }).automation_paused_at) {
+  if ((trigger === "scheduled" || input.finishingRequest) && (business as { automation_paused_at?: string | null }).automation_paused_at) {
     throw new Error("automation_paused");
   }
   // Manual and unconfirmed legacy answers have no standing authorization.
@@ -228,17 +235,19 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   const firstWeek = isCustomerFirstWeekRequest({ trigger, stage: input.stage,
     onboardingCompleted: (business as { onboarding_completed?: unknown }).onboarding_completed,
     automationPausedAt: (business as { automation_paused_at?: unknown }).automation_paused_at });
-  const selectedChannels = mode === "manual" || firstWeek ? customerChannels
+  const selectedChannels = mode === "manual" || firstWeek || input.finishingRequest ? customerChannels
     : resolveAutomatedPlanChannels(business.preferred_channels, business.automation_plan_channel_opt_outs, readiness);
   // Read once before any workflow generation. A read failure must not become an empty kit.
   const brandKit = brandKitPromptContext(await loadBrandKit(admin, input.ownerId));
   // The cadence pattern is pinned to the active plan's start so every run, on
   // any day, plans the same dates (the coordinator resolves the same anchor).
-  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("id,created_at,source_summary")
+  const { data: activePlan, error: activePlanError } = await admin.from("marketing_plans").select("id,created_at,source_summary,content_frequency")
     .eq("owner_user_id", input.ownerId).eq("status", "active")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (activePlanError) throw new Error("plan_read_failed");
   if (input.expectedPlanId && activePlan?.id !== input.expectedPlanId) throw new Error("plan_changed");
+  // The frequency chosen with the request, which may differ from the saved one.
+  if (input.finishingRequest && activePlan?.content_frequency) cadence = normalizeCadence(String(activePlan.content_frequency));
   const noteWeek = planNoteWeek(localDate(now, timeZone));
   if (input.weeklyNoteWeek !== undefined && input.weeklyNoteWeek !== noteWeek) throw new Error("The week changed. Reload Plan before building.");
   // Explicit onboarding context retains precedence, including an explicitly
@@ -251,7 +260,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
   // (published, approved and later-scheduled work all count). Coordinator runs
   // pass their own gap dates instead.
   let creatableDates = input.creatableDates;
-  if (creatableDates === undefined && input.targetDates === undefined) {
+  if (creatableDates === undefined && (input.targetDates === undefined || input.finishingRequest)) {
     const state = await buildMarketingState(admin, input.ownerId, String(business.id), now, { channelReadiness: Promise.resolve(readiness) });
     creatableDates = identifyCalendarGaps({ ...state, cadence }).map((gap) => gap.date);
   }
@@ -268,6 +277,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     now,
     mode,
     trigger,
+    finishingRequest: input.finishingRequest,
     selectedChannels,
     brandKit,
     weeklyNote: weeklyNote || undefined,
@@ -294,6 +304,7 @@ export async function runOwnerWorkflow(admin: AdminClient, input: WorkflowRunInp
     creatableDates,
     stage: input.stage,
     trigger,
+    finishingRequest: input.finishingRequest,
   });
 }
 
@@ -313,6 +324,7 @@ interface PortContext {
   /** The account's saved mode and what started the run — the paid-media guard reads both. */
   mode: AutomationModeValue;
   trigger: WorkflowTrigger;
+  finishingRequest?: boolean;
   /** Canonical selected social channels from businesses.preferred_channels. */
   selectedChannels?: PlanChannel[];
   /** Brand Kit extras for every prompt of this run (migration 0075, Brand Kit v2); null = none. */
@@ -362,6 +374,9 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         ?? ((db: AdminClient, ownerId: string, now: Date) => loadOwnerTrendPromptContext(db as unknown as TrendWorkflowClient, ownerId, now));
       const reviewed = await reviewedLoader(admin, context.ownerId, context.now).catch(() => null);
       if (reviewed) return { mode: "reviewed", context: reviewed };
+      // Each date is finished in its own run, so trying trend ideas here could
+      // pay for a rejected draft on every date. The first run already tried.
+      if (context.finishingRequest) return { mode: "none", enabled: true };
       const matcher = context.planningDeps?.trendIdeas
         ?? (async (db: AdminClient, business: Record<string, unknown>, now: Date) => {
           const selection = await loadBusinessTrendIdeas(db as unknown as TrendRpcClient, businessTrendProfileInput(business), now, { max: MAX_TREND_IDEAS_PER_RUN });
@@ -751,6 +766,17 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       if (error || data !== true) throw new Error("slot_defer_failed");
     },
 
+    async queueRequestedSlots(planId, slotKeys) {
+      const { error } = await admin.rpc("save_requested_plan_slots", { p_owner: context.ownerId, p_plan: planId, p_slots: slotKeys });
+      if (error) throw new Error("plan_request_save_failed");
+    },
+
+    async waitingSlotKeys(planId) {
+      const { data, error } = await admin.rpc("waiting_requested_plan_slots", { p_owner: context.ownerId, p_plan: planId });
+      if (error || !Array.isArray(data)) throw new Error("plan_items_read_failed");
+      return data.map(String);
+    },
+
     async awaitSlotItem(planId, slot) {
       const wait = context.slotLeaseWait ?? SLOT_LEASE_WAIT;
       for (let waited = 0; waited <= wait.maxWaitMs; waited += wait.pollMs) {
@@ -772,6 +798,12 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // downgrade or mode change mid-run stops them. An explicit Replenish is
       // the owner's own request; its paid media and approvals re-check at
       // their own boundaries.
+      if (context.finishingRequest) {
+        const { data, error } = await admin.from("businesses").select("automation_paused_at").eq("owner_user_id", context.ownerId).maybeSingle();
+        if (error || !data) throw new Error("automation_state_unavailable");
+        if (data.automation_paused_at) throw new Error("automation_paused");
+        return;
+      }
       if (context.trigger !== "scheduled") return;
       await assertAutonomousWorkAllowed(admin, context.ownerId, context.mode, true);
     },

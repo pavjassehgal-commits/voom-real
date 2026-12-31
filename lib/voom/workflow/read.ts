@@ -137,6 +137,29 @@ export interface WorkflowView {
   production: WorkflowProductionView | null;
 }
 
+/** A week the customer asked for that MARA is still writing (migration 0136). */
+export interface PlanRequestProgress {
+  /** Dates MARA will still fill by herself. */
+  remaining: number;
+  /** Dates that used every attempt; the customer may ask again. */
+  retry: number;
+  /** Dates whose answer was lost: never asked again by itself, so nothing is paid for twice. */
+  unconfirmed: number;
+  /** Automation is paused, so background work waits. */
+  paused: boolean;
+}
+
+export async function loadPlanRequestProgress(admin: AdminClient, ownerId: string): Promise<PlanRequestProgress | null> {
+  try {
+    const { data, error } = await admin.rpc("plan_request_progress", { p_owner: ownerId });
+    const value = data as Partial<PlanRequestProgress> | null;
+    if (error || !value || ![value.remaining, value.retry, value.unconfirmed].every(Number.isSafeInteger)) return null;
+    return { remaining: value.remaining!, retry: value.retry!, unconfirmed: value.unconfirmed!, paused: value.paused === true };
+  } catch {
+    return null; // unknown is never shown as finished or failed
+  }
+}
+
 export interface WorkflowSnapshot {
   timeZone: string;
   today: string;
@@ -151,6 +174,8 @@ export interface WorkflowSnapshot {
   channelReadinessUnavailable?: boolean;
   planId: string | null;
   planGoal: string | null;
+  /** Absent when nothing is waiting or the state couldn't be read. */
+  planning?: PlanRequestProgress;
   planValidFrom: string | null;
   planValidUntil: string | null;
   /** Every `mara_drafts` id attached to the active plan, including rows the horizon filter hides. */
@@ -397,10 +422,11 @@ export async function loadWorkflowSnapshot(
   };
   if (!snapshot.planId) return snapshot;
 
-  const { data: drafts } = await readAgain(() => admin.from("mara_drafts")
+  const [planning, { data: drafts }] = await Promise.all([loadPlanRequestProgress(admin, ownerId), readAgain(() => admin.from("mara_drafts")
     .select("id,kind,social_channel,social_format,title,content,content_meta,media_brief,proposed_publish_at,status,source_plan_id,source_plan_item_key,content_version,approved_content_version")
     .eq("owner_user_id", ownerId).eq("source_plan_id", snapshot.planId)
-    .order("proposed_publish_at", { ascending: true }), "plan_posts_unavailable");
+    .order("proposed_publish_at", { ascending: true }), "plan_posts_unavailable")]);
+  if (planning && (planning.remaining || planning.retry || planning.unconfirmed)) snapshot.planning = planning;
 
   // History stays in the database: every active-plan draft id is kept on the
   // snapshot (so the Approvals feed can recognise stale plan cards), while the

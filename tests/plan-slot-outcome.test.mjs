@@ -33,7 +33,7 @@ test('the real channel opt-out check runs before beginning a slot attempt', asyn
   const {buildWorkflowPorts}=await import('../lib/voom/workflow/service.ts');
   const {ensureRollingPlan}=await import('../lib/voom/workflow/rolling-plan.ts');
   let optedOut=true, began=0, providerCalls=0;
-  const admin={from(table) { const q={select(){return q},eq(){return q},limit(){return q},async maybeSingle(){
+  const admin={rpc:async(name)=>{assert.equal(name,'waiting_requested_plan_slots');return {data:[],error:null}},from(table) { const q={select(){return q},eq(){return q},limit(){return q},async maybeSingle(){
     if(table==='mara_conversations') return {data:{id:'conversation'},error:null};
     if(table==='businesses') return {data:{automation_plan_channel_opt_outs:optedOut?['instagram']:[]},error:null};
     throw new Error(`unexpected table ${table}`);
@@ -54,7 +54,7 @@ test('opt-out after precheck but before provider submission is recorded as not s
   const {buildWorkflowPorts}=await import('../lib/voom/workflow/service.ts');
   const {ensureRollingPlan}=await import('../lib/voom/workflow/rolling-plan.ts');
   let reads=0, calls=0, finished=[];
-  const admin={from(table) { const q={select(){return q},eq(){return q},limit(){return q},async maybeSingle(){
+  const admin={rpc:async(name)=>{assert.equal(name,'waiting_requested_plan_slots');return {data:[],error:null}},from(table) { const q={select(){return q},eq(){return q},limit(){return q},async maybeSingle(){
     if(table==='mara_conversations') return {data:{id:'conversation'},error:null};
     if(table==='businesses') return {data:{automation_plan_channel_opt_outs:++reads>=2?['instagram']:[]},error:null};
     throw new Error(`unexpected table ${table}`);

@@ -11,7 +11,7 @@ import { useGrowFromCard } from "@/components/voom/interaction/origin";
 import { Icon } from "@/components/voom/icons";
 import { replenishPlanDescription } from "@/lib/voom/automation";
 import { CADENCES, CADENCE_LABELS, DEFAULT_HORIZON_DAYS, type Cadence } from "@/lib/voom/cadence";
-import type { WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
+import type { PlanRequestProgress, WorkflowSnapshot, WorkflowView } from "@/lib/voom/workflow/read";
 import { addDays, formatLocalDate } from "@/lib/voom/timezone";
 import { LIBRARY_CALENDAR_HREF } from "@/lib/voom/library-view";
 import { WeeklyReview } from "@/components/voom/operating/WeeklyReview";
@@ -171,6 +171,22 @@ export function PlanWorkspace({
     }
   }
 
+  // MARA finishes a requested week by herself; follow along while this tab is open.
+  const planning = snapshot.planning;
+  const planningNow = Boolean(planning && planning.remaining > 0 && !planning.paused);
+  useEffect(() => {
+    if (!planningNow || busy) return;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void reader.refresh(true); }, 15_000);
+    return () => clearInterval(timer);
+  }, [planningNow, busy, reader]);
+  // Each new post also updates the open days and the other counts on the page.
+  const remaining = planning?.remaining ?? 0;
+  const lastRemaining = useRef(remaining);
+  useEffect(() => {
+    if (remaining < lastRemaining.current) window.dispatchEvent(new Event("voom:data-changed"));
+    lastRemaining.current = remaining;
+  }, [remaining]);
+
   const byDay = useMemo(() => groupByDay(snapshot.items), [snapshot.items]);
   const itemsPerDay = useMemo(() => new Map(byDay.map(([day, items]) => [day, items])), [byDay]);
   const uncovered = useMemo(() => new Set(uncoveredDates), [uncoveredDates]);
@@ -225,7 +241,10 @@ export function PlanWorkspace({
   // After a run reports dates that used every attempt, the one primary action
   // becomes the owner's explicit retry of exactly those dates.
   const planChannels = [...new Set([...snapshot.selectedChannels, ...snapshot.items.map((item) => item.channel)])];
-  const progress = retryExhaustedAvailable && planProgress.action !== "settings"
+  const retryAvailable = retryExhaustedAvailable || Boolean(planning && planning.retry > 0 && !planning.remaining);
+  const progress = planningNow && (planProgress.action === "build" || planProgress.action === "replenish")
+    ? { state: "planning", action: "view" as const, description: "MARA is writing the rest of your week." }
+    : retryAvailable && planProgress.action !== "settings"
     ? { state: "retry", action: "replenish" as const, description: "Some dates could not be planned after several attempts. Retry them when you're ready." }
     : planProgress;
   const needsSavedNote = progress.action === "build" || progress.action === "replenish";
@@ -243,7 +262,7 @@ export function PlanWorkspace({
               ? "Review posts"
               : progress.action === "view"
                 ? "View your week"
-                : retryExhaustedAvailable ? "Retry unplanned dates" : "Replenish plan";
+                : retryAvailable ? "Retry unplanned dates" : "Replenish plan";
   const noteBlockedHint = !needsSavedNote || noteReady === noteWeek
     ? ""
     : noteStatus === "loading"
@@ -252,7 +271,7 @@ export function PlanWorkspace({
         ? "Reload the weekly note before building or replenishing."
         : "Save the weekly note before building or replenishing.";
   function runPrimaryAction() {
-    if (progress.action === "build" || progress.action === "replenish") { void build(cadence, retryExhaustedAvailable); return; }
+    if (progress.action === "build" || progress.action === "replenish") { void build(cadence, retryAvailable); return; }
     if (progress.action === "settings") { router.push("/app/settings"); return; }
     const entry = progress.action === "attention" ? attentionModel.problems[0]
       : progress.action === "review" ? approvalsReady[0]
@@ -274,7 +293,7 @@ export function PlanWorkspace({
   return (
     <div className="min-w-0" data-plan-progress={progress.state}>
       {attentionError && <p role="alert">{attentionError} <button type="button" onClick={() => void reader.refresh()} className="underline">Retry attention</button></p>}
-      {attentionPending && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
+      {attentionPending && !planningNow && <p role="status" className="text-sm text-text-2">Updating Plan attention…</p>}
       {snapshot.legacySuggestedMode && <div role="status" className="mb-3 rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-text">
         Your older setup suggests {snapshot.legacySuggestedMode === "assisted" ? "Assisted" : "Manual"}. Scheduled planning stays off until you confirm a mode. {" "}
         <Link href="/app/automations" className="font-semibold underline">Review automation mode</Link>
@@ -308,8 +327,12 @@ export function PlanWorkspace({
       {/* Every outcome is shown, including "no social channel selected" (2026-10-17
           truthfulness fix): the notice names the channel to connect when the real
           connection rows show one missing. */}
-      {outcome && <div className="relative z-10"><PlanOutcomeNotice outcome={outcome} error={error} readiness={channelReadiness} /></div>}
-      {error && !outcome && <p role="alert" className="mb-4 rounded-[16px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">{error}</p>}
+      {planning && planning.remaining > 0 && !busy && <PlanningProgress planning={planning} ready={snapshot.items.length} />}
+      {planning && planning.unconfirmed > 0 && !planning.remaining && !busy && <p role="status" data-planning-unconfirmed="" className="mb-4 rounded-2xl border border-line bg-surface px-4 py-3 text-[14px] text-text-2">
+        {planning.unconfirmed === 1 ? "One date is" : `${planning.unconfirmed} dates are`} still empty: MARA&rsquo;s answer was lost on the way, and Voom doesn&rsquo;t ask twice by itself. Add your own post, or contact support to have {planning.unconfirmed === 1 ? "it" : "them"} written.
+      </p>}
+      {outcome && outcome.state !== "in_progress" && !remaining && <div className="relative z-10"><PlanOutcomeNotice outcome={outcome} error={error} readiness={channelReadiness} /></div>}
+      {error && !outcome && !remaining && <p role="alert" className="mb-4 rounded-[16px] border border-[var(--red)]/30 bg-[var(--red-soft)] px-4 py-3 text-[14px] text-[var(--red)]">{error}</p>}
       {/* A blocked automatic generation is not an error: the plan and its drafts
           were created, and only the media waits for the owner's decision. */}
       {spendNotice && <p role="status" className="mb-4 rounded-[16px] border border-[var(--amber)]/30 bg-[var(--amber-soft)] px-4 py-3 text-[14px] text-[var(--amber)]">{spendNotice}</p>}
@@ -334,7 +357,7 @@ export function PlanWorkspace({
         ) : <PlanAgenda days={horizon} itemsPerDay={visiblePerDay} needsYou={needsYou} timeZone={snapshot.timeZone} filtered={filtered} onOpen={openPost} onAdd={addContent} />}
         {uncoveredInHorizon.length > 0 && !filtered && (
           <p className="mt-3 border-t border-line pt-3 text-[13px] leading-relaxed text-text-2">
-            {uncoveredInHorizon.length} open day{uncoveredInHorizon.length === 1 ? "" : "s"}: {uncoveredInHorizon.map((day) => day.label).join(", ")}. Replenish lets MARA fill {uncoveredInHorizon.length === 1 ? "it" : "them"}, or add your own post.
+            {uncoveredInHorizon.length} open day{uncoveredInHorizon.length === 1 ? "" : "s"}: {uncoveredInHorizon.map((day) => day.label).join(", ")}. {planningNow ? "MARA is writing the rest of your week." : <>Replenish lets MARA fill {uncoveredInHorizon.length === 1 ? "it" : "them"}, or add your own post.</>}
           </p>
         )}
       </section>
@@ -499,6 +522,21 @@ function ReadinessNote({ readiness }: { readiness: ChannelReadiness[] }) {
  * rendered on its own in tests; the workspace renders it with the server's
  * authoritative outcome and the real per-channel connection readiness.
  */
+/** The truthful middle of a requested week: what is saved, and what MARA is still writing. */
+export function PlanningProgress({ planning, ready }: { planning: PlanRequestProgress; ready: number }) {
+  const total = ready + planning.remaining;
+  const left = planning.remaining === 1 ? "1 post" : `${planning.remaining} posts`;
+  return <div role="status" data-planning-progress="" className="mb-4 rounded-2xl border border-line bg-surface px-4 py-3 text-[14px] text-text-2">
+    <p className="font-semibold text-text">{planning.paused ? "Your week is on hold" : "MARA is planning your week"}</p>
+    <p className="mt-0.5">{planning.paused
+      ? <>{left} still to write. Automation is paused, so MARA is waiting. <Link href="/app/automations" className="font-semibold underline">Review automation</Link></>
+      : <>{ready} of {total} posts ready. The rest usually take a few minutes, longer when MARA is busy. You can leave this page.</>}</p>
+    <div role="progressbar" aria-label="Posts ready" aria-valuemin={0} aria-valuemax={total} aria-valuenow={ready} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+      <span className="block h-full rounded-full bg-brand transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${(ready / total) * 100}%` }} />
+    </div>
+  </div>;
+}
+
 export function PlanOutcomeNotice({ outcome, error, readiness = [] }: { outcome: PlanReplenishOutcome; error: string; readiness?: ChannelReadiness[] }) {
   if (outcome.state === "failed") return <div role="alert" className="mb-3.5 rounded-2xl border border-red/35 bg-red/10 px-4 py-3 text-[13px] text-red">
     <p className="font-semibold">{"We couldn't replenish your plan"}</p>
