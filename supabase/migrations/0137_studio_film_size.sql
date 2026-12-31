@@ -4,6 +4,8 @@
 -- So every real film for a planned post was refused by the database (31 December 2026), after it was made and checked.
 -- The rule that is installed stays word for word. One kind of file is added: an MP4 in the owner's own folder for videos
 -- MARA makes, up to the 100 MiB that deliver_customer_film allows. Only the server can write this table or that folder.
+-- A check can't look at other tables, so a trigger adds the rest: a file named after something other than its own draft must
+-- be a finished film, approved by the same owner, made for exactly this post.
 -- Needs 0107 and 0134. Undo: supabase/rollbacks/0137_studio_film_size.sql
 begin;
 do $voom_0137$
@@ -20,4 +22,20 @@ begin
       and storage_path ~ (''^'' || owner_user_id::text || ''/mara-generated-videos/[a-f0-9]{16}-[a-f0-9-]{36}[.]mp4$'')))%s',
     c.conname, v_inner, case when c.convalidated then '' else ' not valid' end);
 end $voom_0137$;
+
+create or replace function public.studio_film_only_in_its_post() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_film text := substring(new.storage_path from '/mara-generated-videos/[a-f0-9]{16}-([a-f0-9-]{36})[.]mp4$');
+begin
+  if v_film is null or v_film = new.draft_id::text then return new; end if;
+  if not exists (select 1 from public.creative_studio_productions p where p.id::text = v_film and p.owner_user_id = new.owner_user_id
+    and p.post_id = new.draft_id and p.stage = 'ready' and p.filming_approved_at is not null) then
+    raise exception 'studio_film_wrong_post' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke all on function public.studio_film_only_in_its_post() from public, anon, authenticated, service_role;
+drop trigger if exists post_draft_assets_studio_film on public.post_draft_assets;
+create trigger post_draft_assets_studio_film before insert or update of storage_path, draft_id, owner_user_id, mime_type, byte_size, origin on public.post_draft_assets
+  for each row execute function public.studio_film_only_in_its_post();
 commit;

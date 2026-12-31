@@ -29,7 +29,7 @@ import { advanceProduction, cleanWish, copyPath, defaultStudioDeps, filmingAllow
 import { postState } from "./post.ts";
 import { loadNewestBrandAssets } from "@/lib/brand/asset-storage";
 import { recordedByContent } from "./simulate.ts";
-import { FIRST_LOOK, musts, type FinalState } from "./final.ts";
+import { finalNext, FIRST_LOOK, musts, type FinalState } from "./final.ts";
 import { signature } from "./variety.ts";
 
 export interface CustomerDeps extends StudioDeps { owner: string; renderer: FilmRenderer }
@@ -129,11 +129,18 @@ export async function canRecover(deps: Pick<CustomerDeps, "admin" | "owner">, ro
   if (row.stage !== "failed" || row.delivered_at || !["not_good_enough", "could_not_finish"].includes(row.error_code ?? "") || !row.filming_approved_at || !row.direction?.done || !row.direction.best || ((row.brief as CustomerBrief).recovers && !wasShortChanged(row.final)) || !row.shots.every((shot) => shot.stage === "done" && shot.clipPath)) return false;
   return !rows(await deps.admin.from("creative_studio_productions").select("id").eq("owner_user_id", deps.owner).eq("brief->>recovers", row.id).limit(1)).length;
 }
+/** The finished film of a production that ended while it was being handed over, if it had passed the last look. */
+async function passedFilm(deps: CustomerDeps, row: StudioRow): Promise<Uint8Array | null> {
+  const { film, final } = row, kept = `${folderOf(row)}/film.mp4`;
+  if (row.error_code !== "could_not_finish" || film?.path !== kept || !film.bytes || !film.seconds || !film.sound || final?.error || final?.report?.by !== "watched" || musts(final.report) || finalNext(final) !== "settle" || !row.shots.every((shot) => shot.review && shot.heard)) return null;
+  const bytes = await readBytes(deps, kept); return bytes?.length === film.bytes ? bytes : null;
+}
 /**
  * Picks the same plan up again as a new film. The film that ended stays as it is, credits returned. Nothing is planned or
  * filmed, so this isn't one of the day's plans, but it counts as one for the next. The owner approves it and its price like
  * any plan, and the credits, the budget and the last look all apply as usual. Their own clips are listened to again first. It goes on from the last cut MARA made, with what the reviewer said about it.
  * An edit that was never finished is left behind, with its verdict: the clips are looked at again, and the plan is judged on that.
+ * A film that was finished, watched and passed, and only couldn't be handed over, comes along whole. Nothing is asked or made again.
  */
 export async function recoverFilm(deps: CustomerDeps, id: string): Promise<string> {
   await on(deps);
@@ -148,12 +155,15 @@ export async function recoverFilm(deps: CustomerDeps, id: string): Promise<strin
     footage[name] = { ...clip, review };
     if (played) await deps.admin.from("studio_footage").update({ review }).eq("id", kept.id).eq("owner_user_id", deps.owner);
   }
+  const film = await passedFilm(deps, from), newId = newFilmId();
   // Held from the first moment, so no worker can mistake it for a film that still has to be planned.
   const now = new Date(deps.now()).toISOString(), post = from.post_id && (await postState(deps.admin, deps.owner, from.post_id)).open ? from.post_id : null, brief: CustomerBrief = { ...old, unchecked: [], recovers: from.id, assets: { ...old.assets, ...(old.assets.footage ? { footage } : {}) } };
-  const made = await deps.admin.from("creative_studio_productions").insert({ id: newFilmId(), created_by: deps.owner, owner_user_id: deps.owner, brief_key: from.brief_key, ...(post ? { post_id: post } : {}), brief, mode: from.mode, wish: from.wish, files: from.files, direction: from.direction, signature: signature(from.direction!.best!.production), shots: from.shots.map((shot) => ({ id: shot.id, stage: "done", clipPath: shot.clipPath })), ...(from.edit?.done && from.edit.best ? { edit: from.edit, ...(from.final?.report?.by === "watched" && musts(from.final.report) ? { final: { ...FIRST_LOOK, report: from.final.report } } : {}) } : {}), claimed_at: now, making_at: now }).select("id").single();
+  const made = await deps.admin.from("creative_studio_productions").insert({ id: newId, created_by: deps.owner, owner_user_id: deps.owner, brief_key: from.brief_key, ...(post ? { post_id: post } : {}), brief, mode: from.mode, wish: from.wish, files: from.files, direction: from.direction, signature: signature(from.direction!.best!.production), ...(film ? { shots: from.shots, edit: from.edit, final: from.final } : { shots: from.shots.map((shot) => ({ id: shot.id, stage: "done", clipPath: shot.clipPath })), ...(from.edit?.done && from.edit.best ? { edit: from.edit, ...(from.final?.report?.by === "watched" && musts(from.final.report) ? { final: { ...FIRST_LOOK, report: from.final.report } } : {}) } : {}) }), claimed_at: now, making_at: now }).select("id").single();
   if (made.error || !made.data) throw new StudioFailure(made.error?.code === "23505" ? "one_at_a_time" : refusedBy(made.error?.message));
   const next = (made.data as { id: string }).id;
-  if (rows(await deps.admin.from("creative_studio_productions").update({ stage: "plan", claimed_at: null, making_at: null }).eq("id", next).eq("stage", "direct").select("id")).length !== 1) throw new StudioFailure("unavailable");
+  // A copy of its own, so each film keeps its own files. If it can't be put there, the same cut is simply made once more.
+  const kept = `${folderOf({ id: next, owner_user_id: deps.owner })}/film.mp4`, copied = film ? await store(deps, kept, film, "video/mp4").then(() => true, () => false) : false;
+  if (rows(await deps.admin.from("creative_studio_productions").update({ stage: "plan", claimed_at: null, making_at: null, ...(copied ? { film: { ...from.film, path: kept, tries: 0 } } : {}) }).eq("id", next).eq("stage", "direct").select("id")).length !== 1) throw new StudioFailure("unavailable");
   return next;
 }
 

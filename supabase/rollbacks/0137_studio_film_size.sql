@@ -1,5 +1,7 @@
 -- Undo 0137. Films already in posts stay; the old rule then applies to new files only.
 begin;
+drop trigger if exists post_draft_assets_studio_film on public.post_draft_assets;
+drop function if exists public.studio_film_only_in_its_post();
 do $voom_0137_undo$
 declare c record; v_old text; v_bad boolean;
 begin
