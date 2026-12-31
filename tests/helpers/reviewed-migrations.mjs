@@ -142,7 +142,7 @@ export const REVIEWED_MIGRATIONS = {
   "0134_creative_studio_posts.sql": "151fd92378bbcd34556fa38d26048bf956b9189388344c658ab3bc7d9762979b",
   "0135_creative_studio_switch_where.sql": "adce7dd56f04a9e1da31ec432d0a615b1e1a6d4e5e8b15a6bed9279c17fb252f",
   // Weeks customers asked for finish by themselves: not applied anywhere until separately approved.
-  "0136_weekly_plan_requests.sql": "6b7c6df569608384ff79d16695b105d8ce4295b8989d06b8086feba1f833162e",
+  "0136_weekly_plan_requests.sql": "8bb021a423ed575c02775a3a735312589ee1dfdff5790c63e32dbc1fd3e8e4f8",
 };
 
 /** The checked-in migrations, and any list a test applied, are exactly the reviewed ones. */

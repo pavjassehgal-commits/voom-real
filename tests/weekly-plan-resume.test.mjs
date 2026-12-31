@@ -219,6 +219,25 @@ test("provider failures end truthfully: bad answers stop after three, a lost ans
   assert.equal(tries, 1, "a fault that repeats is not hammered"); assert.equal(idle.failed, 1);
 });
 
+test("an outage costs one date, not the week: planning waits longer each time and then finishes", async () => {
+  const owner = await customer(), second = await customer();
+  script = () => new AiError("unavailable", "down", undefined, true, "transport");
+  const pressed = await press(owner);
+  assert.equal(calls, 1, "one lost answer stops the run");
+  assert.equal(planReplenishOutcome(pressed, await loadWorkflowSnapshot(admin, owner)).state, "in_progress");
+  assert.deepEqual(await loadPlanRequestProgress(admin, owner), { remaining: 6, retry: 0, unconfirmed: 1 });
+  await press(second); assert.equal(calls, 1, "nobody else is sent into the same outage");
+  assert.deepEqual(await loadPlanRequestProgress(admin, second), { remaining: 7, retry: 0, unconfirmed: 0 });
+  // Twenty more minutes without the provider, with the five-minute job running.
+  for (let n = 0; n < 4; n += 1) await worker(300_000);
+  assert.ok(calls <= 4, `only ${calls} dates were risked`);
+  const lost = calls; script = () => "ok";
+  await worker(1_500_000);
+  assert.equal((await posts(owner)).length + (await posts(second)).length, 14 - lost);
+  assert.equal(calls, 14, "every date was asked for exactly once");
+  for (const id of [owner, second]) assert.equal((await loadPlanRequestProgress(admin, id)).remaining, 0);
+});
+
 test("a paused account still gets the week it asked for and nothing else; a changed mind and a removed channel are respected", async () => {
   const owner = await customer();
   script = (n) => n > 2 ? limited(20) : "ok";

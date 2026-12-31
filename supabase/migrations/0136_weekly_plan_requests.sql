@@ -122,6 +122,11 @@ begin
       until=greatest(until,clock_timestamp()+make_interval(secs=>least(v_seconds,3600))) where id;
   elsif v_found and p_state='ready' then
     update public.plan_provider_cooldown set strikes=0 where id and strikes>0 and until <= clock_timestamp();
+  elsif v_found and p_state='uncertain' then
+    -- A lost answer may mean the provider is down. It is never asked for twice,
+    -- so wait (1, 4, then 15 minutes) before risking another date.
+    update public.plan_provider_cooldown set strikes=case when until > clock_timestamp() then strikes else least(strikes+1,6) end,
+      until=greatest(until,clock_timestamp()+make_interval(secs=>least(900, 60 * power(4, least(strikes,2))::integer))) where id;
   end if;
   return v_found;
 end $$;
