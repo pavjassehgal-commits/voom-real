@@ -27,6 +27,11 @@ test("Ankle Height can't happen again: a promised sound that nobody records is c
   const made = film([{ ...asked.scenes[0], sounds: [{ at: 0, what: "tap", every: 0.16, until: 3.4, loud: 0.8 }], hear: [hears("fast tapping", "effect", { until: 3.4 })] }, asked.scenes[1]], { shots: asked.shots }); assert.deepEqual(plan(made), []); assert.deepEqual(mix(made).problems, []);
 });
 
+test("a film saved before any of this existed is still read, checked, looked at and mixed", () => {
+  const old = film([scene(3, { layers: [clip("tap")], sounds: [{ at: 0, what: "hit" }] }), scene(2, { sounds: [{ at: 0, what: "tick" }] })], { shots: [shot("tap", { sound: "Tapping" })] }); for (const one of old.scenes) { delete one.hear; delete one.air; }
+  assert.match(plan(old, {}, true).join(), /never recorded/); assert.match(mix(old).problems.join(), /Nothing is heard/); assert.deepEqual(listen.fitToActs(old, { tap: review() }), old); assert.deepEqual(makers.soundActions(old.shots[0], old), []); assert.ok(JSON.parse(final.finalRequest(old, brief, undefined, mix(old).facts))); assert.deepEqual(mix({ ...old, music: { ...old.music, mood: "tender", loud: 0.7 } }).problems, []);
+});
+
 test("a clip that came back without sound, or with someone talking in it, is found before anything is cut", () => {
   const production = film([scene(3, { layers: [clip("tap")], hear: [hears("fast tapping", "recorded", { until: 2.8 })] })], { shots: [shot("tap", { maker: "natural", sound: "Fast tapping" })] }), after = (over) => plan(production, { tap: review(over) }, true);
   assert.deepEqual(after({ sound: listen.audible(recording(6, [[0, 5]])) }), []); assert.match(after({ sound: listen.audible(null) }).join(), /nothing to hear in "tap" at that moment/); assert.match(after({ sound: listen.audible(recording(6, [[4, 5]])) }).join(), /nothing to hear/, "sound, but at another moment");
@@ -41,6 +46,8 @@ test("no style is forced: music, talking or any sound at all may be left out, as
   const forgot = film([scene(4, { sounds: [{ at: 0, what: "hit" }] }), scene(3), scene(1, { sounds: [{ at: 0, what: "tick" }] })]); assert.match(plan(forgot).join(), /Nothing can be heard from 0.5 to 7.0 s/); assert.match(mix(forgot).problems.join(), /no scene says that is meant/);
   assert.deepEqual(mix(film([scene(1, { sounds: [{ at: 0, what: "hit" }] }), scene(1, { sounds: [{ at: 0, what: "tick" }] })])).problems, [], "a short rest between two sounds is rhythm");
   const loudQuiet = film([scene(2, { sounds: [{ at: 0, what: "hit" }] }), scene(3, { sounds: [{ at: 1, what: "boom" }], hear: [hears("she can breathe", "quiet")] })]); assert.match(plan(loudQuiet).join(), /asks for quiet.*boom is heard at 1.0/); assert.match(mix(loudQuiet).problems.join(), /should be quiet/); assert.match(plan(film([scene(3, { hear: [hears("calm", "quiet")] })], { music: { ...LOOK.music, mood: "driving", loud: 1 } })).join(), /music plays through/);
+  const mostly = film([scene(2.3, { sounds: [0.1, 0.45, 0.9].map((at) => ({ at, what: "tap", loud: 0.9 })), air: { what: "room", loud: 0.15 }, hear: [hears("a shoe tapping", "effect", { at: 0.1 })] }), scene(5, { air: { what: "room", loud: 0.15 }, hear: [hears("it has stopped", "quiet")] }), scene(5, { air: { what: "room", loud: 0.15 } })]); assert.deepEqual(mix(mostly).problems, [], "a film may be mostly quiet");
+  const chatter = film([scene(2, { sounds: [{ at: 0, what: "boom", loud: 1 }] }), scene(3, { layers: [clip("talk", { volume: 0.5 })], hear: [hears("calm", "quiet")] })], { shots: [shot("talk", { maker: "speaking", person: "An invented adult", lines: ["Hello."] })] }); assert.match(mix(chatter, { talk: recording(6, [[0, 6]]) }).problems.join(), /should be quiet/, "someone talking isn't quiet");
   const soft = film([scene(2, { sounds: [{ at: 0, what: "tap", every: 0.15, until: 2, loud: 1 }], air: { what: "room", loud: 0.15 } }), scene(3, { air: { what: "room", loud: 0.15 }, hear: [hears("only the room", "quiet")] })]); assert.deepEqual(mix(soft).problems, [], "the air of a room is what quiet sounds like");
 });
 

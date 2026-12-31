@@ -8,7 +8,7 @@ import { studioEnv } from "../lab/access.ts";
 import type { StudioBrief } from "./briefs.ts";
 import { avoidOnScreen } from "./avoid.ts";
 import { readReview, type ClipReview } from "./footage.ts";
-import { records, type Production, type Shot } from "./language.ts";
+import { heardIn, records, type Production, type Shot } from "./language.ts";
 import { drawingsAsked, FILM_SLOW, FINAL_PROMPT, readReport, type FilmReport } from "./final.ts";
 import type { SoundFacts } from "./listen.ts";
 import { SLOW, slowPictures } from "./slow.ts";
@@ -110,7 +110,7 @@ export const mustShow = (shot: Shot, plan: Production) => plan.scenes.filter((sc
 }).map((scene) => scene.job);
 export const lookRequest = (shot: Shot, plan: Production, brief: StudioBrief) => JSON.stringify({ productPictureAttached: Boolean(brief.assets.product), product: brief.products[0] ?? "", script: { seconds: shot.seconds, action: shot.action, lines: shot.lines.flatMap((line) => line.match(/[^.!?]+[.!?]*/g)?.map((part) => part.trim()).filter(Boolean) ?? [line]) }, mustShow: mustShow(shot, plan).map((what, index) => ({ number: index + 1, what })), recordedSound: shot.maker === "silent" ? "none: this clip was filmed without sound" : shot.sound || "whatever belongs to what is seen", soundActions: soundActions(shot, plan).map((what, index) => ({ number: index + 1, what })) });
 /** The sounds this film ties to something happening in this shot. */
-export function soundActions(shot: Pick<Shot, "id">, plan: Production): string[] { return [...new Set(plan.scenes.flatMap((scene) => scene.hear.filter((cue) => cue.on === shot.id && (cue.by === "effect" || cue.by === "recorded")).map((cue) => cue.what)))]; }
+export function soundActions(shot: Pick<Shot, "id">, plan: Production): string[] { return [...new Set(plan.scenes.flatMap((scene) => heardIn(scene).filter((cue) => cue.on === shot.id && (cue.by === "effect" || cue.by === "recorded")).map((cue) => cue.what)))]; }
 
 /** The owner's own clip has no script, so the checker is asked what is there. */
 export const ownClipRequest = (shows: string, seconds: number, never: readonly string[] = []) => JSON.stringify({ ...(never.length ? { clientNeverShows: never } : {}), productPictureAttached: false, product: "", script: { seconds, action: `The owner filmed this themselves and says it shows: ${shows}`, lines: [] }, saidHere: "There is no script. In said, list each sentence that is really spoken, word for word, or leave it empty.", mustShow: [] });

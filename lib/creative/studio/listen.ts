@@ -7,7 +7,7 @@
  * be meant: one nobody asked for is a fault, one that was asked for is kept.
  */
 import type { Reviews } from "./footage.ts";
-import { duration, MOST_SOUNDS, timeline, type ClipLayer, type Heard, type Layer, type Production, type Scene } from "./language.ts";
+import { duration, heardIn, MOST_SOUNDS, timeline, type ClipLayer, type Heard, type Layer, type Production, type Scene } from "./language.ts";
 import { RATE, STEPS, strikes, type Source, type Track } from "./sound.ts";
 
 export interface Span { from: number; to: number }
@@ -32,7 +32,7 @@ const strikesOf = (scene: Scene, long: number) => scene.sounds.filter((sound) =>
 /** Seconds after it starts that something arriving on screen has visibly landed. */
 const LANDS: Partial<Record<Layer["enter"], number>> = { drop: 0.13, pop: 0.09, from_left: 0.15, from_right: 0.15, unfold: 0.1, rise: 0.12 };
 
-export const hasSoundPlan = (production: Production) => production.scenes.some((scene) => scene.hear.length > 0);
+export const hasSoundPlan = (production: Production) => production.scenes.some((scene) => heardIn(scene).length > 0);
 /**
  * What can't be heard as written. Before filming it goes by what each shot will
  * record; once clips exist, by what was measured in them.
@@ -58,7 +58,7 @@ export function soundPlanProblems(production: Production, reviews: Reviews = {},
     for (const heard of plays) if (!heard.item.seen) for (const seen of scene.layers) if (seen.kind === "clip" && seen.seen && seen.clip === heard.item.clip && both(heard, { from: seen.start, to: Math.min(seen.end ?? long, long) }) > 0.2 && Math.abs((seen.from - seen.start) - (heard.item.from - heard.item.start)) > 0.08) out.push(`${n}: "${seen.clip}" is seen and heard at two different moments of itself, so its sound is out of step.`);
     // The recording holds something nobody asked for.
     for (const { item, from, to } of plays) for (const noise of reviews[item.clip]?.noise ?? []) if (Math.min(item.from + to - from, noise.to) - Math.max(item.from, noise.from) > 0.1) out.push(`${n} uses the sound of "${item.clip}" at ${s(Math.max(item.from, noise.from))}–${s(Math.min(item.from + to - from, noise.to))} s, where there is ${noise.what}. Turn its volume to 0 there and make the sound another way.`);
-    for (const cue of scene.hear) {
+    for (const cue of heardIn(scene)) {
       const span = cueSpan(cue, long), name = `"${cue.what}"`; if (cue.at >= long) { out.push(`${n}: ${name} would come after the scene is over.`); continue; }
       if (cue.by === "quiet") {
         meant.push({ from: start + span.from, to: start + span.to });
@@ -100,7 +100,7 @@ const beatsIn = (cue: Heard, scene: Scene, long: number, reviews: Reviews) => [.
  */
 export function fitToActs(production: Production, reviews: Reviews): Production {
   const next = structuredClone(production);
-  timeline(next).forEach(({ scene, start, end }) => scene.hear.forEach((cue) => {
+  timeline(next).forEach(({ scene, start, end }) => heardIn(scene).forEach((cue) => {
     if (cue.by !== "effect" || !cue.on) return; const times = seenAt(cue, scene, end - start, reviews); if (!times?.length) return;
     const near = [...times].sort((a, b) => Math.abs(a.from - cue.at) - Math.abs(b.from - cue.at))[0], from = Number(near.from.toFixed(2)), to = Number(times.at(-1)!.to.toFixed(2)), was = cue.at;
     // Feet and hands don't keep time like a machine. Where each landing was seen, each one gets its own sound.
@@ -165,11 +165,11 @@ const HUSH = -52, PLAIN = -44, SOURCE: Partial<Record<Heard["by"], Source>> = { 
  * `right` may be the mix or the sound unpacked from the finished file.
  */
 export function listenTo(production: Production, sound: Pick<Track, "left" | "right">, parts?: Track["parts"], rate = RATE): { problems: string[]; facts: SoundFacts } {
-  const level = levels(sound.left, sound.right, rate), problems: string[] = [], cues: CueFact[] = [], meant: Span[] = [], whole = duration(production), top = quantile(level, 0.95), quiets: Span[] = [];
-  timeline(production).forEach(({ scene, start, end }, index) => scene.hear.forEach((cue) => {
+  const level = levels(sound.left, sound.right, rate), problems: string[] = [], cues: CueFact[] = [], meant: Span[] = [], whole = duration(production), top = quantile(level, 0.95), /* In a film that is mostly quiet, the usual level is the quiet itself. */ highest = loudest(level, { from: 0, to: whole }), quiets: Span[] = [];
+  timeline(production).forEach(({ scene, start, end }, index) => heardIn(scene).forEach((cue) => {
     const local = cueSpan(cue, end - start), lead = cue.by === "effect" ? Math.max(0, ...scene.sounds.filter((one) => Math.abs(one.at - cue.at) <= 0.12).map((one) => LEADS[one.what] ?? 0)) : 0, span = { from: Math.max(0, start + local.from - lead), to: start + local.to }, n = `Scene ${index + 1}`;
     if (cue.by === "quiet") {
-      meant.push(span); quiets.push(span); const settled = { from: Math.min(span.to, span.from + 0.45), to: span.to }, now = settled.to - settled.from > 0.1 ? loudness(level, settled) : 0, held = db(now) < Math.max(PLAIN, db(top) - 14);
+      meant.push(span); quiets.push(span); const settled = { from: Math.min(span.to, span.from + 0.45), to: span.to }, now = settled.to - settled.from > 0.1 ? loudness(level, settled) : 0, others = parts ? Math.hypot(loudness(parts.voice, settled), loudness(parts.music, settled)) : 0, held = db(now) < PLAIN || (db(now) < db(highest) - 14 && db(others) < -36);
       if (!held) problems.push(`${n} should be quiet (${`"${cue.what}"`}), but the sound there is nearly as loud as the rest of the film.`);
       cues.push({ scene: index + 1, what: cue.what, by: cue.by, ...span, heard: held, level: Math.round(db(now)) }); return;
     }

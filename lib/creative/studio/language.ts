@@ -132,6 +132,8 @@ export type Scene = Production["scenes"][number];
 export type Layer = Scene["layers"][number];
 export type Shot = Production["shots"][number];
 export type Heard = Scene["hear"][number];
+/** What a scene needs heard. A film saved before this existed has nothing written down. */
+export const heardIn = (scene: { hear?: Heard[] }): Heard[] => scene.hear ?? [];
 /** Whether this shot comes with any sound of its own. */
 export const records = (shot: Pick<Shot, "maker">) => shot.maker !== "silent";
 export type ClipLayer = Extract<Layer, { kind: "clip" }>;
