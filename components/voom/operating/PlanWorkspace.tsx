@@ -275,8 +275,10 @@ export function PlanWorkspace({
       : noteStatus === "error"
         ? "Reload the weekly note before building or replenishing."
         : "Save the weekly note before building or replenishing.";
+  // The one way this page starts planning, whichever button is showing.
+  const replenish = () => { void build(cadence, retryAvailable); };
   function runPrimaryAction() {
-    if (progress.action === "build" || progress.action === "replenish") { void build(cadence, retryAvailable); return; }
+    if (progress.action === "build" || progress.action === "replenish") { replenish(); return; }
     if (progress.action === "settings") { router.push("/app/settings"); return; }
     const entry = progress.action === "attention" ? attentionModel.problems[0]
       : progress.action === "review" ? approvalsReady[0]
@@ -312,7 +314,7 @@ export function PlanWorkspace({
             {progress.action === "settings"
               ? <Link href="/app/settings" data-plan-primary="" className={cx(BTN.primary, "flex-1 whitespace-nowrap sm:flex-none")}><Icon name="settings" size={14} />Choose channels</Link>
               : <button type="button" data-plan-primary="" className={cx(BTN.primary, "flex-1 whitespace-nowrap sm:flex-none")} disabled={busy || (primaryPlans && noteReady !== noteWeek)} aria-describedby={primaryPlans && noteBlockedHint ? "plan-build-hint" : undefined} onClick={runPrimaryAction}><Icon name={progress.action === "build" || progress.action === "replenish" ? "sparkle" : progress.action === "review" || progress.action === "attention" ? "eye" : "cal"} size={14} />{primaryLabel}</button>}
-            {replenishBeside && <button type="button" data-plan-replenish="" className={cx(BTN.outline, "flex-1 whitespace-nowrap !px-4 sm:flex-none")} disabled={busy || noteReady !== noteWeek} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={() => void build(cadence)}><Icon name="sparkle" size={14} />Replenish plan</button>}
+            {replenishBeside && <button type="button" data-plan-replenish="" className={cx(BTN.outline, "flex-1 whitespace-nowrap !px-4 sm:flex-none")} disabled={busy || noteReady !== noteWeek} aria-describedby={noteBlockedHint ? "plan-build-hint" : undefined} onClick={replenish}><Icon name="sparkle" size={14} />Replenish plan</button>}
             <button type="button" data-plan-add="" onClick={addContent} className={cx(BTN.outline, "shrink-0 whitespace-nowrap !px-4")}><Icon name="plus" size={14} />Add post</button>
           </div>
           {noteBlockedHint && <p id="plan-build-hint" role={noteStatus === "error" ? "alert" : "status"} className="text-xs leading-relaxed text-text-2 lg:text-right">{noteBlockedHint}</p>}
