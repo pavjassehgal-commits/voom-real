@@ -6,6 +6,7 @@ import { getVideoConfig } from "@/lib/media/video-config";
 import { createVideoProvider, type ReferenceImage } from "@/lib/media/video-provider";
 import { studioEnv } from "../lab/access.ts";
 import type { StudioBrief } from "./briefs.ts";
+import { avoidOnScreen } from "./avoid.ts";
 import { readReview, type ClipReview } from "./footage.ts";
 import type { Production, Shot } from "./language.ts";
 import { drawingsAsked, FILM_SLOW, FINAL_PROMPT, readReport, type FilmReport } from "./final.ts";
@@ -34,7 +35,8 @@ export function directorConfig(env: NodeJS.ProcessEnv = studioEnv()): AiConfig {
   return { provider: "openrouter", apiKey, baseUrl: "https://openrouter.ai/api/v1", model, requestTimeoutMs: 270_000 };
 }
 
-const looks = (brief: StudioBrief) => (brief.brandKit?.mustAvoid.length ? ` Never show: ${brief.brandKit.mustAvoid.join("; ")}.` : "");
+/** Only what can be seen, without the rule's own "no": "never show: no buy now" could put those words in the picture. */
+const looks = (brief: StudioBrief) => { const rules = avoidOnScreen(brief).map((rule) => rule.replace(/^(?:no|never(?: show)?|don['’]t show|avoid)\s+/i, "")); return rules.length ? ` Never show: ${rules.join("; ")}.` : ""; };
 
 const alikeText = (a: string, b: string) => {
   const [x, y] = [a, b].map((text) => new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? []));

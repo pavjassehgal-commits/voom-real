@@ -387,3 +387,13 @@ test("the packaged encoder makes the server's sound: H.264 and AAC, full size, a
   assert.deepEqual([read.width, read.height], [1080, 1920]); for (const part of ["avc1", "avcC", "mp4a", "esds"]) assert.ok(text.includes(part), part); assert.ok(!text.includes("Opus") && !text.includes("edts"), "no Opus and no edit list"); assert.ok(text.indexOf("moov") < text.indexOf("mdat"), "it can start before it has loaded");
   const seen = inspectVideoBytes(made.film); assert.deepEqual([seen?.mimeType, seen?.width, seen?.height], ["video/mp4", 1080, 1920], "the app's own upload check accepts it"); assert.ok(Math.abs(seen.durationSeconds - made.seconds) < 0.2);
 });
+
+test("the Brand page's ready-made rules never block an ordinary film, and an owner's rule about what is shown still does", async () => {
+  const director = await importApp("lib/creative/studio/director.ts"), makers = await importApp("lib/creative/studio/makers.ts"), { AVOID_RULES } = await importApp("lib/brand/sections.ts");
+  const shot = { id: "stuck", maker: "silent", seconds: 6, person: "An invented adult in their thirties, natural face, looking at the cat.", place: "A small café with a mountain poster", framing: "Vertical, one person", action: "They smile.", lines: [], sound: "", delivery: "", showsProduct: false };
+  const plan = { shape: "9:16", scenes: [{ layers: [{ kind: "text", text: "No rush." }] }], shots: [shot] }, brief = (mustAvoid) => ({ key: "customer", business: {}, products: [], weeklyNote: "", assets: {}, brandKit: { mustAvoid, bannedWords: [] } });
+  assert.deepEqual(director.truthProblems(plan, brief([...AVOID_RULES])), []);
+  assert.deepEqual(director.truthProblems(plan, brief([...AVOID_RULES, "No mountains"])), ["It breaks the owner's rule: No mountains"]);
+  const asked = (rules) => makers.shotPrompt(shot, brief(rules));
+  assert.doesNotMatch(asked([...AVOID_RULES]), /buy now|Never show/); assert.match(asked([...AVOID_RULES, "No gyms or athletes"]), /Never show: gyms or athletes\./);
+});

@@ -19,6 +19,7 @@ import { countProblems } from "./final.ts";
 import { z } from "zod";
 import { AiError, type AiProvider } from "@/lib/ai/types";
 import type { PostBrief, StudioBrief, Wish } from "./briefs.ts";
+import { avoidOnScreen } from "./avoid.ts";
 import { continued, CutOff, cutOff, pack, stopsShort, unpack } from "./compact.ts";
 import { cutProblems, describeFootage, factsFrom, isOwn, type ClipReview, type Reviews } from "./footage.ts";
 import { craftProblems, CUTS, ENTERS, EXITS, IDLES, layerDefaults, MOODS, productionSchema, REGISTERS, SHADES, SOUNDS, TYPEFACES, undrawable, type Production } from "./language.ts";
@@ -194,14 +195,14 @@ export function clientPayload(brief: StudioBrief, wish: Wish, recent: readonly S
 /** What the film says must come from the owner, and a presenter must not pose as a customer. */
 export function truthProblems(production: Production, brief: StudioBrief): string[] {
   const out: string[] = [], said = [...production.scenes.flatMap((scene) => scene.layers.flatMap((item) => (item.kind === "text" ? [item.text.replace(/[*\n]/g, " ")] : []))), ...production.shots.flatMap((shot) => shot.lines)];
-  const known = ` ${plain(JSON.stringify([brief.business, brief.products, brief.brandKit, brief.weeklyNote, brief.post?.campaign ? [brief.post.campaign.offer, brief.post.campaign.notes] : []]))} `, everything = said.join(" . "), shown = production.shots.flatMap((shot) => [shot.person, shot.place, shot.framing, shot.action]).join(" . ").replace(/\b(?:no|not|without|never)\s+[^.,;]*/gi, " ");
+  const known = ` ${plain(JSON.stringify([brief.business, brief.products, brief.brandKit, brief.weeklyNote, brief.post?.campaign ? [brief.post.campaign.offer, brief.post.campaign.notes] : []]))} `, everything = said.join(" . "), shown = production.shots.flatMap((shot) => [shot.person, shot.place, shot.framing, shot.action]).join(" . ").replace(/\b(?:no|not|without|never)\s+[^.,;]*/gi, " ").replace(/\binvented\b/gi, " "); // Every presenter is written down as "an invented adult": that is our own rule, not a claim.
   for (const claim of everything.match(/(?:[$€£%]|\b(?:aed|usd|dhs?)\b)\s*\d[\d.,]*|\b\d[\d.,]*\s*(?:%|percent\b|aed\b|usd\b|dhs?\b|dollars?\b|years?\b|customers?\b|people\b|reviews?\b|stars?\b|x\b)/gi) ?? []) if (!known.includes(plain(claim))) out.push(`"${claim.trim()}" was not supplied by the owner.`);
   for (const word of brief.brandKit?.bannedWords ?? []) if (plain(word) && ` ${plain(everything)} `.includes(` ${plain(word)} `)) out.push(`It uses the banned word "${word}".`);
   const testimony = production.shots.flatMap((shot) => shot.lines).join(" ").match(/\b(?:i(?:'ve| have) been using|changed my life|i bought|since i (?:started|switched|got)|i(?:'m| am) a customer|as a customer|my (?:skin|back|hair) (?:is|has|feels|cleared)|best .* i(?:'ve| have) ever)\b/i);
   if (testimony) out.push(`"${testimony[0]}" makes the presenter sound like a real customer. They can demonstrate or explain, never testify.`);
   if (/\b(?:child|kid|baby|toddler|teenager|schoolgirl|schoolboy|boy|girl|celebrity|famous|lookalike|looks like [A-Z])/.test(production.shots.map((shot) => shot.person).join(" "))) out.push("People on screen must be invented adults.");
   const seen = new Set(plain(shown).split(" "));
-  for (const rule of brief.brandKit?.mustAvoid ?? []) for (const part of rule.split(/\s+or\s+|[,;/]/i)) { const what = plain(part).split(" ").filter((word) => word.length > 2 && !/^(?:never|show|avoid|don't|using|without|must|anything|like|look)$/.test(word)); if (what.length && what.every((word) => seen.has(word) || seen.has(word.replace(/s$/, "")))) out.push(`It breaks the owner's rule: ${rule}`); }
+  for (const rule of avoidOnScreen(brief)) for (const part of rule.split(/\s+or\s+|[,;/]/i)) { const what = plain(part).split(" ").filter((word) => word.length > 2 && !/^(?:never|show|avoid|don't|using|without|must|anything|like|look)$/.test(word)); if (what.length && what.every((word) => seen.has(word) || seen.has(word.replace(/s$/, "")))) out.push(`It breaks the owner's rule: ${rule}`); }
   return out;
 }
 
