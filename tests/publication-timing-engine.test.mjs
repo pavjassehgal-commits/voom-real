@@ -64,6 +64,21 @@ for (const name of UNDATED) test(`${name}: with no known date it can be mentione
   }
 });
 
+/** [season, market, a day before it, days inside it, a day after it]; the edges have three weeks of grace. */
+for (const [name, market, early, inside, late] of [
+  ["Spring", "GB", "2027-01-15", ["2027-03-01", "2027-04-15", "2027-05-31"], "2027-07-15"], ["Summer", "GB", "2027-04-15", ["2027-06-01", "2027-07-15", "2027-08-31"], "2027-10-15"],
+  ["Autumn", "GB", "2027-07-15", ["2027-09-01", "2027-10-15", "2027-11-30"], "2028-01-15"], ["Winter", "GB", "2027-10-15", ["2027-12-01", "2028-01-15", "2028-02-28"], "2028-04-15"],
+  ["Spring", "AU", "2027-07-15", ["2027-09-01", "2027-10-15"], "2028-01-15"], ["Summer", "AU", "2027-10-15", ["2027-12-01", "2028-01-15"], "2028-04-15"], ["Autumn", "AU", "2027-01-15", ["2027-03-01", "2027-04-15"], "2027-07-15"], ["Winter", "AU", "2027-04-15", ["2027-06-01", "2027-07-15"], "2027-10-15"],
+  ["Back to school", "GB", "2027-05-31", ["2027-08-15", "2027-09-05"], "2027-11-15"],
+]) test(`${name} (${market}): before, during and after`, () => {
+  for (const date of [early, late]) assert.ok(hard(`${name} is here!`, check(date, [market])).length, date);
+  for (const date of inside) assert.deepEqual(hard(`${name} is here!`, check(date, [market])), [], date);
+});
+
+test("a bank holiday has no date Voom knows, so it is left to the owner", () => {
+  for (const date of ["2027-01-15", "2027-08-30"]) assert.deepEqual(hard("Join us this bank holiday.", check(date, ["GB"])), []);
+});
+
 test("dates past the supported calendar are unknown, never guessed", () => {
   for (const [says, date, market] of [["Diwali", "2031-11-14", "IN"], ["Holi", "2032-03-27", "IN"], ["Lunar New Year", "2033-01-31", "SG"]]) {
     assert.deepEqual(hard(`Happy ${says}!`, check(date, [market])), ["unconfirmed_date"], says);
