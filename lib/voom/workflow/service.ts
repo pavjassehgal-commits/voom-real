@@ -533,7 +533,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           await noteRejection(reason);
         }
       }
-      const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null, 
+      const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null,
         // The slot's lease covers two generations while trends are on: one
         // rewrite of mistimed words may use the second when no trend idea did.
         mayRewriteTiming: trendContextEnabled() && !opportunity,
