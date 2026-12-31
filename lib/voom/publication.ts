@@ -111,8 +111,11 @@ const season = (month: number): Dates => (year, market) => {
 };
 
 const MOMENTS: readonly Moment[] = [
-  { name: "New Year", names: ["new year", "new years", "new years day", "new years eve", "nye"], dates: (year) => span(iso(year - 1, 12, 31), 5), lead: 7, grace: 25 },
-  { name: "Christmas", names: ["christmas", "christmas day", "christmas eve", "xmas"], dates: fixed(12, 24, 2), lead: 27, grace: 1, notIn: ["SA", "KW"] },
+  // An eve is its own night: "Happy New Year" is still natural on 2 January, a New Year's Eve party is not.
+  { name: "New Year's Eve", names: ["new years eve", "new year eve", "nye", "new year countdown", "new years countdown", "countdown to the new year", "countdown to midnight"], dates: fixed(12, 31), lead: 7 },
+  { name: "New Year", names: ["new year", "new years", "new years day"], dates: fixed(1, 1, 4), lead: 8, grace: 25 },
+  { name: "Christmas Eve", names: ["christmas eve", "xmas eve"], dates: fixed(12, 24), lead: 14, notIn: ["SA", "KW"] },
+  { name: "Christmas", names: ["christmas", "christmas day", "xmas"], dates: fixed(12, 25), lead: 28, grace: 1, notIn: ["SA", "KW"] },
   { name: "Boxing Day", names: ["boxing day"], dates: fixed(12, 26), lead: 4, where: ["GB", "CA", "AU", "NZ", "ZA", "NG", "KE", "HK"] },
   { name: "Valentine's Day", names: ["valentines day", "valentines", "valentine"], dates: fixed(2, 14), lead: 16 },
   { name: "International Women's Day", names: ["womens day"], dates: fixed(3, 8), lead: 7 },
@@ -322,6 +325,9 @@ export interface TimingCheck { date: string; publishAt: string; timeZone: string
 const LOOKING_BACK = /\b(?:after|since|over|past|last (?:week|month|year|night)|leftovers?|recover\w*|was|were|next (?:year|time|christmas|one)|behind|detox|survived|ended)\b|\bpost-/;
 const MORNING = /\b(?:good morning|rise and shine|start your (?:day|morning)|this morning|morning (?:vibes|mood|motivation))\b/;
 const NIGHT = /\b(?:good evening|good night|goodnight|end your day)\b/;
+const COUNTDOWN = /\bcount(?:s|ing|ed)?[ -]?downs?\b/;
+/** Days into January when a countdown beside "New Year" can only mean the night that has gone. */
+const COUNTDOWN_OVER_DAYS = 10;
 const DAY_NAMES = WEEKDAYS.map((day) => day.toLowerCase());
 
 function problemsIn(sentence: string, check: TimingCheck, hashtag: boolean): TimingProblem[] {
@@ -360,6 +366,12 @@ export function timingProblems(texts: readonly (string | null | undefined)[], ch
     if (!text) continue;
     for (const tag of text.match(/#[\p{L}\p{N}_]+/gu) ?? []) for (const item of problemsIn(tag, check, true)) found.set(item.problem, item);
     for (const sentence of text.replace(/#[\p{L}\p{N}_]+/gu, " ").split(/(?<=[.!?…])\s+|\n+/)) for (const item of problemsIn(sentence, check, false)) found.set(item.problem, item);
+  }
+  // The occasion and its countdown are often sentences apart, so this one reads the whole post.
+  const whole = texts.filter(Boolean).join("\n"), names = (text: string) => occasionsIn(text).some(({ moments }) => moments.some((moment) => moment.name.startsWith("New Year")));
+  if (check.date.slice(5) <= `01-${COUNTDOWN_OVER_DAYS}` && COUNTDOWN.test(plain(whole)) && names(whole) && !COUNTDOWN.test(plain(check.ownerWords)) && !names(check.ownerWords)) {
+    const problem = `New Year's Eve and its countdown are over by ${check.date}.`;
+    found.set(problem, { kind: "past_occasion", untrue: true, problem });
   }
   return [...found.values()];
 }

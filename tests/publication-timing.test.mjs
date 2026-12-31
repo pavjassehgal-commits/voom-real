@@ -107,6 +107,22 @@ test("words that would be untrue on the day are found", () => {
   assert.deepEqual(kinds("Start your day with a latte.", check("2027-01-05", 19)), ["wrong_time_of_day"]);
 });
 
+test("an eve is over the next day, while the season's greeting still stands", () => {
+  // The words real MARA wrote for Saturday 2 January 2027, 7:30 PM.
+  const real = ["NYE Cat Countdown Reel", "Watch the cats count down to the New Year with us!", "Our feline friends are ready to ring in 2027! Come join the cozy celebration, sip a mocktail, and let a cat choose your seat.", "Visit us tonight and celebrate the countdown with our cats!", "On-screen countdown overlay, cats react with gentle head tilts.", "Final frame: cats curled on tables, Happy New Year appears."];
+  const found = (texts, date, extra = {}) => p.timingProblems(texts, check(date, 19, extra)).map((item) => item.kind);
+  assert.ok(found(real, "2027-01-02").length); assert.ok(found(real, "2027-01-01").length); assert.ok(found(real, "2027-01-05").length);
+  assert.ok(found(real.slice(1), "2027-01-02").length, "without the letters NYE the countdown alone gives it away");
+  assert.deepEqual(found(real, "2026-12-31"), [], "right on the night itself"); assert.deepEqual(found(real, "2026-12-29"), []);
+  assert.deepEqual(kinds("Happy New Year from the cats!", check("2027-01-02", 19)), []);
+  assert.deepEqual(kinds("The countdown to our reopening is on.", check("2027-01-05", 19)), []);
+  assert.deepEqual(found(["New Year countdown, one more time."], "2027-01-02", { ownerWords: "We hold a second New Year countdown on 2 January" }), []);
+  assert.deepEqual(kinds("Join us this Christmas Eve.", check("2026-12-25", 19)), ["past_occasion"]); assert.deepEqual(kinds("Merry Christmas!", check("2026-12-25", 19)), []);
+  assert.deepEqual(p.withoutMistimedTags(["#NYE", "#NewYear2027", "#NewYearsEve"], check("2027-01-02", 19)), ["#NewYear2027"]);
+  const calendar = p.seasonalCalendar("2027-01-02", ["AE"]);
+  assert.ok(calendar.alreadyPassed.includes("New Year's Eve")); assert.ok(calendar.upcoming.some((item) => item.name === "New Year"));
+});
+
 test("ordinary writing is left alone", () => {
   const fine = [
     ["Sundays are for soft paws.", "2027-01-03", 19], ["Join us this Friday for a quiet hour.", "2027-01-06", 18], ["Our Sunday brunch is back.", "2027-01-06", 18],
