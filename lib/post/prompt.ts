@@ -12,6 +12,7 @@
  *    unseen prompt still says MARA has not seen the file.
  *  - Generated visuals are described as generated from a text prompt.
  */
+import type { PublicationContext } from "@/lib/voom/publication";
 import { z } from "zod";
 // Type-only on purpose: this module stays dependency-free at runtime so the
 // Node test suite can import it directly.
@@ -189,6 +190,9 @@ export interface PostPlanContext {
   validUntil: string | null;
 }
 
+/** The owner's own words about the business: the only place a market is read from. */
+export const postBusinessWords = (brand: PostBrandContext) => [brand.brandDescription, brand.targetCustomer, brand.brandName, brand.industry, brand.mainGoal];
+
 /** Text-only context handed to the provider. Never contains media bytes. */
 export function buildPostContextPayload(input: {
   brand: PostBrandContext;
@@ -196,6 +200,8 @@ export function buildPostContextPayload(input: {
   format: string;
   kind: "instagram_post" | "reel" | "story";
   brief?: string;
+  /** When it goes out and what is around that date; absent when it could not be read. */
+  publication?: PublicationContext | null;
 }) {
   const payload = {
     business: {
@@ -218,6 +224,7 @@ export function buildPostContextPayload(input: {
     requestedFormat: input.format,
     contentType: input.kind === "reel" ? "reel" : input.kind === "story" ? "instagram_story" : "instagram_feed_post",
     userBrief: (input.brief ?? "").slice(0, 800),
+    ...(input.publication ?? {}),
   };
   // The key exists only when the account has a Brand Kit with content, so
   // payloads for every other account are unchanged.
@@ -241,6 +248,8 @@ export function buildExistingContentPayload(input: {
   visual?: { description: string } | null;
   /** The owner's own line on what this post is for ("What is this post for?"), or empty. */
   brief?: string | null;
+  /** When it goes out and what is around that date; absent when it could not be read. */
+  publication?: PublicationContext | null;
 }) {
   const seen = input.visual?.description.trim().slice(0, 400) || "";
   const purpose = (input.brief ?? "").trim().slice(0, 800);
@@ -259,6 +268,7 @@ export function buildExistingContentPayload(input: {
       ? "MARA looked at a small copy of this image once; importedFile.whatMaraSaw is everything she saw. Write for that picture, in the brand's voice, and state nothing about the image beyond that description."
       : "MARA cannot see this file. Use only the metadata above plus the business and plan context. Do not describe the visual.",
     currentTime: input.nowIso,
+    ...(input.publication ?? {}),
     business: {
       name: input.brand.brandName.slice(0, 160),
       description: input.brand.brandDescription.slice(0, 800),

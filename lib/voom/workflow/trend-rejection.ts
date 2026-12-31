@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * and which part of the draft. Never the draft, the matched text, the topic or
  * anything about the business.
  */
-const RULES = new Set(["unsupported_number", "price_or_discount", "partnership_claim", "link", "guarantee_or_result", "popularity_claim"]);
+const RULES = new Set(["unsupported_number", "price_or_discount", "partnership_claim", "link", "guarantee_or_result", "popularity_claim", "mistimed"]);
 const FIELDS = new Set(["concept", "hook", "caption", "cta", "hashtags", "description", "script", "visualBrief"]);
 const PREFIX = "trend_rejected:";
 const MAX_REASONS = 8;

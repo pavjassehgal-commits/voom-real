@@ -4,6 +4,7 @@ import { planActionChannelLabel, planActionChannelFor, type PlanFormat, type Pla
 import { PERFORMANCE_ADVISORY_RULES, compactPlanContext, type PerformancePlanContext } from "@/lib/performance/plan-context";
 import type { TrendPromptContext } from "@/lib/trends/opportunity";
 import { withBrandKitRules, type BrandKitPromptContext } from "@/lib/brand/context";
+import { withPublicationRules, type PublicationTime, type SeasonalCalendar } from "@/lib/voom/publication";
 
 /**
  * MARA's strict text-only output for one server-assigned social plan slot.
@@ -44,7 +45,7 @@ export const plannedContentJsonSchema = {
   },
 } as const;
 
-export const PLANNED_CONTENT_SYSTEM_PROMPT = `You are MARA, Voom's practical AI marketing manager, writing ONE scheduled social item for the authenticated user's own business.
+export const PLANNED_CONTENT_SYSTEM_PROMPT = withPublicationRules(`You are MARA, Voom's practical AI marketing manager, writing ONE scheduled social item for the authenticated user's own business.
 
 The user payload contains an assignedSocialSlot. Its channel and format were selected by Voom's server and are immutable. Write content for that exact assignment. Never choose, change, clone, or add another platform or format. The output schema has no channel or format field by design.
 
@@ -78,7 +79,7 @@ PERFORMANCE EVIDENCE
 The payload may carry recentPerformance only for Instagram slots: real measured results from this business's own already-published Instagram content (or null when Voom has not measured enough yet).
 ${PERFORMANCE_ADVISORY_RULES.map((rule) => `- ${rule}`).join("\n")}
 - Performance evidence is advisory and must never override assignedSocialSlot.
-- When recentPerformance is null, plan from the supplied brand context, goal and already-planned concepts only.`;
+- When recentPerformance is null, plan from the supplied brand context, goal and already-planned concepts only.`);
 
 /**
  * Rules added to the system prompt ONLY when verified trend evidence is
@@ -88,6 +89,7 @@ ${PERFORMANCE_ADVISORY_RULES.map((rule) => `- ${rule}`).join("\n")}
 export const TREND_EVIDENCE_RULES = [
   "The payload may carry trendOpportunity: a timely topic Voom verified from dated public sources for this business's market, with its facts and their sources.",
   "Voom has already determined that trendOpportunity is relevant to this business and slot. Meaningfully use it and explicitly name trendOpportunity.topic in the deliverable; generic copy that merely hints at the topic is invalid.",
+  "trendOpportunity.observedAt is when the interest was measured, not when this is read. Write about the topic as it will stand at scheduledFor, and never as breaking or happening now unless eventWindow covers that date.",
   "Use only the facts listed in trendOpportunity.facts. Never add dates, numbers, prizes, prices, partnerships or claims that are not listed there.",
   "Never imply the business is an official partner, sponsor or participant of the topic unless the business context says so.",
   "trendOpportunity is advisory and must never override assignedSocialSlot, the business context or the rules above.",
@@ -114,6 +116,8 @@ export function buildPlannedContentPayload(input: {
   localDate: string;
   localTime: string;
   timezone: string;
+  /** Weekday and part of day, and the occasions around that date. */
+  publication?: { time: PublicationTime; seasonalCalendar: SeasonalCalendar };
   recentConcepts: string[];
   performance?: PerformancePlanContext | null;
   /** Verified trend evidence; present only when the trend feature flag is on. */
@@ -133,7 +137,11 @@ export function buildPlannedContentPayload(input: {
       label: planActionChannelLabel(actionChannel),
     },
     contentType: actionChannel,
-    scheduledFor: { date: input.localDate, localTime: input.localTime, timezone: input.timezone },
+    scheduledFor: {
+      date: input.localDate, localTime: input.localTime, timezone: input.timezone,
+      ...(input.publication ? { weekday: input.publication.time.weekday, partOfDay: input.publication.time.partOfDay } : {}),
+    },
+    ...(input.publication ? { seasonalCalendar: input.publication.seasonalCalendar } : {}),
     alreadyPlannedConcepts: input.recentConcepts.slice(0, 14),
     recentPerformance: input.channel === "instagram" && input.performance
       ? compactPlanContext(input.performance)

@@ -1,4 +1,6 @@
 import "server-only";
+import { withPublicationRules } from "@/lib/voom/publication";
+import { loadPublicationContext } from "@/lib/voom/publication-server";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAiProvider, type AiProvider } from "@/lib/ai";
@@ -203,6 +205,21 @@ export async function abandonQueuedVideoGenerationRow(
   return (data as unknown as VideoJobRow | null) ?? null;
 }
 
+/** When this draft goes out. Never throws: an unread date is left out, not guessed. */
+async function loadDraftPublication(admin: SupabaseClient, ownerId: string, draftId: string, brand: VideoPortDependencies["brand"]) {
+  try {
+    const { data, error } = await admin.from("mara_drafts").select("proposed_publish_at").eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
+    if (error || !data) return null;
+    const publishAt = (data as { proposed_publish_at?: unknown }).proposed_publish_at;
+    return await loadPublicationContext(admin, ownerId, {
+      publishAt: typeof publishAt === "string" ? publishAt : null,
+      businessWords: [brand.description, brand.targetCustomer, brand.name, brand.industry, brand.mainGoal],
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGenerationPorts {
   const { admin, provider, imageProvider, brand, plan } = deps;
   const usageRecorder = createUsageRecorder(admin);
@@ -385,12 +402,13 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         brief: input.brief,
         hasSourceImage: input.hasSourceImage,
       });
+      const publication = await loadDraftPublication(admin, input.ownerId, input.draftId, brand);
       const generationSegment = input.generationId ? `${input.generationId.slice(0, 48)}:` : "";
       const operationKey = `video-plan:${input.draftId.slice(0, 48)}:${generationSegment}${randomUUID()}`;
       const parsed = await (deps.aiProvider ?? createAiProvider()).structured({
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: JSON.stringify(context) },
+          { role: "system", content: publication ? withPublicationRules(systemPrompt, { mayBeUndated: true }) : systemPrompt },
+          { role: "user", content: JSON.stringify({ ...context, ...(publication ?? {}) }) },
         ],
         temperature: 0.6,
         // Room for a reasoning model's thinking tokens, which count against

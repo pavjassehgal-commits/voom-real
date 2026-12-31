@@ -167,12 +167,18 @@ function marketCaveat(o: MatchableObservation, profile: BusinessTrendProfile): s
 export function selectTrendIdeasForBusiness(
   profile: BusinessTrendProfile,
   observations: readonly MatchableObservation[],
-  options: { now: number; max?: number },
+  options: {
+    now: number; max?: number;
+    /** The post this is for. Evidence is then judged on the day it is read, not the day it is planned. */
+    post?: { date: string; publishAt: string; fits: (trend: { topic: string; eventWindow: { start: string; end: string } | null; observedAt: string }) => boolean };
+  },
 ): BusinessTrendSelection {
   const max = Math.min(Math.max(options.max ?? MAX_TREND_IDEAS_PER_RUN, 0), 6);
   const allowedCountries = new Set([WORLDWIDE_MARKET, ...profile.markets.map((m) => m.country)]);
   const eligible = observations.filter((o) => o.platform === "web" && allowedCountries.has(o.market.country)
-    && Number.isFinite(Date.parse(o.freshness.expiresAt)) && Date.parse(o.freshness.expiresAt) > options.now);
+    && Number.isFinite(Date.parse(o.freshness.expiresAt)) && Date.parse(o.freshness.expiresAt) > options.now
+    // A holiday is a date in a calendar: it does not go stale before the day itself.
+    && (!options.post || o.sourceId === "public_holidays_nager" || Date.parse(o.freshness.expiresAt) > Date.parse(options.post.publishAt)));
   if (eligible.length === 0) return { status: "evergreen", profile, reason: "no_usable_evidence" };
 
   const candidates: (TrendIdea & { key: string })[] = [];
@@ -200,7 +206,7 @@ export function selectTrendIdeasForBusiness(
     let matchedTerm: string | null = null;
 
     if (o.sourceId === "public_holidays_nager") {
-      const holiday = holidayIdea(o, options.now);
+      const holiday = holidayIdea(o, options.post ? Date.parse(`${options.post.date}T00:00:00Z`) : options.now);
       if (!holiday) continue;
       built = holiday;
       kind = overlap.length > 0 ? "industry_match" : "holiday";
@@ -238,6 +244,7 @@ export function selectTrendIdeasForBusiness(
       continue;
     }
     if (!built || !kind) continue;
+    if (options.post && !options.post.fits({ topic: built.topic, eventWindow: built.eventWindow, observedAt: o.window.end })) continue;
     const caveats = [`Do not imply that the business is an official partner, sponsor or participant of ${built.topic}.`, marketCaveat(o, profile), ...built.caveats]
       .map((c) => c.slice(0, 400)).slice(0, 4);
     candidates.push({

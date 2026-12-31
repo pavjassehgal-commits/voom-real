@@ -505,6 +505,8 @@ test("lib/trends is pure: no network, database, AI, environment, clock, randomne
 // and service. Runtime reads and validation stay behind
 // VOOM_TREND_CONTEXT_ENABLED, which is off by default.
 const TREND_TYPE_IMPORTERS = new Map([
+  // Not trend evidence: the word list that reads which countries a business names itself.
+  [path.join("lib", "voom", "publication.ts"), 'import { marketsMentioned } from "@/lib/trends/industry";'],
   [path.join("lib", "voom", "workflow", "prompt.ts"), 'import type { TrendPromptContext } from "@/lib/trends/opportunity";'],
   [path.join("lib", "voom", "workflow", "service.ts"), [
     'import type { TrendPromptContext } from "@/lib/trends/opportunity";',

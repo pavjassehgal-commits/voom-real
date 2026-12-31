@@ -1,3 +1,6 @@
+import { withPublicationRules } from "@/lib/voom/publication";
+import { loadPublicationContext } from "@/lib/voom/publication-server";
+import { postBusinessWords } from "@/lib/post/prompt";
 import { brandKitFailureResponse } from "@/lib/brand/context";
 import { getCurrentUser } from "@/lib/voom/server-data";
 import { AiError, createAiProvider, createAiVisionProvider } from "@/lib/ai";
@@ -69,12 +72,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (!brand) return Response.json({ error: "Complete your brand profile before asking MARA for suggestions." }, { status: 409 });
 
+  const publication = await loadPublicationContext(admin, user.id, { publishAt: post.scheduledAt, businessWords: postBusinessWords(brand) });
   const seen = assetKind === "image" ? await lookAtPostImage(admin, user.id, id, brand) : null;
 
   try {
     const suggestion = await createAiProvider().structured({
       messages: [
-        { role: "system", content: withBrandKitRules(seen ? POST_SUGGESTION_SEEN_SYSTEM_PROMPT : POST_SUGGESTION_SYSTEM_PROMPT, brand.brandKit) },
+        { role: "system", content: withPublicationRules(withBrandKitRules(seen ? POST_SUGGESTION_SEEN_SYSTEM_PROMPT : POST_SUGGESTION_SYSTEM_PROMPT, brand.brandKit), { mayBeUndated: true }) },
         {
           role: "user",
           content: JSON.stringify(buildExistingContentPayload({
@@ -87,6 +91,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             nowIso: new Date().toISOString(),
             visual: seen ? { description: seen } : null,
             brief,
+            publication,
           })),
         },
       ],

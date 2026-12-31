@@ -25,6 +25,7 @@
  * suite executes it for real.
  */
 
+import { namesAnOccasion } from "@/lib/voom/publication";
 import { z } from "zod";
 
 import { evaluateContentSafetyBlockers } from "@/lib/mara/autopilot-safety";
@@ -131,6 +132,7 @@ export const FLOW_INTELLIGENCE_SYSTEM_PROMPT = [
   "- Never include an email address, phone number, ID number or any personal data in the copy.",
   "- Start the body with the greeting line exactly as supplied, using the {firstName} token. Never invent a person's name.",
   "- Each email must have a different subject and a different call to action. Repeating yourself across the sequence is a failure.",
+  "- These emails go out on whatever day each customer triggers them, all year round. Never name a holiday, season, weekday, date or time of day, unless the brand's own description is about it.",
   "- waitMinutes is a suggestion only; it is clamped to the business's own limits afterwards.",
   "- Return valid JSON matching the schema. No commentary outside the JSON.",
 ].join("\n");
@@ -241,6 +243,7 @@ export function ensureUnsubscribeFooter(body: string, brandName: string): string
  */
 export function applyFlowIntelligence(input: ApplyFlowIntelligenceInput): AppliedFlow {
   const { skeleton, intelligence } = input;
+  const ownerWords = [input.brand.brandName, input.brand.brandDescription, input.brand.mainGoal, input.brand.industry, skeleton.objective].filter(Boolean).join(". ");
   const brandName = input.brand.brandName || "this business";
   const allowed = new Set((input.allowedUrls ?? []).map((url) => url.trim().toLowerCase()).filter(Boolean));
 
@@ -278,7 +281,7 @@ export function applyFlowIntelligence(input: ApplyFlowIntelligenceInput): Applie
       continue;
     }
 
-    const refusal = validateProposal({ proposal, allowed, usedSubjects, usedBodies, usedCtas });
+    const refusal = validateProposal({ proposal, allowed, usedSubjects, usedBodies, usedCtas, ownerWords });
     if (refusal) {
       fallbackPositions.push(base.position);
       steps.push({ ...deterministic, refusal });
@@ -330,6 +333,7 @@ function validateProposal(input: {
   usedSubjects: ReadonlySet<string>;
   usedBodies: ReadonlySet<string>;
   usedCtas: ReadonlySet<string>;
+  ownerWords: string;
 }): string | null {
   const { proposal } = input;
   const subject = proposal.subject.trim();
@@ -351,6 +355,9 @@ function validateProposal(input: {
 
   const blockers = evaluateContentSafetyBlockers([subject, preview, body, cta].join("\n"));
   if (blockers.length > 0) return `unsafe_content:${blockers[0]}`;
+
+  // Nobody knows the day this email will be read, so it cannot name one.
+  if (namesAnOccasion([subject, preview, body, cta], input.ownerWords)) return "names_an_occasion";
 
   // A stub is not an email: MARA has to actually write the body, otherwise the
   // deterministic copy — which is always complete — is used instead.

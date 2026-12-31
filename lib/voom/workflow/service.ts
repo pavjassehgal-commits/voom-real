@@ -27,6 +27,7 @@ import { buildMarketingState } from "@/lib/coordinator/state";
 import { identifyCalendarGaps } from "@/lib/coordinator/engine";
 import { recordTrendRejection, trendRejectionCode } from "@/lib/voom/workflow/trend-rejection";
 import { MAX_TREND_IDEAS_PER_RUN } from "@/lib/trends/relevance";
+import { businessMarkets, publicationTime, seasonalCalendar, timingProblems, trendFitsPublication, withoutMistimedInlineTags, withoutMistimedTags } from "@/lib/voom/publication";
 import type { TrendRpcClient } from "@/lib/trends/supabase-rpc";
 import { buildPlannedContentPayload, plannedContentJsonSchema, plannedContentSchema, plannedContentSystemPrompt } from "./prompt";
 import { brandKitPromptContext, loadBrandKit, type BrandKitPromptContext } from "@/lib/brand/context";
@@ -90,6 +91,19 @@ class TrendContentRejectedError extends Error {
 }
 /** A received answer that failed one of Voom's own content checks. */
 class ContentRejectedError extends Error {}
+
+/** The timing rewrite already classified its own failure: pass it on untouched. */
+class RewriteFailure extends Error {
+  readonly reason: unknown;
+  constructor(reason: unknown) { super("content_generation_failed"); this.reason = reason; }
+}
+function rethrow(reason: unknown): never { throw new RewriteFailure(reason); }
+
+/** The countries this business names in its own words. */
+const planMarkets = (business: Record<string, unknown>) => {
+  const words = businessTrendProfileInput(business);
+  return businessMarkets(words.description, Array.isArray(words.targetCustomer) ? words.targetCustomer.join(" • ") : words.targetCustomer, words.brandName, words.industry, words.goal);
+};
 
 export interface WorkflowRunInput {
   ownerId: string;
@@ -173,7 +187,7 @@ export interface WorkflowPlanningDeps {
 
 type TrendPlan =
   | { mode: "reviewed"; context: TrendPromptContext }
-  | { mode: "matched"; contexts: TrendPromptContext[] }
+  | { mode: "matched"; ideasFor: (slot: PlanSlot) => TrendPromptContext[] }
   | { mode: "none"; enabled: boolean };
 
 function businessTrendProfileInput(business: Record<string, unknown>) {
@@ -367,7 +381,7 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
   // MAX_TREND_IDEAS_PER_RUN automatically matched ideas fill the first slots
   // and the rest stay evergreen. Any failure to load simply plans without it.
   let trendPlan: Promise<TrendPlan> | null = null;
-  let matchedSlotsUsed = 0;
+  const usedTrendTopics = new Set<string>();
   const trendPlanForRun = (): Promise<TrendPlan> => {
     if (!trendContextEnabled()) return Promise.resolve({ mode: "none", enabled: false });
     trendPlan ??= (async (): Promise<TrendPlan> => {
@@ -378,15 +392,23 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
       // Each date is finished in its own run, so trying trend ideas here could
       // pay for a rejected draft on every date. The first run already tried.
       if (context.finishingRequest) return { mode: "none", enabled: true };
-      const matcher = context.planningDeps?.trendIdeas
-        ?? (async (db: AdminClient, business: Record<string, unknown>, now: Date) => {
-          const selection = await loadBusinessTrendIdeas(db as unknown as TrendRpcClient, businessTrendProfileInput(business), now, { max: MAX_TREND_IDEAS_PER_RUN });
-          return selection.status === "matched" ? selection.ideas.map((idea) => idea.context) : [];
-        });
-      const contexts = await matcher(admin, context.business, context.now).catch(() => [] as TrendPromptContext[]);
-      return contexts.length > 0
-        ? { mode: "matched", contexts: contexts.slice(0, MAX_TREND_IDEAS_PER_RUN) }
-        : { mode: "none", enabled: true };
+      const supplied = context.planningDeps?.trendIdeas;
+      const markets = planMarkets(context.business);
+      // Each idea is judged on the day its post is read, never on the day it is planned.
+      const dayOf = (slot: PlanSlot) => {
+        const post = { date: slot.date, publishAt: slot.publishAt };
+        return { ...post, fits: (idea: Pick<TrendPromptContext, "topic" | "eventWindow" | "observedAt">) => trendFitsPublication(idea, { ...post, markets }) };
+      };
+      try {
+        if (supplied) {
+          const ideas = await supplied(admin, context.business, context.now);
+          return { mode: "matched", ideasFor: (slot) => ideas.filter(dayOf(slot).fits) };
+        }
+        const { forPost } = await loadBusinessTrendIdeas(admin as unknown as TrendRpcClient, businessTrendProfileInput(context.business), context.now);
+        return { mode: "matched", ideasFor: (slot) => forPost(dayOf(slot)).map((idea) => idea.context) };
+      } catch {
+        return { mode: "none", enabled: true };
+      }
     })();
     return trendPlan;
   };
@@ -487,7 +509,8 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
         performance: slot.channel === "instagram" ? await performanceContextForPlanning() : null,
         ...(context.planningDeps?.provider ? { provider: context.planningDeps.provider } : {}),
       };
-      if (plan.mode === "reviewed") {
+      // A reviewed topic still has to make sense on the day this post is read.
+      if (plan.mode === "reviewed" && trendFitsPublication(plan.context, { date: slot.date, publishAt: slot.publishAt, markets: [], reviewed: true })) {
         try {
           const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: plan.context });
           return { ...content, ideaBasis: ideaBasisFor("reviewed_trend", plan.context) };
@@ -496,9 +519,10 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           throw reason;
         }
       }
-      if (plan.mode === "matched" && matchedSlotsUsed < plan.contexts.length) {
-        const opportunity = plan.contexts[matchedSlotsUsed];
-        matchedSlotsUsed += 1;
+      const opportunity = plan.mode === "matched" && usedTrendTopics.size < MAX_TREND_IDEAS_PER_RUN
+        ? plan.ideasFor(slot).find((idea) => !usedTrendTopics.has(idea.topic)) : undefined;
+      if (opportunity) {
+        usedTrendTopics.add(opportunity.topic);
         try {
           const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: opportunity });
           return { ...content, ideaBasis: ideaBasisFor("verified_trend", opportunity) };
@@ -509,7 +533,11 @@ export async function buildWorkflowPorts(admin: AdminClient, context: PortContex
           await noteRejection(reason);
         }
       }
-      const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null });
+      const content = await generateWorkflowPlannedContent({ ...base, trendOpportunity: null, 
+        // The slot's lease covers two generations while trends are on: one
+        // rewrite of mistimed words may use the second when no trend idea did.
+        mayRewriteTiming: trendContextEnabled() && !opportunity,
+      });
       return plan.mode === "none" && !plan.enabled ? content : { ...content, ideaBasis: { kind: "evergreen" } };
     },
 
@@ -1031,10 +1059,15 @@ export async function generateWorkflowPlannedContent(input: {
   /** Brand Kit extras (migration 0075); null/absent = prompts unchanged. */
   brandKit?: BrandKitPromptContext | null;
   weeklyNote?: string;
+  /** Allows one rewrite when the words do not suit the day they go out. */
+  mayRewriteTiming?: boolean;
+  /** Set on that rewrite: what was wrong, and the draft to keep. */
+  timingCorrection?: { problems: string[]; draft: unknown };
   /** Test seam only; production uses the configured AI provider. */
   provider?: AiProvider;
 }): Promise<GeneratedContent> {
   const { slot, business } = input;
+  const markets = planMarkets(business);
   if (!isPlanChannelFormat(slot.channel, slot.format)) throw new Error("content_generation_failed");
   const payload = buildPlannedContentPayload({
     business: {
@@ -1052,6 +1085,7 @@ export async function generateWorkflowPlannedContent(input: {
     localDate: slot.date,
     localTime: formatLocalTime(slot.publishAt, input.timeZone),
     timezone: input.timeZone,
+    publication: { time: publicationTime(slot.publishAt, input.timeZone), seasonalCalendar: seasonalCalendar(slot.date, markets) },
     recentConcepts: input.plannedConcepts,
     performance: input.performance ?? null,
     trendOpportunity: input.trendOpportunity ?? null,
@@ -1065,7 +1099,11 @@ export async function generateWorkflowPlannedContent(input: {
     const plan = await (input.provider ?? createAiProvider()).structured({
       messages: [
         { role: "system", content: plannedContentSystemPrompt({ trendEvidence: Boolean(input.trendOpportunity), brandKit: input.brandKit ?? null }) },
-        { role: "user", content: JSON.stringify(input.weeklyNote ? {...payload, weeklyNote: input.weeklyNote.slice(0, 800)} : payload) },
+        { role: "user", content: JSON.stringify({
+          ...payload,
+          ...(input.weeklyNote ? { weeklyNote: input.weeklyNote.slice(0, 800) } : {}),
+          ...(input.timingCorrection ? { timingCorrection: { instruction: "This draft does not suit scheduledFor. Keep its idea where you can and rewrite only what these problems make untrue.", ...input.timingCorrection } } : {}),
+        }) },
       ],
       temperature: 0.7,
       maxTokens: slot.channel === "youtube" && slot.format === "video" ? 2200 : 1500,
@@ -1082,6 +1120,13 @@ export async function generateWorkflowPlannedContent(input: {
       retryUncertain: false,
       parse: (value) => plannedContentSchema.parse(value),
     });
+    const timing = {
+      date: slot.date, publishAt: slot.publishAt, timeZone: input.timeZone, markets,
+      ownerWords: [input.weeklyNote, input.goal, business.brand_name, business.brand_description, business.main_goal, JSON.stringify(input.brandKit ?? "")].filter(Boolean).join(". "),
+    };
+    plan.hashtags = withoutMistimedTags(plan.hashtags.map((tag) => (tag.startsWith("#") ? tag : `#${tag}`)), timing)
+      .map((tag) => (plan.hashtags.includes(tag) ? tag : tag.slice(1)));
+    plan.caption = withoutMistimedInlineTags(plan.caption, timing).trim() || plan.caption;
     const script = plan.script.map((line) => line.trim()).filter(Boolean);
     if (slot.channel === "linkedin") {
       if (!plan.caption.trim() || slot.format !== "text" || script.length || plan.description.trim() || plan.visualBrief.trim() || plan.hook.trim()
@@ -1114,6 +1159,21 @@ export async function generateWorkflowPlannedContent(input: {
           trendRejectionCode({ topicNamed: grounded, topic: input.trendOpportunity.topic, findings: claims.findings }), operationKey);
       }
     }
+    const mistimed = timingProblems([plan.concept, plan.hook, plan.caption, plan.cta, plan.description, ...script, plan.visualBrief], timing);
+    const untrue = mistimed.some((item) => item.untrue);
+    if (untrue && input.trendOpportunity) {
+      throw new TrendContentRejectedError(trendRejectionCode({ topicNamed: true, topic: "", findings: [{ kind: "mistimed", field: "caption" }] }), operationKey);
+    }
+    if (mistimed.length && input.mayRewriteTiming) {
+      try {
+        return await generateWorkflowPlannedContent({
+          ...input, mayRewriteTiming: false, timingCorrection: { problems: mistimed.map((item) => item.problem), draft: plan },
+        });
+      } catch (reason) {
+        // An awkward greeting is not worth losing a good draft over.
+        if (untrue) return rethrow(reason);
+      }
+    } else if (untrue) throw new ContentRejectedError("mistimed_content");
     return {
       concept: plan.concept,
       hook: plan.hook,
@@ -1125,6 +1185,7 @@ export async function generateWorkflowPlannedContent(input: {
       visualBrief: plan.visualBrief,
     };
   } catch (reason) {
+    if (reason instanceof RewriteFailure) throw reason.reason;
     if (reason instanceof AiError && reason.code === "rate_limited") {
       throw Object.assign(new Error("content_rate_limited"), { retryAfterSeconds: reason.retryAfterSeconds });
     }

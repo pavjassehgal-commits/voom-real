@@ -1,3 +1,6 @@
+import { withPublicationRules } from "@/lib/voom/publication";
+import { loadPublicationContext } from "@/lib/voom/publication-server";
+import { postBusinessWords } from "@/lib/post/prompt";
 import { loadStarterCreditState } from "@/lib/billing/starter";
 import { brandKitFailureResponse } from "@/lib/brand/context";
 import { createHash, randomUUID } from "node:crypto";
@@ -472,6 +475,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
   }
 
+  const publication = await loadPublicationContext(admin, user.id, { publishAt: post.scheduledAt, businessWords: postBusinessWords(brand) });
+
   // The generated copy is held here and written to the draft only once the
   // visual exists. Any refusal or failure before that leaves the draft untouched.
   let concept: string;
@@ -483,8 +488,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     try {
       storyPlan = await createAiProvider().structured({
         messages: [
-          { role: "system", content: withBrandKitRules(STORY_VISUAL_SYSTEM_PROMPT, brandKit) },
-          { role: "user", content: JSON.stringify(buildPostContextPayload({ brand, plan: planContext, format: "9:16", kind: "story", brief: effectiveBrief })) },
+          { role: "system", content: withPublicationRules(withBrandKitRules(STORY_VISUAL_SYSTEM_PROMPT, brandKit), { mayBeUndated: true }) },
+          { role: "user", content: JSON.stringify(buildPostContextPayload({ brand, plan: planContext, format: "9:16", kind: "story", brief: effectiveBrief, publication })) },
         ],
         temperature: 0.6,
         maxTokens: 600,
@@ -516,8 +521,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     try {
       copy = await createAiProvider().structured({
         messages: [
-          { role: "system", content: withBrandKitRules(POST_COPY_SYSTEM_PROMPT, brandKit) },
-          { role: "user", content: JSON.stringify(buildPostContextPayload({ brand, plan: planContext, format: post.format, kind: "instagram_post", brief: effectiveBrief })) },
+          { role: "system", content: withPublicationRules(withBrandKitRules(POST_COPY_SYSTEM_PROMPT, brandKit), { mayBeUndated: true }) },
+          { role: "user", content: JSON.stringify(buildPostContextPayload({ brand, plan: planContext, format: post.format, kind: "instagram_post", brief: effectiveBrief, publication })) },
         ],
         temperature: 0.6,
         maxTokens: 1200,

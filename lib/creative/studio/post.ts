@@ -2,6 +2,7 @@ import "server-only";
 /** The post a film is made for: what was planned, and what the owner already gave Voom for it. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostBrief } from "./briefs.ts";
+import { publicationTime } from "@/lib/voom/publication";
 import { rows, StudioFailure } from "./runner.ts";
 
 const KINDS = ["reel", "story", "tiktok_video", "youtube_short"] as const;
@@ -14,6 +15,9 @@ export async function postState(admin: SupabaseClient, owner: string, post: stri
   if (error || typeof state?.open !== "boolean") throw new StudioFailure("unavailable"); return state;
 }
 
+/** The day and hour people will see it, in the business's own time. */
+const goesOut = (publishAt: string, timeZone?: string | null) => { const at = publicationTime(publishAt, timeZone); return `${at.weekday} ${at.date}, ${at.localTime} (${at.timezone})`; };
+
 /** Pictures the owner attached to this post, and videos that can't be used from there. */
 export interface PostFiles { pictures: { path: string; shows: string }[]; videos: string[] }
 export async function readPost(admin: SupabaseClient, owner: string, id: string): Promise<{ brief: PostBrief; files: PostFiles }> {
@@ -23,6 +27,7 @@ export async function readPost(admin: SupabaseClient, owner: string, id: string)
     admin.from("mara_pending_actions").select("new_value").eq("owner_user_id", owner).eq("tool_name", "choose_reel_production").eq("new_value->>draftId", id).order("created_at", { ascending: false }).limit(1),
     admin.from("voom_campaign_actions").select("campaign_id,purpose").eq("owner_user_id", owner).eq("draft_id", id).limit(1),
     admin.from("reel_draft_assets").select("storage_path,mime_type,display_name").eq("owner_user_id", owner).eq("draft_id", id).order("created_at", { ascending: true }).limit(6),
+    admin.from("businesses").select("timezone").eq("owner_user_id", owner).limit(1),
   ]);
   const draft = rows<{ kind: string; title: string; content: string; content_meta: Record<string, unknown> | null; media_brief: string | null; proposed_publish_at: string | null }>(found[0])[0];
   if (!draft || !KINDS.includes(draft.kind as never)) throw new StudioFailure("post_closed");
@@ -32,7 +37,7 @@ export async function readPost(admin: SupabaseClient, owner: string, id: string)
   return {
     brief: {
       kind: draft.kind as PostBrief["kind"], title: words(draft.title, 200), concept: words(meta.concept) || words(chosen.concept), caption: words(draft.content, 2200), script: words(meta.script, 1500) || words(chosen.script, 1500),
-      guidance: [words(draft.media_brief), words(meta.productionGuidance), words(meta.visualDirection), words(chosen.shotInstructions)].filter(Boolean).join("\n").slice(0, 1500), callToAction: words(meta.cta, 200), goesOut: draft.proposed_publish_at ? new Date(draft.proposed_publish_at).toISOString() : null,
+      guidance: [words(draft.media_brief), words(meta.productionGuidance), words(meta.visualDirection), words(chosen.shotInstructions)].filter(Boolean).join("\n").slice(0, 1500), callToAction: words(meta.cta, 200), goesOut: draft.proposed_publish_at ? goesOut(draft.proposed_publish_at, rows<{ timezone: string | null }>(found[4])[0]?.timezone) : null,
       ...(campaign ? { campaign: { name: words(campaign.name, 160), goal: GOALS[campaign.goal ?? ""] ?? "", purpose: words(action!.purpose), offer: words(campaign.offer_details, 1000), notes: words(campaign.campaign_notes, 1000) } } : {}),
     },
     files: { pictures: given.filter((file) => file.mime_type.startsWith("image/")).map((file) => ({ path: file.storage_path, shows: "A real picture the client gave for this post" })), videos: given.filter((file) => file.mime_type.startsWith("video/")).map((file) => file.display_name) },

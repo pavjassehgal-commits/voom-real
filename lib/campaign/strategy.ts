@@ -35,6 +35,7 @@ import {
   localDate,
   localToUtcIso,
 } from "@/lib/voom/timezone";
+import { businessMarkets, publicationTime, seasonalCalendar, timingProblems, withoutMistimedInlineTags, withoutMistimedTags, withPublicationRules } from "@/lib/voom/publication";
 import { CAMPAIGN_MIN_LEAD_MINUTES, enforceCampaignTiming, resolvePlanChannels } from "./planner";
 import {
   actionChannelFamily,
@@ -303,7 +304,7 @@ export const campaignIntelligenceJsonSchema = {
 
 // ─── Prompt ────────────────────────────────────────────────────────────────
 
-export const CAMPAIGN_INTELLIGENCE_SYSTEM_PROMPT = `You are MARA, Voom's practical AI marketing manager. You are filling in ONE already-designed campaign for the authenticated user's own business.
+export const CAMPAIGN_INTELLIGENCE_SYSTEM_PROMPT = withPublicationRules(`You are MARA, Voom's practical AI marketing manager. You are filling in ONE already-designed campaign for the authenticated user's own business.
 
 The campaign STRUCTURE is already decided and is not yours to change. You receive a skeleton: an ordered list of slots, each with a fixed channel (email, instagram_post, instagram_reel, instagram_story, tiktok_video, youtube_short or youtube_video), a fixed campaign day and a proposed time. Your job is the strategy and the content inside that structure.
 
@@ -335,9 +336,14 @@ Hard rules:
 - proposedSendAt, when you set one, must stay inside the same campaign day as that slot's proposed time. Otherwise return null and the proposed time is kept.
 - recentPerformance, when present, is EVIDENCE from this business's own already-published Instagram content. It is advisory: bias one or two choices toward what measurably worked, keep the sequence diverse, never repeat an old winner verbatim, and never invent metrics. When it is absent, say nothing about performance. No TikTok or YouTube performance data exists; never claim any.
 - Nothing you write is sent or published by this step. Never claim an email was sent, a post was published, or a visual was generated. This is a draft for the user to review. TikTok and YouTube publishing is not even connected yet: never promise a publish time on those platforms in the copy.
-- Plain text only. No markdown.`;
+- Each skeleton slot carries its own scheduledFor. Judge the timing of every action by its own slot, and compare each occasion's dates with that slot's date: an occasion can be coming up for one action and over for a later one.
+- Plain text only. No markdown.`);
 
 // ─── Context handed to MARA ────────────────────────────────────────────────
+
+/** The countries the business, or this campaign's own brief, names. */
+const campaignMarkets = (brand: CampaignBrandContext, brief: CampaignBrief) =>
+  businessMarkets(brand.brandDescription, (brand.targetCustomer ?? []).join(" • "), brand.brandName, brand.industry, brand.mainGoal, brief.targetAudience, brief.notes);
 
 /** Compact, bounded performance evidence. Absent entirely when insufficient. */
 export interface CampaignPerformanceContext {
@@ -493,8 +499,13 @@ export function buildCampaignIntelligenceContext(input: CampaignIntelligenceCont
         campaignDay: action.dayOffset + 1,
         proposedTime: action.scheduledFor,
         plannedRole: action.purpose.slice(0, 300),
+        scheduledFor: publicationTime(action.scheduledFor, timeZone),
       })),
     },
+    seasonalCalendar: seasonalCalendar(
+      input.skeleton.length ? isoToLocalDate([...input.skeleton].map((action) => action.scheduledFor).sort()[0], timeZone) : today,
+      campaignMarkets(input.brand, input.brief),
+    ),
     ...(performance ? { recentPerformance: performance } : {}),
     ...(input.focus
       ? {
@@ -625,7 +636,7 @@ export function applyCampaignIntelligence(input: ApplyIntelligenceInput): ApplyI
   const usedCopy: string[] = [];
   const usedCtas = new Map<string, number>();
 
-  const merged: EnrichedCampaignAction[] = skeleton.map((base) => {
+  const fill = (base: PlannedAction): EnrichedCampaignAction => {
     const candidate = bySlot.get(base.slot);
     const deterministic = withSafety(enrichDeterministic(base), now);
 
@@ -807,6 +818,27 @@ export function applyCampaignIntelligence(input: ApplyIntelligenceInput): ApplyI
       visualDirection: instagram.visualDirection,
       script: instagram.script,
     }, now);
+  };
+
+  // Words that would be untrue on the day keep the deterministic draft, like
+  // any other refusal. An occasion the owner named in the brief is theirs.
+  const zone = accountTimezone(input.timeZone);
+  const markets = campaignMarkets(input.brand, input.brief);
+  const ownerWords = [
+    input.brief.name, input.brief.offerDetails, input.brief.targetAudience, input.brief.notes,
+    input.brand.brandName, input.brand.brandDescription, input.brand.mainGoal,
+  ].filter(Boolean).join(". ");
+  const merged: EnrichedCampaignAction[] = skeleton.map((base) => {
+    const action = fill(base);
+    if (action.contentSource !== "mara") return action;
+    const timing = { date: isoToLocalDate(action.scheduledFor, zone), publishAt: action.scheduledFor, timeZone: zone, markets, ownerWords };
+    const caption = action.caption ? withoutMistimedInlineTags(action.caption, timing) : action.caption;
+    const texts = [action.title, action.subject, action.previewText, action.body, action.concept, action.hook, caption, action.cta, action.description, ...(action.script ?? [])];
+    if (timingProblems(texts, timing).some((item) => item.untrue)) {
+      fallbackSlots.push(base.slot);
+      return withSafety(enrichDeterministic(base), now);
+    }
+    return { ...action, caption, ...(action.hashtags ? { hashtags: withoutMistimedTags(action.hashtags.map((tag) => `#${tag.replace(/^#/, "")}`), timing).map((tag) => tag.slice(1)) } : {}) };
   });
 
   // The timeline is one ordered list: run the same time guard after MARA's

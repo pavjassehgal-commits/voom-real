@@ -179,7 +179,7 @@ const PLACE = { reel: "an Instagram Reel", story: "an Instagram Story", tiktok_v
 function plannedPost({ kind, campaign, goesOut, ...post }: PostBrief) {
   const said = Object.fromEntries(Object.entries({ ...post, caption: post.caption.slice(0, 1500), script: post.script.slice(0, 1500) }).filter(([, text]) => text));
   return {
-    assignment: `The client has already planned this film as ${PLACE[kind]}, 9:16. Every route is a different film for THIS post: its subject, its promise and its audience stay. The idea, style, scenes, words, humour, sound and pace are yours, and the script is a starting point you may beat. The caption is published beside the film, so the film doesn't read it out. The planned words are not proof: a price, number or claim still has to be in the client's own facts${campaign?.offer ? " or in the campaign's offer" : ""}.`,
+    assignment: `The client has already planned this film as ${PLACE[kind]}, 9:16. Every route is a different film for THIS post: its subject, its promise and its audience stay. The idea, style, scenes, words, humour, sound and pace are yours, and the script is a starting point you may beat.${goesOut ? " People see it at goesOut, so nothing in it may belong to another day, hour or holiday." : ""} The caption is published beside the film, so the film doesn't read it out. The planned words are not proof: a price, number or claim still has to be in the client's own facts${campaign?.offer ? " or in the campaign's offer" : ""}.`,
     ...said, ...(goesOut ? { goesOut } : {}), ...(campaign ? { campaign: Object.fromEntries(Object.entries(campaign).filter(([, text]) => text)) } : {}),
   };
 }
