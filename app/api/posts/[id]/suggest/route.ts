@@ -1,4 +1,4 @@
-import { withPublicationRules } from "@/lib/voom/publication";
+import { assertTimely, timingCheckFor, withoutMistimedTags, withPublicationRules } from "@/lib/voom/publication";
 import { loadPublicationContext } from "@/lib/voom/publication-server";
 import { postBusinessWords } from "@/lib/post/prompt";
 import { brandKitFailureResponse } from "@/lib/brand/context";
@@ -75,6 +75,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const publication = await loadPublicationContext(admin, user.id, { publishAt: post.scheduledAt, businessWords: postBusinessWords(brand) });
   const seen = assetKind === "image" ? await lookAtPostImage(admin, user.id, id, brand) : null;
 
+  const timing = timingCheckFor(post.scheduledAt, publication, postBusinessWords(brand), [brief, post.concept, post.caption, seen]);
+
   try {
     const suggestion = await createAiProvider().structured({
       messages: [
@@ -106,7 +108,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // Groq json_schema structured output (strict where supported); the zod
       // parse stays the second safety layer before any suggestion is returned.
       jsonSchema: postSuggestionJsonSchema,
-      parse: (value) => postSuggestionSchema.parse(value),
+      retryInvalidOutput: true,
+      parse: (value) => { const words = postSuggestionSchema.parse(value); assertTimely([words.caption.replace(/#[\p{L}\p{N}_]+/gu, ""), words.cta], timing); return words; },
     });
 
     let suggestedPublishAt: string | null = null;
@@ -120,7 +123,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       suggestion: {
         caption: suggestion.caption,
         cta: suggestion.cta,
-        hashtags: suggestion.hashtags,
+        hashtags: timing ? withoutMistimedTags(suggestion.hashtags, timing) : suggestion.hashtags,
         suggestedPublishAt,
         timingReason: suggestion.timingReason,
       },

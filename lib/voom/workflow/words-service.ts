@@ -10,7 +10,7 @@ import { getCreditSummary } from '@/lib/billing/ledger';
 import { produceWorkflowMedia } from './media';
 import { parseWorkflowSlotIdentity } from './channel-planner';
 import type { PlanWords } from './words';
-import { withPublicationRules } from '@/lib/voom/publication';
+import { timingCheckFor, timingProblems, withPublicationRules } from '@/lib/voom/publication';
 import { loadPublicationContext } from '@/lib/voom/publication-server';
 import { postBusinessWords } from '@/lib/post/prompt';
 import { WORDS_REVIEW_KEY, wordsFingerprint, wordsReviewed } from './words-receipt';
@@ -107,7 +107,10 @@ export async function actOnPlanWords(admin: AdminClient, ownerId: string, id: st
       parse:value=>changeSchema.parse(value),usage:{ownerId,operationKey:`plan-words:${id}:${randomUUID()}`,operationType:'plan_words_suggestion',category:'caption'},
     });
     checkWords(row,suggestion);assertEditable(await ownedPlanDraft(admin,ownerId,id),input.version);
-    return {suggestion,message:'Suggestion only. Your saved words have not changed.'};
+    // The owner reads this before using it, so a doubt about the date is said rather than refused.
+    const timing=timingCheckFor(typeof row.proposed_publish_at==='string'?row.proposed_publish_at:null,publication,postBusinessWords(brand),[input.instruction]);
+    const doubts=timing?timingProblems([suggestion.title,suggestion.caption],timing).filter(item=>item.untrue).map(item=>item.problem):[];
+    return {suggestion,message:`Suggestion only. Your saved words have not changed.${doubts.length?` Check the date first: ${doubts.join(' ')}`:''}`};
   }
   if(input.action==='save') {
     checkWords(row,input.words);

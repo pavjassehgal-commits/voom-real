@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PostBrief } from "./briefs.ts";
 import { publicationTime } from "@/lib/voom/publication";
+import { accountTimezone } from "@/lib/voom/timezone";
 import { rows, StudioFailure } from "./runner.ts";
 
 const KINDS = ["reel", "story", "tiktok_video", "youtube_short"] as const;
@@ -38,6 +39,7 @@ export async function readPost(admin: SupabaseClient, owner: string, id: string)
     brief: {
       kind: draft.kind as PostBrief["kind"], title: words(draft.title, 200), concept: words(meta.concept) || words(chosen.concept), caption: words(draft.content, 2200), script: words(meta.script, 1500) || words(chosen.script, 1500),
       guidance: [words(draft.media_brief), words(meta.productionGuidance), words(meta.visualDirection), words(chosen.shotInstructions)].filter(Boolean).join("\n").slice(0, 1500), callToAction: words(meta.cta, 200), goesOut: draft.proposed_publish_at ? goesOut(draft.proposed_publish_at, rows<{ timezone: string | null }>(found[4])[0]?.timezone) : null,
+      ...(draft.proposed_publish_at ? { publishAt: new Date(draft.proposed_publish_at).toISOString(), timeZone: accountTimezone(rows<{ timezone: string | null }>(found[4])[0]?.timezone) } : {}),
       ...(campaign ? { campaign: { name: words(campaign.name, 160), goal: GOALS[campaign.goal ?? ""] ?? "", purpose: words(action!.purpose), offer: words(campaign.offer_details, 1000), notes: words(campaign.campaign_notes, 1000) } } : {}),
     },
     files: { pictures: given.filter((file) => file.mime_type.startsWith("image/")).map((file) => ({ path: file.storage_path, shows: "A real picture the client gave for this post" })), videos: given.filter((file) => file.mime_type.startsWith("video/")).map((file) => file.display_name) },

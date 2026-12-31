@@ -1,5 +1,6 @@
 'use client';
 
+import { TimingNote } from './TimingNote';
 import { failureText } from "@/lib/voom/failure-text";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FORM } from '@/components/voom/redesign/ui';
@@ -116,10 +117,11 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
     }catch(reason){setError(failureText(reason,'MARA could not finish a new idea. Your post is kept; refresh to check it before trying again.'));}
     finally{setBusy(false);setWriting(false);}
   }
-  if(protectedItem)return <li className="min-w-0 list-none space-y-4"><PlanCaption text={item.caption}/><ul><PlanItemCard preview item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul></li>;
+  if(protectedItem)return <li className="min-w-0 list-none space-y-4"><TimingNote notes={item.timingNotes}/><PlanCaption text={item.caption}/><ul><PlanItemCard preview item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul></li>;
   const confirmed=saved?.reviewed===true&&!dirty&&!stale;
   const picture=confirmed&&saved.imageSupported&&!saved.hasMedia&&!['queued','generating','processing'].includes(item.mediaStatus??'');
   return <li className="min-w-0 list-none space-y-4">
+    <TimingNote notes={item.timingNotes}/>
     {!wordsOpen&&<PlanCaption text={form.caption}/>}
     {error&&<ErrorNote>{error}</ErrorNote>}
     {message&&<p role="status" className="text-sm text-text-2">{message}</p>}

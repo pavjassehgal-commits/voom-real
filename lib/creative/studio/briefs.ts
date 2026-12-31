@@ -10,6 +10,7 @@ export type Register = (typeof REGISTERS)[number];
 /** What was already decided about the post a film is made for. MARA wrote most of it, so it says what to make, never what is true. */
 export interface PostBrief {
   kind: "reel" | "story" | "tiktok_video" | "youtube_short"; title: string; concept: string; caption: string; script: string; guidance: string; callToAction: string; goesOut: string | null;
+  /** The same moment as a date Voom can check words against. Absent in briefs saved earlier. */ publishAt?: string; timeZone?: string;
   /** offer and notes are the owner's own words. */ campaign?: { name: string; goal: string; purpose: string; offer: string; notes: string };
 }
 export interface StudioBrief {

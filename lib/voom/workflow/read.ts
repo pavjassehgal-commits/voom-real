@@ -1,4 +1,5 @@
 import { readAgain } from "@/lib/supabase/read-again";
+import { savedDraftTiming } from "@/lib/voom/publication";
 import { loadStarterCreditState, loadAdminCreditState } from "@/lib/billing/starter";
 import "server-only";
 import { wordsReviewed } from "./words-receipt";
@@ -129,6 +130,8 @@ export interface WorkflowView {
    * decides whether that is something the owner needs to do now.
    */
   wordsReviewPending?: boolean;
+  /** What in the saved words is no longer true on the day this goes out, for example after it was moved. */
+  timingNotes?: string[];
   connectionReady?: boolean;
   connectionIssue?: InstagramConnectionIssue | null;
   /** Safe metadata from the private stored asset; never exposes its storage path. */
@@ -337,13 +340,13 @@ export function filterApprovalActionsForCurrentWorkflow<
 }
 
 export interface ActivePlanRead {
-  data: { id: unknown; business_goal: unknown; valid_from: unknown; valid_until: unknown; status: unknown; created_at: unknown } | null;
+  data: { id: unknown; business_goal: unknown; valid_from: unknown; valid_until: unknown; status: unknown; created_at: unknown; source_summary?: unknown } | null;
 }
 
 /** The one active plan row, with every column the snapshot and the coordinator use. */
 export async function readActivePlanRow(admin: AdminClient, ownerId: string): Promise<ActivePlanRead> {
   const { data } = await readAgain(() => admin.from("marketing_plans")
-    .select("id,business_goal,valid_from,valid_until,status,created_at")
+    .select("id,business_goal,valid_from,valid_until,status,created_at,source_summary")
     .eq("owner_user_id", ownerId).eq("status", "active")
     .order("created_at", { ascending: false }).limit(1).maybeSingle(), "active_plan_unavailable");
   return { data };
@@ -389,7 +392,7 @@ export async function loadWorkflowSnapshot(
     options.business !== undefined && options.business !== null && Object.hasOwn(options.business, "automation_plan_channel_opt_outs")
       ? Promise.resolve({ data: options.business })
       : admin.from("businesses")
-          .select("content_frequency,automation_level,timezone,plan,preferred_channels,automation_plan_channel_opt_outs").eq("owner_user_id", ownerId).maybeSingle(),
+          .select("content_frequency,automation_level,timezone,plan,preferred_channels,automation_plan_channel_opt_outs,brand_name,brand_description,target_customer,industry,main_goal").eq("owner_user_id", ownerId).maybeSingle(),
     options.activePlan ?? readActivePlanRow(admin, ownerId),
     (options.channelReadiness ?? requirePlanChannelReadiness(admin, ownerId)).catch(() => null),
   ]);
@@ -419,6 +422,10 @@ export async function loadWorkflowSnapshot(
     items: [],
   };
   if (!snapshot.planId) return snapshot;
+  // What the owner said about the business and these weeks: an occasion they asked for is theirs to use.
+  const brand = (business ?? {}) as Record<string, unknown>, summary = (plan as { source_summary?: { weeklyNotes?: unknown } | null }).source_summary;
+  const timingWords = [brand.brand_name, brand.brand_description, brand.target_customer, brand.industry, brand.main_goal, ...Object.values(summary?.weeklyNotes && typeof summary.weeklyNotes === "object" ? summary.weeklyNotes : {})]
+    .flat().filter((word): word is string => typeof word === "string");
 
   const [planning, { data: drafts }] = await Promise.all([loadPlanRequestProgress(admin, ownerId), readAgain(() => admin.from("mara_drafts")
     .select("id,kind,social_channel,social_format,title,content,content_meta,media_brief,proposed_publish_at,status,source_plan_id,source_plan_item_key,content_version,approved_content_version")
@@ -598,6 +605,7 @@ export async function loadWorkflowSnapshot(
     const contentMeta = row.content_meta && typeof row.content_meta === "object" && !Array.isArray(row.content_meta)
       ? row.content_meta as Record<string, unknown>
       : {};
+    const timingNotes = draftStatus !== "rejected" && Date.parse(publishAt) > now.getTime() ? savedDraftTiming(row, { timeZone, words: timingWords }) : [];
     const nativeStatusLabel = isInstagram || nativeMedia
       ? WORKFLOW_STATUS_LABELS[status]
       : pair.channel === "linkedin"
@@ -657,6 +665,7 @@ export async function loadWorkflowSnapshot(
       queueStatus,
       approvalGranted,
       wordsReviewPending: draftStatus === "draft" && !wordsReviewed(row as Record<string, unknown>),
+      ...(timingNotes.length ? { timingNotes } : {}),
       ...(isInstagram ? { connectionReady, connectionIssue } : {}),
       production,
     });

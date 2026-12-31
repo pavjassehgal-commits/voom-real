@@ -1,4 +1,5 @@
 "use server";
+import { savedDraftTiming } from "@/lib/voom/publication";
 import { engineRefusal, isEngineRefusal, videoChoice } from "@/lib/creative/studio/engine";
 import { BrandKitReadError, BusinessContextReadError } from "@/lib/brand/context";
 import { approvalConflictMessage } from "@/lib/post/approval-safety";
@@ -63,7 +64,7 @@ async function context() {
 async function loadOwnedDraft(admin: AdminClient, ownerId: string, draftId: string) {
   if (!UUID_RE.test(draftId)) return null;
   const { data, error } = await admin.from("mara_drafts")
-    .select("id,kind,channel,social_channel,social_format,title,content,proposed_publish_at,status,media_brief,conversation_id,source_plan_item_key,content_version")
+    .select("id,kind,channel,social_channel,social_format,title,content,proposed_publish_at,status,media_brief,content_meta,conversation_id,source_plan_item_key,content_version")
     .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
   if (error || !data || !isPostDraftKind(data.kind)) return null;
   const identity = parseWorkflowSlotIdentity(data.source_plan_item_key);
@@ -196,7 +197,7 @@ export async function reschedulePlanItem(draftId: string, date: string, time: st
   if (!ctx) return { ok: false, error: "Your session has expired. Please log in again." };
   const draft = await loadOwnedDraft(ctx.admin, ctx.userId, draftId);
   if (!draft) return { ok: false, error: "That plan item was not found." };
-  const { data: business } = await ctx.admin.from("businesses").select("timezone").eq("owner_user_id", ctx.userId).maybeSingle();
+  const { data: business } = await ctx.admin.from("businesses").select("timezone,brand_name,brand_description,target_customer,industry,main_goal").eq("owner_user_id", ctx.userId).maybeSingle();
   const timeZone = accountTimezone((business as { timezone?: string | null } | null)?.timezone);
   const guard = checkSchedule({ date, time, now: new Date(), timeZone, original: typeof draft.proposed_publish_at === "string" ? draft.proposed_publish_at : null });
   if (!guard.ok) return { ok: false, error: guard.error };
@@ -217,7 +218,11 @@ export async function reschedulePlanItem(draftId: string, date: string, time: st
   if (draft.status === "approved" && !await publishJobReady(ctx.admin, ctx.userId, draftId)) {
     return { ok: false, error: "The new time was saved, but this post is not queued to publish yet. Choose the time again to retry. Nothing was published." };
   }
-  return { ok: true, message: "Rescheduled." };
+  const owner = (business ?? {}) as Record<string, unknown>;
+  const doubts = savedDraftTiming({ ...draft, proposed_publish_at: guard.publishAt }, {
+    timeZone, words: [owner.brand_name, owner.brand_description, owner.target_customer, owner.industry, owner.main_goal].flat().filter((word): word is string => typeof word === "string"),
+  });
+  return { ok: true, message: doubts.length ? `Rescheduled. Check the words against the new date: ${doubts[0]}` : "Rescheduled." };
 }
 
 /**

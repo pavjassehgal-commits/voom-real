@@ -1,4 +1,4 @@
-import { withPublicationRules } from "@/lib/voom/publication";
+import { assertTimely, timingCheckFor, withoutMistimedTags, withPublicationRules } from "@/lib/voom/publication";
 import { loadPublicationContext } from "@/lib/voom/publication-server";
 import { postBusinessWords } from "@/lib/post/prompt";
 import { loadStarterCreditState } from "@/lib/billing/starter";
@@ -476,6 +476,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   const publication = await loadPublicationContext(admin, user.id, { publishAt: post.scheduledAt, businessWords: postBusinessWords(brand) });
+  // What the owner already has on this post, and asked for now, is theirs to say.
+  const timing = timingCheckFor(post.scheduledAt, publication, postBusinessWords(brand), [effectiveBrief, post.concept, post.caption]);
 
   // The generated copy is held here and written to the draft only once the
   // visual exists. Any refusal or failure before that leaves the draft untouched.
@@ -500,7 +502,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           category: "planning",
         },
         jsonSchema: storyVisualJsonSchema,
-        parse: (value) => storyVisualSchema.parse(value),
+        // The words go into the picture, so they are checked against the day before anything is made.
+        retryInvalidOutput: true,
+        parse: (value) => { const words = storyVisualSchema.parse(value); assertTimely([words.concept, words.visualPrompt], timing); return words; },
       });
     } catch (reason) {
       const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
@@ -533,7 +537,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           category: "caption",
         },
         jsonSchema: postDraftJsonSchema,
-        parse: (value) => postDraftSchema.parse(value),
+        retryInvalidOutput: true,
+        parse: (value) => { const words = postDraftSchema.parse(value); assertTimely([words.concept, words.caption.replace(/#[\p{L}\p{N}_]+/gu, ""), words.cta, words.visualPrompt], timing); return words; },
       });
     } catch (reason) {
       const refunded = await releaseAndConfirmRefund(admin, user.id, generationId);
@@ -547,7 +552,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return Response.json({ error: "MARA couldn't write that post. Please retry. Your draft is unchanged." }, { status: 502 });
     }
 
-    const caption = composePostCaption({ caption: copy.caption, cta: copy.cta, hashtags: copy.hashtags });
+    const caption = composePostCaption({ caption: copy.caption, cta: copy.cta, hashtags: timing ? withoutMistimedTags(copy.hashtags, timing) : copy.hashtags });
     concept = copy.concept.trim().slice(0, 160);
     visualPrompt = copy.visualPrompt;
     overlayCta = copy.cta;

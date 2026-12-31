@@ -27,6 +27,7 @@ export const state = {
 export function reset(overrides = {}) {
   state.postOverrides = {};
   state.onImage = null;
+  state.answer = null;
   state.plan = "free";
   state.imageFails = false;
   state.aiCalls = 0;
@@ -49,8 +50,16 @@ export class AiError extends Error {
 }
 export function createAiProvider() {
   return {
-    async structured() {
+    async structured(request) {
       state.aiCalls += 1;
+      // Like the real provider: an answer the route cannot use is asked for once more, when the route allows it.
+      if (state.answer) {
+        try { return request.parse(state.answer(state.aiCalls)); } catch {
+          if (!request.retryInvalidOutput) throw new AiError("malformed_response");
+          state.aiCalls += 1;
+          try { return request.parse(state.answer(state.aiCalls)); } catch { throw new AiError("malformed_response"); }
+        }
+      }
       return { concept: "Fresh concept", caption: "New caption", cta: "Shop now", hashtags: ["#voom"], visualPrompt: "a product on a wooden table" };
     },
   };

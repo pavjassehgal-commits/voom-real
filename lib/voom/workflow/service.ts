@@ -1123,6 +1123,7 @@ export async function generateWorkflowPlannedContent(input: {
     const timing = {
       date: slot.date, publishAt: slot.publishAt, timeZone: input.timeZone, markets,
       ownerWords: [input.weeklyNote, input.goal, business.brand_name, business.brand_description, business.main_goal, JSON.stringify(input.brandKit ?? "")].filter(Boolean).join(". "),
+      ...(input.trendOpportunity ? { confirmedTopic: input.trendOpportunity.topic } : {}),
     };
     plan.hashtags = withoutMistimedTags(plan.hashtags.map((tag) => (tag.startsWith("#") ? tag : `#${tag}`)), timing)
       .map((tag) => (plan.hashtags.includes(tag) ? tag : tag.slice(1)));

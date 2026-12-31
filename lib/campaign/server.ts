@@ -1,5 +1,6 @@
 import "server-only";
 
+import { savedDraftTiming } from "@/lib/voom/publication";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/utils/supabase/admin";
@@ -1613,11 +1614,17 @@ export async function editCampaignActionContent(
     scheduledFor = guard.publishAt;
   }
   if (scheduledFor) patch.scheduledFor = scheduledFor;
+  const { data: owner } = await admin.from("businesses").select("timezone,brand_name,brand_description,target_customer,industry,main_goal").eq("owner_user_id", ownerId).maybeSingle();
+  const timing = savedDraftTiming(
+    { title: patch.title ?? action.title, content: [patch.subject, patch.previewText, patch.body, patch.caption].filter(Boolean).join("\n"), proposed_publish_at: scheduledFor ?? action.scheduled_for },
+    { timeZone: owner?.timezone, words: [owner?.brand_name, owner?.brand_description, owner?.target_customer, owner?.industry, owner?.main_goal].flat() },
+  );
 
   patch.content = nextContent;
   if (!isEmail && edit.format !== undefined) patch.format = edit.format;
   patch.contentSource = "edited";
-  patch.safetyBlockers = evaluateContentSafety(action, patch, scheduledFor ?? action.scheduled_for);
+  // Kept with the other reasons to look again; it never stops the owner.
+  patch.safetyBlockers = [...evaluateContentSafety(action, patch, scheduledFor ?? action.scheduled_for), ...timing];
 
   return writeActionContent(admin, ownerId, action, patch, null, false);
 }

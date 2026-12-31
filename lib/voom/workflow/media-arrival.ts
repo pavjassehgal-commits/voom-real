@@ -3,6 +3,7 @@ import "server-only";
 import { evaluateAutopilotRecommendation } from "@/lib/mara/autopilot-safety";
 import { APPROVAL_CONTENT_CHANGED, type AdminClient } from "@/lib/post/server-data";
 import { assertAutonomousWorkAllowed } from "@/lib/voom/automation-safety";
+import { savedDraftTiming } from "@/lib/voom/publication";
 import { accountTimezone } from "@/lib/voom/timezone";
 import {
   approveWorkflowItem,
@@ -57,7 +58,7 @@ export async function completeAutopilotAfterMediaArrival(
   deps: MediaArrivalDeps = defaultDeps,
 ): Promise<MediaArrivalOutcome> {
   const { data: draft, error } = await admin.from("mara_drafts")
-    .select("id,conversation_id,kind,title,content,proposed_publish_at,status,content_meta,content_version")
+    .select("id,conversation_id,kind,title,content,proposed_publish_at,status,content_meta,content_version,source_plan_id")
     .eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
   if (error) throw new Error("media_arrival_read_failed");
   if (!draft) return "not_awaiting";
@@ -110,11 +111,17 @@ export async function completeAutopilotAfterMediaArrival(
     status: "draft",
     contentVersion: Number(draft.content_version),
   };
-  const { data: business } = await admin.from("businesses").select("timezone").eq("owner_user_id", ownerId).maybeSingle();
-  const timeZone = accountTimezone((business as { timezone?: string | null } | null)?.timezone);
+  const { data: business, error: businessError } = await admin.from("businesses")
+    .select("timezone,brand_name,brand_description,target_customer,industry,main_goal").eq("owner_user_id", ownerId).maybeSingle();
+  // Nothing is approved on a guess about the date: the marker stays and the next pass asks again.
+  if (businessError || !business) throw new Error("media_arrival_read_failed");
+  const timeZone = accountTimezone((business as { timezone?: string | null }).timezone);
+  // The post may have been moved, or its day may have come closer, since it was written.
+  const mistimed = savedDraftTiming({ ...draft, proposed_publish_at: publishAt }, { timeZone, words: await ownerWords(admin, ownerId, business, draft.source_plan_id) });
   const conversationId = String(draft.conversation_id ?? "");
 
-  const safety = evaluateAutopilotRecommendation({ title: item.concept, content: item.caption, publishAt }, now);
+  const checked = evaluateAutopilotRecommendation({ title: item.concept, content: item.caption, publishAt }, now);
+  const safety = { ...checked, safe: checked.safe && mistimed.length === 0 };
   if (!safety.safe) {
     // Held for the owner: the card shows the complete post, media included.
     await deps.openApprovalCard(admin, ownerId, {
@@ -137,6 +144,19 @@ export async function completeAutopilotAfterMediaArrival(
   await deps.recordAudit(admin, { ownerId, conversationId, item, checks: safety.checks, timeZone });
   await clearAwaitingMarker(admin, ownerId, draftId, receipt);
   return "approved";
+}
+
+/** What the owner said about the business and these weeks: an occasion they named is theirs to use. */
+async function ownerWords(admin: AdminClient, ownerId: string, business: Record<string, unknown>, planId: unknown): Promise<string[]> {
+  let notes: unknown[] = [];
+  if (typeof planId === "string") {
+    const { data, error } = await admin.from("marketing_plans").select("source_summary").eq("owner_user_id", ownerId).eq("id", planId).maybeSingle();
+    if (error) throw new Error("media_arrival_read_failed");
+    const saved = (data as { source_summary?: { weeklyNotes?: unknown } | null } | null)?.source_summary?.weeklyNotes;
+    if (saved && typeof saved === "object") notes = Object.values(saved);
+  }
+  return [business.brand_name, business.brand_description, business.target_customer, business.industry, business.main_goal, ...notes].flat()
+    .filter((word): word is string => typeof word === "string");
 }
 
 async function clearAwaitingMarker(admin: AdminClient, ownerId: string, draftId: string, receipt: unknown) {

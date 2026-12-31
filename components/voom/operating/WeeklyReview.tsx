@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- owner-scoped signed previews */
+import { TimingNote } from './TimingNote';
 import { failureText } from "@/lib/voom/failure-text";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {finalApprovalUnavailable,reviewedItem,selectedPictureCost,weeklyPeriodLabel,weeklyNeedsReview,weeklyPictureRequired,weeklyUnavailable,type ReviewedItem,type WeeklyItem,type WeeklyResult,type WeeklyAction} from '@/lib/voom/workflow/weekly-review';
@@ -84,6 +85,7 @@ export function WeeklyReview({ownerId,snapshot,onOpen,onChanged}:{ownerId:string
         <div className="flex flex-wrap items-center gap-2"><ChannelGlyph channel={row.item.channel} size={22}/><h3 className="font-semibold">{words?.title??row.item.concept}</h3><span className="text-xs text-text-2">{row.item.dayLabel} · {row.item.localTime} · {period.timeZone}</span></div>
         <p className="mt-2 text-xs font-semibold text-text-2">Words: {row.item.approvalGranted&&!row.revoked&&row.item.queueStatus!=='cancelled'?'Covered by final approval':words?.reviewed?'Confirmed':'Needs review'} · Media: {row.item.channel==='linkedin'?'Not required':row.item.hasMedia?'Ready':'Not ready'} · Final: {row.item.status==='published'?'Published':row.revoked||row.item.queueStatus==='cancelled'?'Withdrawn':row.item.approvalGranted?'Approved':finalReason?'Individual review needed':'Ready for individual approval'}</p>
         <p className="mt-3 whitespace-pre-wrap break-words text-sm">{words?.caption??row.item.caption}</p>
+        <TimingNote className="mt-3" notes={row.item.timingNotes}/>
         {words?.description&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{words.description}</p>}
         {Boolean(words?.script.length)&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{words!.script.join('\n')}</p>}
         {words?.mediaBrief&&<p className="mt-2 break-words text-sm text-text-2">Picture idea: {words.mediaBrief}</p>}

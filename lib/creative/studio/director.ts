@@ -19,6 +19,8 @@ import { countProblems } from "./final.ts";
 import { z } from "zod";
 import { AiError, type AiProvider } from "@/lib/ai/types";
 import type { PostBrief, StudioBrief, Wish } from "./briefs.ts";
+import { businessMarkets, timingProblems } from "@/lib/voom/publication";
+import { accountTimezone, isoToLocalDate } from "@/lib/voom/timezone";
 import { avoidOnScreen } from "./avoid.ts";
 import { continued, CutOff, cutOff, pack, stopsShort, unpack } from "./compact.ts";
 import { cutProblems, describeFootage, factsFrom, isOwn, type ClipReview, type Reviews } from "./footage.ts";
@@ -176,7 +178,7 @@ function productFacts({ assets: { productShape: shape, cutsOut } }: StudioBrief)
 }
 const PLACE = { reel: "an Instagram Reel", story: "an Instagram Story", tiktok_video: "a TikTok video", youtube_short: "a YouTube Short" } as const;
 /** The post this film is for. What it's about is settled; how it's told isn't. */
-function plannedPost({ kind, campaign, goesOut, ...post }: PostBrief) {
+function plannedPost({ kind, campaign, goesOut, publishAt: _at, timeZone: _zone, ...post }: PostBrief) {
   const said = Object.fromEntries(Object.entries({ ...post, caption: post.caption.slice(0, 1500), script: post.script.slice(0, 1500) }).filter(([, text]) => text));
   return {
     assignment: `The client has already planned this film as ${PLACE[kind]}, 9:16. Every route is a different film for THIS post: its subject, its promise and its audience stay. The idea, style, scenes, words, humour, sound and pace are yours, and the script is a starting point you may beat.${goesOut ? " People see it at goesOut, so nothing in it may belong to another day, hour or holiday." : ""} The caption is published beside the film, so the film doesn't read it out. The planned words are not proof: a price, number or claim still has to be in the client's own facts${campaign?.offer ? " or in the campaign's offer" : ""}.`,
@@ -190,6 +192,17 @@ export function clientPayload(brief: StudioBrief, wish: Wish, recent: readonly S
     wish: { register: wish.register, people: wish.people, ...(wish.newClips === undefined ? {} : { newFootage: wish.newClips ? `At most ${wish.newClips} new filmed shot${wish.newClips > 1 ? "s" : ""}. Fewer is fine.` : "None. Use only the client's own clips and photos, type, drawing and sound: every route is film:none and shots stays empty." }), ...(wish.note ? { note: wish.note.slice(0, 400) } : {}) },
     recentWork: [...recent.slice(0, 6).map(({ title, ...looks }) => ({ title, ...looks })), ...brief.recentIdeas.slice(0, 12)],
   };
+}
+
+/** Nothing the film adds may belong to another day. The post itself is already the owner's. */
+function dateProblems(production: Production, { post, business, brandKit, weeklyNote }: StudioBrief): string[] {
+  if (!post?.publishAt) return [];
+  const timeZone = accountTimezone(post.timeZone), words = [business.description, business.name, business.industry, ...business.audience, business.goal];
+  const said = [production.title, ...production.scenes.flatMap((scene) => scene.layers.flatMap((item) => (item.kind === "text" ? [item.text.replace(/[*\n]/g, " ")] : []))), ...production.shots.flatMap((shot) => shot.lines)];
+  return timingProblems(said, {
+    date: isoToLocalDate(post.publishAt, timeZone), publishAt: post.publishAt, timeZone, markets: businessMarkets(...words),
+    ownerWords: [...words, weeklyNote, JSON.stringify(brandKit ?? ""), post.title, post.concept, post.caption, post.script, post.campaign?.name, post.campaign?.offer, post.campaign?.notes].filter(Boolean).join(". "),
+  }).filter((item) => item.untrue).map((item) => item.problem);
 }
 
 /** What the film says must come from the owner, and a presenter must not pose as a customer. */
@@ -261,7 +274,7 @@ export function pitchProblems(routes: readonly Route[], wish: Wish): string[] {
 /** Everything that would stop this film going to the client as it is. */
 export function filmProblems(production: Production, brief: StudioBrief, recent: readonly Signature[], wish?: Wish): string[] {
   const repeat = repeatProblem(production, recent);
-  return [...(brief.post && production.shape !== "9:16" ? ["This post needs a 9:16 film."] : []), ...bindingProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
+  return [...(brief.post && production.shape !== "9:16" ? ["This post needs a 9:16 film."] : []), ...bindingProblems(production, brief), ...dateProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
 }
 
 type Ai = Pick<AiProvider, "structured">;

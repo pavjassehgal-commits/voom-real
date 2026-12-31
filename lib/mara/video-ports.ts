@@ -1,5 +1,5 @@
 import "server-only";
-import { withPublicationRules } from "@/lib/voom/publication";
+import { assertTimely, timingCheckFor, withPublicationRules, type PublicationContext, type TimingCheck } from "@/lib/voom/publication";
 import { loadPublicationContext } from "@/lib/voom/publication-server";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -206,15 +206,16 @@ export async function abandonQueuedVideoGenerationRow(
 }
 
 /** When this draft goes out. Never throws: an unread date is left out, not guessed. */
-async function loadDraftPublication(admin: SupabaseClient, ownerId: string, draftId: string, brand: VideoPortDependencies["brand"]) {
+async function loadDraftPublication(admin: SupabaseClient, ownerId: string, draftId: string, brand: VideoPortDependencies["brand"], owned: readonly (string | null | undefined)[]): Promise<{ publication: PublicationContext; timing: TimingCheck | null } | null> {
   try {
     const { data, error } = await admin.from("mara_drafts").select("proposed_publish_at").eq("owner_user_id", ownerId).eq("id", draftId).maybeSingle();
     if (error || !data) return null;
     const publishAt = (data as { proposed_publish_at?: unknown }).proposed_publish_at;
-    return await loadPublicationContext(admin, ownerId, {
-      publishAt: typeof publishAt === "string" ? publishAt : null,
-      businessWords: [brand.description, brand.targetCustomer, brand.name, brand.industry, brand.mainGoal],
-    });
+    const at = typeof publishAt === "string" ? publishAt : null;
+    const businessWords = [brand.description, brand.targetCustomer, brand.name, brand.industry, brand.mainGoal];
+    const publication = await loadPublicationContext(admin, ownerId, { publishAt: at, businessWords });
+    // The post being filmed is already the owner's. Only what the plan adds is checked.
+    return publication && { publication, timing: timingCheckFor(at, publication, businessWords, owned) };
   } catch {
     return null;
   }
@@ -402,7 +403,7 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
         brief: input.brief,
         hasSourceImage: input.hasSourceImage,
       });
-      const publication = await loadDraftPublication(admin, input.ownerId, input.draftId, brand);
+      const { publication, timing } = await loadDraftPublication(admin, input.ownerId, input.draftId, brand, [input.concept, Array.isArray(input.script) ? input.script.join(". ") : input.script, input.brief]) ?? { publication: null, timing: null };
       const generationSegment = input.generationId ? `${input.generationId.slice(0, 48)}:` : "";
       const operationKey = `video-plan:${input.draftId.slice(0, 48)}:${generationSegment}${randomUUID()}`;
       const parsed = await (deps.aiProvider ?? createAiProvider()).structured({
@@ -424,7 +425,12 @@ export function buildVideoGenerationPorts(deps: VideoPortDependencies): VideoGen
           operationType: "video_generation_plan",
           category: "planning",
         },
-        parse: (value) => (shortVideo ? reelVideoPlanSchema.parse(value) : storyVideoPlanSchema.parse(value)),
+        parse: (value) => {
+          const words = shortVideo ? reelVideoPlanSchema.parse(value) : storyVideoPlanSchema.parse(value);
+          const reel = shortVideo ? (words as unknown as ReelVideoPlan) : null;
+          assertTimely([words.concept, words.visualPrompt, words.motionDirection, ...(reel ? [reel.cta, JSON.stringify(reel.overlayCopy).replace(/["{}[\],]+/g, "\n")] : [])], timing);
+          return words;
+        },
       });
       if (shortVideo) {
         const reel = parsed as unknown as ReelVideoPlan;

@@ -828,24 +828,25 @@ export function applyCampaignIntelligence(input: ApplyIntelligenceInput): ApplyI
     input.brief.name, input.brief.offerDetails, input.brief.targetAudience, input.brief.notes,
     input.brand.brandName, input.brand.brandDescription, input.brand.mainGoal,
   ].filter(Boolean).join(". ");
-  const merged: EnrichedCampaignAction[] = skeleton.map((base) => {
-    const action = fill(base);
-    if (action.contentSource !== "mara") return action;
+  // The time guard comes first, because it may still move a post: the words are
+  // checked against the moment that is really saved.
+  const planned = new Map(skeleton.map((base) => [base.slot, base]));
+  const timed = enforceCampaignTiming(skeleton.map(fill), input.brief, now, input.timeZone ?? undefined).map((action): EnrichedCampaignAction => {
+    const base = planned.get(action.slot);
+    if (!base || action.contentSource !== "mara") return action;
     const timing = { date: isoToLocalDate(action.scheduledFor, zone), publishAt: action.scheduledFor, timeZone: zone, markets, ownerWords };
     const caption = action.caption ? withoutMistimedInlineTags(action.caption, timing) : action.caption;
     const texts = [action.title, action.subject, action.previewText, action.body, action.concept, action.hook, caption, action.cta, action.description, ...(action.script ?? [])];
     if (timingProblems(texts, timing).some((item) => item.untrue)) {
       fallbackSlots.push(base.slot);
-      return withSafety(enrichDeterministic(base), now);
+      return withSafety({ ...enrichDeterministic(base), scheduledFor: action.scheduledFor }, now);
     }
     return { ...action, caption, ...(action.hashtags ? { hashtags: withoutMistimedTags(action.hashtags.map((tag) => `#${tag.replace(/^#/, "")}`), timing).map((tag) => tag.slice(1)) } : {}) };
   });
 
-  // The timeline is one ordered list: run the same time guard after MARA's
-  // content merge, then re-sort and re-slot contiguously. This is the second
-  // line of defence if a caller supplies an unsafe skeleton or MARA returns a
-  // boundary value the per-slot resolver refused.
-  const timed = enforceCampaignTiming(merged, input.brief, now, input.timeZone ?? undefined);
+  // The timeline is one ordered list: re-sort and re-slot contiguously. The time
+  // guard above is the second line of defence if a caller supplies an unsafe
+  // skeleton or MARA returns a boundary value the per-slot resolver refused.
   timed.sort((a, b) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor));
   timed.forEach((action, index) => { action.slot = index; });
   const finalActions = timed;

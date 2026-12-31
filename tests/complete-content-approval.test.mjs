@@ -222,6 +222,23 @@ test("late media while paused, after a switch to Assisted or after a downgrade: 
   }
 });
 
+test("late media whose words no longer suit the day is held for the owner, never auto-approved", async () => {
+  // This file runs on the real clock, so the occasion is whichever one is months away.
+  const far = [7, 8, 9, 10].includes(NOW.getUTCMonth()) ? "Valentine's Day" : "Halloween";
+  for (const [caption, note, outcome] of [[`Happy ${far}, everyone!`, null, "held_for_review"], [`Happy ${far}, everyone!`, `Our ${far} menu stays on all month`, "approved"], ["Fresh bread every morning.", null, "approved"]]) {
+    const { db, admin, id } = await setup({ caption });
+    await db.query("alter table public.mara_drafts disable trigger user");
+    if (note) {
+      const plan = (await db.query("insert into public.marketing_plans(owner_user_id,business_id,business_goal,weekly_strategy,content_frequency,valid_from,valid_until,source_summary) select $1,id,'g','s','daily','2036-03-10','2036-03-17',$2::jsonb from public.businesses where owner_user_id=$1 returning id", [OWNER, JSON.stringify({ weeklyNotes: { "2036-03-10": note } })])).rows[0].id;
+      await db.query("update public.mara_drafts set source_plan_id=$1 where id=$2", [plan, id]);
+    }
+    await db.query("alter table public.mara_drafts enable trigger user"); await attachVideo(db, id);
+    const r = recordingDeps(db);
+    assert.equal(await arrival.completeAutopilotAfterMediaArrival(admin, OWNER, id, NOW, r.deps), outcome, `${caption} / ${note}`);
+    assert.equal(r.calls.approve.length, outcome === "approved" ? 1 : 0);
+  }
+});
+
 test("late media with unsafe final content is held for the owner, never auto-approved", async () => {
   const { db, admin, id } = await setup({ caption: "The best bread in town, guaranteed." });
   await attachVideo(db, id);
