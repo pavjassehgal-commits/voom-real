@@ -23,6 +23,7 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
   const [baseVersion,setBaseVersion]=useState<number|null>(null);
   const [instruction,setInstruction]=useState('');
   const [proposal,setProposal]=useState<WordsForm|null>(null);
+  const [writing,setWriting]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [cardAction,setCardAction]=useState<PlanCardPrimaryAction>(null);
   // The words open by themselves only when they are the owner's next step.
@@ -87,6 +88,34 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
     }catch(reason){setError(failureText(reason, 'Your typing is kept; retry loading the saved words.'));}
     finally{setBusy(false);}
   }
+  /** A whole new idea for this same post. An answer lost on the way back is looked up, never asked for twice. */
+  async function newIdea() {
+    if(!saved||baseVersion===null)return;
+    setWriting(true);setBusy(true);setError('');setMessage('');
+    const read=async()=>{
+      const response=await fetch(endpoint,{cache:'no-store',headers:{'X-VOOM-Owner':ownerId}});
+      const body=await response.json();
+      if(!response.ok||body.ownerId!==ownerId||!body.words)throw new Error(body.error??'Saved words could not load.');
+      return body.words as PlanWords;
+    };
+    try{
+      let done='Here is MARA’s new idea. The earlier one is in your Library. Nothing is approved or published.';
+      let failure:unknown=null;
+      try{
+        const response=await fetch(`/api/plan/items/${encodeURIComponent(item.draftId)}/new-idea`,{method:'POST',headers:{'Content-Type':'application/json','X-VOOM-Owner':ownerId},body:JSON.stringify({version:baseVersion})});
+        const body=await response.json();
+        if(!response.ok||body.ownerId!==ownerId)throw new Error(body.error??'MARA could not finish a new idea.');
+        done=body.message??done;
+      }catch(reason){failure=reason;}
+      const words=await read();
+      if(failure&&words.version===baseVersion)throw failure;
+      setSaved(words);setForm(wordsForm(words));readAt(words);setProposal(null);setInstruction('');setWordsOpen(true);setMessage(done);
+      window.dispatchEvent(new Event('voom:data-changed'));
+      const latest=await fetch('/api/plan',{cache:'no-store'});
+      const value=await latest.json();if(latest.ok&&value.snapshot)onChanged(value.snapshot);
+    }catch(reason){setError(failureText(reason,'MARA could not finish a new idea. Your post is kept; refresh to check it before trying again.'));}
+    finally{setBusy(false);setWriting(false);}
+  }
   if(protectedItem)return <li className="min-w-0 list-none space-y-4"><PlanCaption text={item.caption}/><ul><PlanItemCard preview item={item} mode={mode} timeZone={timeZone} onChanged={onChanged} onPrimaryAction={setCardAction}/></ul></li>;
   const confirmed=saved?.reviewed===true&&!dirty&&!stale;
   const picture=confirmed&&saved.imageSupported&&!saved.hasMedia&&!['queued','generating','processing'].includes(item.mediaStatus??'');
@@ -127,5 +156,11 @@ export function PlanWordsReview({item,ownerId,mode,timeZone,onChanged,onDirtyCha
         <button type="button" className="min-h-11 px-3 text-sm underline" onClick={()=>setProposal(null)}>Keep saved words</button></div>}
     </fieldset>
     </div></details>
+    {saved&&!saved.hasMedia&&(!item.mediaStatus||item.mediaStatus==='failed')&&!item.mediaSubmissionUncertain&&<section data-plan-new-idea="" className="rounded-[16px] border border-line p-4">
+      <h3 className="font-semibold">Want something different?</h3>
+      <p className="mt-1 text-sm text-text-2">MARA writes a completely new idea for this same day, time and channel. Your current one moves to the Library. No credits are used and nothing is approved or published.</p>
+      <HoldButton className="mt-3" tone="paid-quiet" busy={writing} busyLabel="MARA is writing…" disabled={busy||dirty||stale} onConfirm={()=>newIdea()}>New idea from MARA</HoldButton>
+      {dirty&&<DisabledReason className="mt-2">Save your edits, or reload the saved words, before asking for a new idea.</DisabledReason>}
+    </section>}
   </li>;
 }

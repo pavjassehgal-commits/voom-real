@@ -1255,7 +1255,7 @@ function socialDraftKind(channel: PlanChannel, format: PlanFormat): "tiktok_vide
   throw new Error("social_channel_format_invalid");
 }
 
-function composeSocialVideoCaption(content: GeneratedContent): string {
+export function composeSocialVideoCaption(content: GeneratedContent): string {
   const hashtags = content.hashtags.map((tag) => `#${tag.replace(/^#+/, "")}`).join(" ");
   return [content.caption.trim(), content.cta.trim(), hashtags].filter(Boolean).join("\n\n").slice(0, 4000);
 }

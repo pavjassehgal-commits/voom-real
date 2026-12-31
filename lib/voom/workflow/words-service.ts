@@ -21,10 +21,10 @@ export class WordsError extends Error {
   status: number;
   constructor(message: string, status = 409) { super(message); this.status = status; }
 }
-type Row = Record<string, unknown> & {id: string; title: string; content: string; content_version: number; status: string; updated_at: string; kind: string};
+export type PlanDraftRow = Record<string, unknown> & {id: string; title: string; content: string; content_version: number; status: string; updated_at: string; kind: string};
 const pairs: Record<string, [string, string]> = {instagram_post:['instagram','post'],story:['instagram','story'],reel:['instagram','reel'],tiktok_video:['tiktok','video'],youtube_short:['youtube','short'],youtube_video:['youtube','video'],linkedin_text:['linkedin','text']};
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-async function owned(admin: AdminClient, ownerId: string, id: string): Promise<Row> {
+export async function ownedPlanDraft(admin: AdminClient, ownerId: string, id: string): Promise<PlanDraftRow> {
   const {data,error} = await admin.from('mara_drafts').select('id,conversation_id,title,content,kind,status,content_version,content_meta,media_brief,source_plan_id,source_plan_item_key,social_channel,social_format,proposed_publish_at,updated_at')
     .eq('owner_user_id',ownerId).eq('id',id).maybeSingle();
   if(error) throw new WordsError('The saved words could not be read. Retry safely.',503);
@@ -34,16 +34,16 @@ async function owned(admin: AdminClient, ownerId: string, id: string): Promise<R
   const identity=parseWorkflowSlotIdentity(data.source_plan_item_key), pair=pairs[data.kind];
   if(!identity || (!identity.legacy && (identity.channel!==pair[0] || identity.format!==pair[1]))
     || (data.social_channel && data.social_channel!==pair[0]) || (data.social_format && data.social_format!==pair[1])) throw new WordsError('That Plan item was not found.',404);
-  return data as Row;
+  return data as PlanDraftRow;
 }
-function editable(row: Row, version: number) {
+export function assertEditable(row: PlanDraftRow, version: number) {
   if(row.status!=='draft') throw new WordsError('This item is already approved, scheduled or cancelled. Use its existing editor.');
   if(row.content_version!==version) throw new WordsError('These words changed after you opened them. Your edits are kept; reload the saved version before continuing.');
 }
-const reviewed = (row: Row): boolean => wordsReviewed(row);
+const reviewed = (row: PlanDraftRow): boolean => wordsReviewed(row);
 export type WordsDeps = {provider?: AiProvider; produce?: typeof produceWorkflowMedia; credits?: typeof getCreditSummary; brand?: typeof loadPostBrandContext};
 export async function readPlanWords(admin: AdminClient, ownerId: string, id: string, deps: WordsDeps = {}): Promise<PlanWords> {
-  const row=await owned(admin,ownerId,id), meta=object(row.content_meta);
+  const row=await ownedPlanDraft(admin,ownerId,id), meta=object(row.content_meta);
   const [business,asset]=await Promise.all([
     admin.from('businesses').select('plan').eq('owner_user_id',ownerId).maybeSingle(),
     admin.from('post_draft_assets').select('id').eq('owner_user_id',ownerId).eq('draft_id',id).maybeSingle(),
@@ -64,26 +64,26 @@ export const wordsRequestSchema=z.discriminatedUnion('action',[
   z.object({action:z.literal('suggest'),version:z.number().int().positive(),instruction:z.string().trim().min(1).max(800)}).strict(),
   z.object({action:z.literal('image'),version:z.number().int().positive(),credits:z.number().int().nonnegative()}).strict(),
 ]);
-function checkWords(row: Row, words: z.infer<typeof changeSchema>) {
+function checkWords(row: PlanDraftRow, words: z.infer<typeof changeSchema>) {
   const max=pairs[row.kind][0]==='linkedin'?3000:row.kind==='youtube_video'||row.kind==='youtube_short'?4000:2200;
   if(words.caption.length>max) throw new WordsError(`Keep these words within ${max} characters.`,400);
 }
-async function update(admin: AdminClient, ownerId: string, row: Row, patch: Record<string, unknown>) {
+export async function updatePlanDraft(admin: AdminClient, ownerId: string, row: PlanDraftRow, patch: Record<string, unknown>) {
   const {data,error}=await admin.from('mara_drafts').update(patch).eq('owner_user_id',ownerId).eq('id',row.id)
     .eq('status','draft').eq('content_version',row.content_version).eq('updated_at',row.updated_at).select('id').maybeSingle();
   if(error || !data) throw new WordsError('This item changed while saving. Your edits are kept; reload and review its current version.');
 }
-async function confirmOwnedWords(admin: AdminClient, ownerId: string, row: Row, input: {version:number;fingerprint:string}) {
-  editable(row,input.version);
+async function confirmOwnedWords(admin: AdminClient, ownerId: string, row: PlanDraftRow, input: {version:number;fingerprint:string}) {
+  assertEditable(row,input.version);
   if(input.fingerprint!==wordsFingerprint(row)) throw new WordsError('The words or script changed after review. Reload the current saved version.');
   const checked=changeSchema.safeParse({title:row.title,caption:row.content,mediaBrief:String(row.media_brief??'')});
   if(!checked.success) throw new WordsError('Save a complete idea and caption before confirming words.',400);
   checkWords(row,checked.data);
-  await update(admin,ownerId,row,{content_meta:{...object(row.content_meta),[REVIEW_KEY]:{version:row.content_version,fingerprint:wordsFingerprint(row)}}});
+  await updatePlanDraft(admin,ownerId,row,{content_meta:{...object(row.content_meta),[REVIEW_KEY]:{version:row.content_version,fingerprint:wordsFingerprint(row)}}});
 }
 /** Words-only batch mutation. No picture/credit quote or unused response DTO is read. */
 export async function confirmPlanWords(admin: AdminClient, ownerId: string, id: string, input: {version:number;fingerprint:string}, batchId: string) {
-  const row=await owned(admin,ownerId,id);editable(row,input.version);
+  const row=await ownedPlanDraft(admin,ownerId,id);assertEditable(row,input.version);
   const history=object(object(row.content_meta).planWeeklyBatches);
   if(object(history[batchId]).state!=='started'||Object.entries(history).some(([id,value])=>id!==batchId&&object(value).state==='started'))
     throw new WordsError('This request needs individual verification; no retry was submitted.');
@@ -95,7 +95,7 @@ export async function confirmPlanWords(admin: AdminClient, ownerId: string, id: 
   return 'Words confirmed only. Final approval is still required before publishing.';
 }
 export async function actOnPlanWords(admin: AdminClient, ownerId: string, id: string, input: z.infer<typeof wordsRequestSchema>, deps: WordsDeps = {}) {
-  const row=await owned(admin,ownerId,id);editable(row,input.version);
+  const row=await ownedPlanDraft(admin,ownerId,id);assertEditable(row,input.version);
   if(input.action==='suggest') {
     const brand=await (deps.brand??loadPostBrandContext)(admin,ownerId);
     if(!brand) throw new WordsError('Complete your Brand details before requesting a change.');
@@ -106,13 +106,13 @@ export async function actOnPlanWords(admin: AdminClient, ownerId: string, id: st
       temperature:0.4,maxTokens:1500,jsonSchema:{name:'plan_words_change',strict:true,schema:{type:'object',additionalProperties:false,required:['title','caption','mediaBrief'],properties:{title:{type:'string'},caption:{type:'string'},mediaBrief:{type:'string'}}}},
       parse:value=>changeSchema.parse(value),usage:{ownerId,operationKey:`plan-words:${id}:${randomUUID()}`,operationType:'plan_words_suggestion',category:'caption'},
     });
-    checkWords(row,suggestion);editable(await owned(admin,ownerId,id),input.version);
+    checkWords(row,suggestion);assertEditable(await ownedPlanDraft(admin,ownerId,id),input.version);
     return {suggestion,message:'Suggestion only. Your saved words have not changed.'};
   }
   if(input.action==='save') {
     checkWords(row,input.words);
     const meta={...object(row.content_meta)};delete meta[REVIEW_KEY];
-    await update(admin,ownerId,row,{title:input.words.title,content:input.words.caption,media_brief:input.words.mediaBrief||null,content_meta:meta});
+    await updatePlanDraft(admin,ownerId,row,{title:input.words.title,content:input.words.caption,media_brief:input.words.mediaBrief||null,content_meta:meta});
     return {words:await readPlanWords(admin,ownerId,id,deps),message:'Words saved. Review and confirm this version before making a picture.'};
   }
   if(input.action==='review') {

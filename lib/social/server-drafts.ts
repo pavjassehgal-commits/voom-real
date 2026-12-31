@@ -204,22 +204,12 @@ export interface CreateSocialDraftInput {
   ideaBasis?: { kind: string; topic?: string; market?: string; sources?: string[]; observedAt?: string };
 }
 
-/** Creates one TikTok/YouTube planning draft. Rolling-plan writes are idempotent. */
-export async function createSocialDraft(
-  admin: AdminClient,
-  ownerId: string,
-  input: CreateSocialDraftInput,
-): Promise<string> {
-  if (!isSocialVideoDraftKind(input.kind)) throw new Error("social_kind_invalid");
-  const pair = kindPair(input.kind);
-  const conversationId = await ensureStudioConversation(admin, ownerId);
-  const title = input.title.trim().slice(0, 160);
-  if (!title) throw new Error("social_title_required");
-  const caption = (input.caption ?? "").trim().slice(0, 4000);
+/** What a video draft keeps about its idea, bounded the same way wherever it is written. */
+export function socialDraftMeta(input: Omit<CreateSocialDraftInput, "kind" | "title">): Record<string, unknown> {
   const hashtags = Array.isArray(input.hashtags)
     ? input.hashtags.filter((tag): tag is string => typeof tag === "string").map((tag) => tag.trim().replace(/^#+/, "").slice(0, 80)).filter(Boolean).slice(0, 15)
     : [];
-  const meta: Record<string, unknown> = {
+  return {
     ...(input.description?.trim() ? { description: input.description.trim().slice(0, 5000) } : {}),
     ...(input.concept?.trim() ? { concept: input.concept.trim().slice(0, 300) } : {}),
     ...(input.hook?.trim() ? { hook: input.hook.trim().slice(0, 500) } : {}),
@@ -242,6 +232,21 @@ export async function createSocialDraft(
       },
     } : {}),
   };
+}
+
+/** Creates one TikTok/YouTube planning draft. Rolling-plan writes are idempotent. */
+export async function createSocialDraft(
+  admin: AdminClient,
+  ownerId: string,
+  input: CreateSocialDraftInput,
+): Promise<string> {
+  if (!isSocialVideoDraftKind(input.kind)) throw new Error("social_kind_invalid");
+  const pair = kindPair(input.kind);
+  const conversationId = await ensureStudioConversation(admin, ownerId);
+  const title = input.title.trim().slice(0, 160);
+  if (!title) throw new Error("social_title_required");
+  const caption = (input.caption ?? "").trim().slice(0, 4000);
+  const meta = socialDraftMeta(input);
   const row = {
     // A browser-chosen id is only for standalone drafts; plan drafts keep their own upsert identity.
     ...(input.id && !input.planSource ? { id: input.id } : {}),

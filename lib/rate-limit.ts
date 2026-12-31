@@ -13,6 +13,8 @@ export const AI_RATE_LIMITS = {
   campaign_build: { limit: 6, windowSeconds: 3600 },
   campaign_regenerate: { limit: 30, windowSeconds: 3600 },
   email_flow_create: { limit: 10, windowSeconds: 3600 },
+  /** "New idea from MARA" on one Plan post: a full week, with room to try again. */
+  plan_new_idea: { limit: 20, windowSeconds: 3600 },
   plan_run: { limit: 6, windowSeconds: 3600 },
   reel_produce: { limit: 20, windowSeconds: 3600 },
   /** Onboarding "Send to MARA": one read per attempt, so a handful an hour is plenty. */
