@@ -11,7 +11,7 @@ export function signature(production: Production): Signature {
     title: production.title, register: production.register, mood: production.music.mood, face: production.type.display, finish: production.finish,
     pace: average < 1.3 ? "fast" : average < 2.6 ? "steady" : "slow", ground: light > 12 ? "light" : light > 4 ? "colour" : "dark",
     opens: common(production.scenes[0].layers.map((item) => item.kind)), film: production.shots.length ? common(production.shots.map((shot) => shot.maker)) : "none", arrives: common(words.map((item) => item.enter)),
-    mix: [["presenter", production.shots.some((shot) => shot.maker === "speaking")], ["filmed", production.shots.some((shot) => shot.maker === "silent")], ["footage", layers.some((item) => item.kind === "clip" && item.clip.startsWith("own_"))], ["photo", layers.some((item) => item.kind === "picture")], ["drawing", layers.some((item) => item.kind === "drawing")]].flatMap(([name, yes]) => (yes ? [name] : [])).join("+") || "type",
+    mix: [["presenter", production.shots.some((shot) => shot.maker === "speaking")], ["filmed", production.shots.some((shot) => shot.maker !== "speaking")], ["footage", layers.some((item) => item.kind === "clip" && item.clip.startsWith("own_"))], ["photo", layers.some((item) => item.kind === "picture")], ["drawing", layers.some((item) => item.kind === "drawing")]].flatMap(([name, yes]) => (yes ? [name] : [])).join("+") || "type",
   };
 }
 const KEYS = ["register", "mood", "face", "finish", "pace", "ground", "opens", "film", "arrives", "mix"] as const;

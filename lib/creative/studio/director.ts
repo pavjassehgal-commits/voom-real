@@ -24,8 +24,9 @@ import { accountTimezone, isoToLocalDate } from "@/lib/voom/timezone";
 import { avoidOnScreen } from "./avoid.ts";
 import { continued, CutOff, cutOff, pack, stopsShort, unpack } from "./compact.ts";
 import { cutProblems, describeFootage, factsFrom, isOwn, type ClipReview, type Reviews } from "./footage.ts";
-import { craftProblems, CUTS, ENTERS, EXITS, IDLES, layerDefaults, MOODS, productionSchema, REGISTERS, SHADES, SOUNDS, TYPEFACES, undrawable, type Production } from "./language.ts";
+import { craftProblems, CUTS, ENTERS, EXITS, IDLES, layerDefaults, AIRS, HELD, MOODS, productionSchema, REGISTERS, SHADES, SOUNDS, SOURCES, TYPEFACES, undrawable, type Production } from "./language.ts";
 import { compositionProblems, largeEnough, outOfProportion, PASTED, pastedOn, place, productAspect } from "./layout.ts";
+import { fitToActs, soundPlanProblems } from "./listen.ts";
 import { fitTo } from "./sound.ts";
 import { repeatProblem, type Signature } from "./variety.ts";
 
@@ -55,10 +56,10 @@ THEN PITCH FOUR FILMS THAT COULD NOT BE CONFUSED
 - opening: exactly what is seen and heard in the first second. It has to earn the second one. Never a logo, a greeting or a question like "Tired of…?".
 - ending: the last thing seen. It should pay off the opening.
 - whyThem: why this film would be wrong for a competitor.
-- film: "speaking" when a person saying it is what makes it work; "silent" when it needs something new on camera; "none" when type, drawing and the client's own photos and clips do it better. Not every film needs new footage, and it costs money.
+- film: "speaking" when a person saying it is what makes it work; "silent" when it needs something new on camera and nobody talks (its real sound can still be recorded); "none" when type, drawing and the client's own photos and clips do it better. Not every film needs new footage, and it costs money.
 
 WHAT YOU CAN MIX
-- assets lists the client's real material: a product photo that can be cut out, turned, dropped, enlarged and lit in a scene of its own; other photos; their own clips. Add type, drawing, sound, and an invented presenter if one earns their place. The best films cut between kinds of material for a reason: a face for the claim, the real photo for the proof, a drawing for what a camera can't show.
+- assets lists the client's real material: a product photo that can be cut out, turned, dropped, enlarged and lit in a scene of its own; other photos; their own clips. Add type, drawing, recorded sound, made effects, the air of a place, music, silence, and an invented presenter if one earns their place. The best films cut between kinds of material for a reason: a face for the claim, the real photo for the proof, a drawing for what a camera can't show.
 - The product photo never goes on top of footage: it looks stuck on. An idea that needs the product in a real place has to film it there.
 - New footage can only hold the product perfectly still, standing or lying. An idea that needs it shaken, opened, poured, lifted or turned must do that with the client's real photo, their own clip or a drawing. If there is no product photo, new footage can't show the product at all.
 
@@ -76,7 +77,7 @@ Return JSON only.`;
 
 export const CHOICE_PROMPT = `You run the agency. Your creative director has pitched four films for a client and you decide which one is made. You did not write them and you are hard to impress.
 
-Judge each against: does something actually happen; would it stop a thumb in one second; is it true of this client and nobody else; does it fit what the client wants and asked for; can it be made well with filmed clips of at most eight seconds, type, drawings and the client's own photos and clips; does it keep the product still in anything newly filmed; would it work without the product photo laid over footage; can everything drawn be recognised at a glance. Penalise anything you have seen before.
+Judge each against: does something actually happen; would it stop a thumb in one second; is it true of this client and nobody else; does it fit what the client wants and asked for; can it be made well with filmed clips of at most eight seconds, type, drawings and the client's own photos and clips; does it keep the product still in anything newly filmed; would it work without the product photo laid over footage; can everything drawn be recognised at a glance; if it turns on a sound, can that sound really be recorded in a new shot or made as an effect. Penalise anything you have seen before.
 
 pick: the best film. why: plainly, including what is wrong with the closest rival. better: one to four concrete changes that would make the picked film sharper, such as cutting a beat, a stronger first second, or a plainer line. Return JSON only.`;
 
@@ -97,7 +98,7 @@ CRAFT
 - Break lines where a person would breathe, and make the lines of a title about as long as each other.
 - Movement needs a reason. Pick an entrance because of what the word means: "slam" for a verdict, "type" for a thought arriving, "cut" for confidence. Do not use many kinds in one film.
 - Words on screen: few, spoken-sounding, never the caption read aloud. No exclamation marks.
-- Every visible hit has a sound, and silence is a sound too. music.mood "none" is allowed.
+- Decide what the film sounds like as deliberately as what it looks like. See SOUND.
 - Frame on purpose. A clip fills its w by h around "focus", and "zoom" brings it closer, so a wide, low panel shows only a band of an upright clip. Keep a person's whole head in the frame, or leave the person out: footage.people says where each head is. What the scene is about stays clearly in view. If something has to be left out of the picture and a tighter crop would spoil it, use another moment, another clip, or let a solid panel of your design cover it.
 - When two scenes in a row use the same footage, keep its shade the same: a sudden darkening looks like a fault.
 - Choose a palette from the brand's own colours when it has them. Otherwise choose one this business would recognise as its own. Not beige by default, not purple gradients.
@@ -116,10 +117,22 @@ DRAWINGS
 - A drawing belongs where it means something. Don't leave one on a card as decoration.
 - "shows" says what it is in two or three plain words ("a wool sock"). Layers that make up one thing share the same words. A plain line, arrow, tick or underline is "mark".
 
+SOUND
+Nothing is heard unless you put it there, and no kind of sound is expected of you. Music, talking, effects, a place's own sound, one single noise or real silence can each be right. Most films need only one or two of them.
+- recorded: the sound that comes with footage. A "speaking" shot has the voice and the room, a "natural" shot the real sound of what happens in it, a "silent" shot NOTHING, whatever its picture shows. footage.sound says where a clip can be heard once it is known; "none" means it never will be. volume plays it louder or softer, 0 leaves it out.
+- effect: made here and placed by you in "sounds", to the hundredth of a second: ${SOUNDS.join(", ")}. With every and until it repeats: {at:0, what:"tap", every:0.16, until:2.2} is a foot that won't keep still. ${HELD.join(", ")} are held until "until". A riser swells for 1.2 seconds up to its "at" and ends there. Give each visible blow its sound at the moment it lands ("slam" lands at the layer's start, the other entrances about 0.1 later).
+- ambience: "air" on a scene, one of ${AIRS.join(", ")}. It runs on without a break through scenes in a row that have the same one, and keeps a quiet scene from feeling switched off.
+- music: made here from mood, bpm and key, under the whole film. mood "none" is allowed.
+- quiet: a silence you mean. It works because of what stopped, so let something be heard first.
+- "hear" is where you say what the story needs a viewer to hear: only what it would lose its point without, and every silence that is meant. Name it plainly ("fast shoe tapping on tile"), say where it comes from (by), when (at, until) and, in on, what makes it: the shot's id, a drawing's shows or the words on screen. An effect tied to a shot is moved to the moment the action is really seen. The plan, the footage and the finished file are each measured against this, so never list a sound that nothing in the scene makes.
+- Never let a sound stop dead at a cut unless that stop is the point; then the next scene says quiet.
+- Keep one thing in front. Under a voice or a sound that matters, everything else is quieter.
+
 FILMED SHOTS (field "shots")
 - Leave the words somewhere to go: when a title shares the shot, ask in "framing" for plain wall, floor or sky on one side, or above the person. Words across someone's body look like a mistake.
 - Only when the route needs them. At most three, each 4, 6 or 8 seconds. Every second you pay for should be used.
 - "speaking": one invented adult, in a real, slightly imperfect place, saying one or two short lines the way people talk. At most 2.3 words a second including pauses. No slogans in their mouth. Describe the person, place and how they say it exactly.
+- "natural": nobody talks and the real sound is recorded. Describe exactly what is heard in "sound". It costs as much as a speaking shot, so use it when the true sound of a thing or a place matters. "silent": nothing is recorded and it costs less; leave "sound" empty.
 - THE PRODUCT MUST STAY EXACTLY RIGHT. This rule can't be traded away: a plan that breaks it is not filmed. In a shot it stands, lies or is held still, closed, label to the camera, from start to end. Nobody shakes, tips, lifts, turns, opens, pours or drops it. Do those things with the client's real photo (kind "picture", cutout, with keys) or a drawing: cut away to it on the word. Set showsProduct whenever it is in frame.
 - The client's own clips (assets.footage) are free and real. Use only their pictureUsableAt times.
 - Never ask for lettering, logos, subtitles or music inside a shot. They are added here.
@@ -129,8 +142,8 @@ FILMED SHOTS (field "shots")
 THE LANGUAGE
 { title, idea, register, shape:"9:16"|"4:5"|"1:1", palette:{paper,ink,lead,second,accent as #rrggbb}, type:{display,body from ${TYPEFACES.join("|")}, tight:-0.08..0.3}, finish:"clean"|"film"|"print", productCm? (longest side of the real product, your best estimate, never shown),
   music:{mood:${MOODS.join("|")}, bpm:60-170, key:0-11, seed:1-9999, loud:0-1}, subtitles:{look:"none"|"words"|"lines", y:10-85, colour, behind},
-  shots:[{id, maker:"speaking"|"silent", seconds, person, place, framing, lines:[], delivery, action, sound, showsProduct}],
-  scenes:[{job, seconds, ground:{colour, to?, angle?}, camera?:{from:[x,y,zoom], to:[x,y,zoom], ease:"even"|"smooth"|"snap"}, cut:${CUTS.join("|")}, layers:[…back to front], sounds:[{at, what:${SOUNDS.join("|")}, loud}]}] }
+  shots:[{id, maker:"speaking"|"natural"|"silent", seconds, person, place, framing, lines:[], delivery, action, sound, showsProduct}],
+  scenes:[{job, seconds, ground:{colour, to?, angle?}, camera?:{from:[x,y,zoom], to:[x,y,zoom], ease:"even"|"smooth"|"snap"}, cut:${CUTS.join("|")}, layers:[…back to front], sounds:[{at, what, loud, every?, until?}], air?:{what, loud}, hear:[{what, by:${SOURCES.join("|")}, at, until?, on?}]}] }
 Colours are the palette names. x and y are percentages of the frame, 0,0 top left, 50,50 the middle. Sizes are percentages of the frame's WIDTH. A 9:16 frame is 178 wide-percents tall. Times are seconds from the scene's start.
 Every layer: kind, x, y, start, end?, enter:${ENTERS.join("|")}, exit:${EXITS.join("|")}, idle:${IDLES.join("|")}, rotate, opacity, keys?:[{t,x?,y?,scale?,rotate?,opacity?}] for an exact path.
 - text: text (\\n for lines, *stars* for the accent colour), size, weight 200-900, face:"display"|"body"|"mono", colour, align, width (widest it may run), fit?:[width, height as % of the frame's HEIGHT] to stretch it to a box, leading, by:"all"|"line"|"word"|"letter", stagger
@@ -152,7 +165,7 @@ Return the JSON object only.`;
 export const EDIT_PROMPT = `You directed this film. It has been shot, and some of the footage can't be used. There is no money for another take, and you don't need one: make the best film you can out of what exists. Return the film as JSON in the production language below. A scene you don't change is {same:n}: its number in yourLastVersion, or in approvedFilm when there is no yourLastVersion.
 
 WHAT HAPPENED
-- whatIsWrong says why the current cut can't go out. footage says, for each clip, when its picture is usable, what is wrong the rest of the time, what is said and when, and what was never filmed.
+- whatIsWrong says why the current cut can't go out. footage says, for each clip, when its picture is usable, what is wrong the rest of the time, what is said and when, where there is anything to hear, and what was never filmed.
 - When theFilmWasWatched is true, the film was finished and then watched from start to end, and whatIsWrong is what the viewer noticed. approvedFilm is that version. Put every fault right and keep what already works. Fix the cause, not only the moment named: a change in one scene can break the next.
 - A wrong product is never shown. Not briefly, not blurred, not under words. If the wrong thing is only in one area (onlyInThisArea, percentages of the picture), a tighter crop that leaves it out is allowed, up to zoom 2.2. The new crop has to be a good picture by itself: whole heads, and the subject clearly in view. When it isn't, use another moment or another clip, or cover the spot.
 
@@ -161,6 +174,7 @@ HOW A GOOD EDITOR GETS OUT OF THIS
 - The real product photo is always accurate. It can be cut out, moved, turned, scaled and lit, in a scene or on a solid panel of its own. Never lay it over footage.
 - When a fault is about size, place or legibility, change the scene, not one number: making something smaller to get it out of the way usually makes the film worse.
 - Anything that was never filmed can be drawn, or built from the photo and a drawing together.
+- A sound that isn't in the footage can be made with effects or ambience, placed on the action. If none of them would be believed, tell that moment without the sound and take it out of "hear". Never leave a promise in "hear" that nothing keeps.
 - Use the seconds that did come out well, and let a person's face hold when it is good.
 - Keep the idea and the ending. Change how it's told. This is a chance to make it sharper, not a repair: if the new way of telling it suggests a stronger look or structure, take it. Don't fill holes with plain title cards.
 - Start and stop sound outside the times something is said. Never cut into a word.
@@ -256,7 +270,7 @@ export function editProblems(production: Production, brief: StudioBrief, reviews
   const all = { ...ownReviews(brief), ...reviews }, known = Object.entries(all).flatMap(([id, review]) => (review ? [[id, review] as const] : []));
   // Cuts follow the voice before anything is judged, exactly as they will when the film is made.
   const cut = fitTo(production, Object.fromEntries(known.map(([id, review]) => [id, review.said.map((said) => ({ start: said.from, end: said.to }))])), Object.fromEntries(known.map(([id, review]) => [id, review.seconds])));
-  return [...undrawable(production), ...cutoutProblems(production, brief), ...outOfProportion(production, factsFrom({}, brief.assets.productShape)), ...cutProblems(cut, all).map((problem) => problem.text), ...place(cut, factsFrom(all, brief.assets.productShape)).problems];
+  return [...undrawable(production), ...soundPlanProblems(fitToActs(cut, all), all, true), ...cutoutProblems(production, brief), ...outOfProportion(production, factsFrom({}, brief.assets.productShape)), ...cutProblems(cut, all).map((problem) => problem.text), ...place(cut, factsFrom(all, brief.assets.productShape)).problems];
 }
 
 export function pitchProblems(routes: readonly Route[], wish: Wish): string[] {
@@ -274,7 +288,7 @@ export function pitchProblems(routes: readonly Route[], wish: Wish): string[] {
 /** Everything that would stop this film going to the client as it is. */
 export function filmProblems(production: Production, brief: StudioBrief, recent: readonly Signature[], wish?: Wish): string[] {
   const repeat = repeatProblem(production, recent);
-  return [...(brief.post && production.shape !== "9:16" ? ["This post needs a 9:16 film."] : []), ...bindingProblems(production, brief), ...dateProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
+  return [...(brief.post && production.shape !== "9:16" ? ["This post needs a 9:16 film."] : []), ...bindingProblems(production, brief), ...dateProblems(production, brief), ...(wish ? tooManyClips(production, wish) : []), ...cutoutProblems(production, brief), ...craftProblems(production, material(brief)), ...compositionProblems(production, factsFrom(ownReviews(brief), brief.assets.productShape)), ...countProblems(production), ...soundPlanProblems(production, ownReviews(brief)), ...ownCut(production, brief), ...(repeat ? [repeat] : [])];
 }
 
 type Ai = Pick<AiProvider, "structured">;

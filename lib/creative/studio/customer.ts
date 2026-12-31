@@ -200,7 +200,7 @@ async function lookAtClip(deps: CustomerDeps, row: StudioRow): Promise<void> {
       why = "It couldn't be checked this time.";
     }
     // Real footage can't show something impossible, so a checker who thinks so is mistaken.
-    if (review) review = { ...onlyHeard(review, played?.clip.heard ?? []), seconds, glitches: [], product: review.product.map((item) => ({ ...item, state: item.state === "absent" ? "absent" as const : "right" as const })) };
+    if (review) review = { ...onlyHeard(review, played?.clip.heard ?? []), ...(played?.clip.sound ? { sound: played.clip.sound } : {}), seconds, glitches: [], product: review.product.map((item) => ({ ...item, state: item.state === "absent" ? "absent" as const : "right" as const })) };
   }
   if (clip && review) await deps.admin.from("studio_footage").update({ review, check_error: null }).eq("id", clip.id).eq("owner_user_id", deps.owner);
   const next: CustomerBrief = { ...brief, unchecked: brief.unchecked.slice(1), ...(clip && review ? { assets: { ...brief.assets, footage: { ...brief.assets.footage, [clipName(clip.id)]: { path: clip.path, shows: clip.shows, review } } } } : { leftOut: [...brief.leftOut, { shows: clip?.shows ?? "A clip", why }] }) };
@@ -213,14 +213,14 @@ async function make(deps: CustomerDeps, row: StudioRow, need: "listen" | "render
   if (need === "listen") {
     const shots = await Promise.all(row.shots.map(async (shot) => [shot.id, await readBytes(deps, shot.clipPath!)] as const)); if (shots.some(([, bytes]) => !bytes)) throw new Error("file_unreadable");
     const played = await deps.renderer.hear(Object.fromEntries(shots) as Record<string, Uint8Array>);
-    return handIn(deps, { id: row.id, heard: Object.fromEntries(Object.entries(played).map(([id, clip]) => [id, clip.heard])) });
+    return handIn(deps, { id: row.id, heard: Object.fromEntries(Object.entries(played).map(([id, clip]) => [id, clip.heard])), sound: Object.fromEntries(Object.entries(played).flatMap(([id, clip]) => (clip.sound ? [[id, clip.sound]] : []))) });
   }
   const version = (row.final ?? FIRST_LOOK).version, made = await deps.renderer.render(finalCut(row)!, await filesFor(deps, row), "review");
   if (!made.ok) return handIn(deps, { id: row.id, version, problems: made.blocked });
   // Our own fault, not the film's: it is made again, and nobody is paid to watch it.
   if (made.movement?.some((one) => one.state === "frozen")) throw new Error("film_frozen");
   const { error } = await deps.admin.storage.from(STUDIO_BUCKET).upload(copyPath(row, version), made.film, { contentType: "video/mp4", upsert: true }); if (error) throw new Error("not_stored");
-  await handIn(deps, { id: row.id, version }, made.movement);
+  await handIn(deps, { id: row.id, version }, made.movement, made.heard);
 }
 
 /** A link to the last copy that was checked, for looking into a film that was turned down. Test sites only. */

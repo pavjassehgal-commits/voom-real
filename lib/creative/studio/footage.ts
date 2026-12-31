@@ -21,6 +21,12 @@ export const reviewSchema = z.object({
   breaks: z.array(z.object({ from: at, to: at, rule: z.string().max(300), box: box.nullish() })).max(40).optional(),
   said: z.array(z.object({ line: z.string().max(200), from: at, to: at, whole: z.boolean() })).max(20),
   moments: z.array(z.object({ what: z.string().max(300), seen: z.boolean(), why: z.string().max(300).nullish() })).max(20),
+  /** When a viewer sees what makes a sound the film counts on. */
+  acts: z.array(z.object({ what: z.string().max(100), from: at, to: at, /** Each moment something lands or strikes, when it does so again and again. */ beats: z.array(at).max(40).optional() })).max(40).optional(),
+  /** Talking, music or a fault in the recording that nobody asked for. */
+  noise: z.array(z.object({ what: z.string().max(200), from: at, to: at })).max(20).optional(),
+  /** Where there is anything to hear, measured from the recording itself. Empty: it has no sound. Missing: not measured. */
+  sound: z.array(z.object({ from: at, to: at })).max(40).optional(),
 });
 export type ClipReview = z.output<typeof reviewSchema>;
 /** Owner footage is real, so its product isn't questioned. Only filmed-by-AI clips are. */
@@ -36,6 +42,8 @@ const answerSchema = z.object({
   breaks: z.array(z.object({ from: slow, to: slow, rule: z.string(), box: sides.nullish() })).max(60).nullish(),
   said: z.array(z.object({ line: z.string(), from: at, to: at, whole: z.boolean() })).max(20),
   moments: z.array(z.object({ number: z.number(), seen: z.boolean(), why: z.string().nullish() })).max(20),
+  acts: z.array(z.object({ number: z.number(), from: slow, to: slow, beats: z.array(slow).max(80).nullish() })).max(60).nullish(),
+  noise: z.array(z.object({ what: z.string(), from: at, to: at })).max(20).nullish(),
 });
 /**
  * How much earlier and later than the checker says a product fault really is.
@@ -45,7 +53,7 @@ const answerSchema = z.object({
  */
 export const GUARD = 0.45;
 /** Turns that into clip time. A fault is stretched to where it could have begun, and a scene it didn't mention counts as not there. */
-export function readReview(raw: unknown, input: { seconds: number; moments: readonly string[]; times: number }): ClipReview | null {
+export function readReview(raw: unknown, input: { seconds: number; moments: readonly string[]; times: number; acts?: readonly string[] }): ClipReview | null {
   const parsed = answerSchema.safeParse(raw); if (!parsed.success) return null;
   const { faces, product, glitches, said, moments } = parsed.data, breaks = parsed.data.breaks ?? [], step = 1 / input.times, clamp = (value: number) => Math.min(input.seconds, Math.max(0, value));
   const all = [...faces, ...product, ...glitches, ...breaks].flatMap((item) => (item.box ? [Math.max(item.box.left, item.box.top, item.box.right, item.box.bottom)] : [])), unit = all.some((value) => value > 100) ? 10 : 1;
@@ -60,12 +68,15 @@ export function readReview(raw: unknown, input: { seconds: number; moments: read
     ...(breaks.length ? { breaks: breaks.map((item) => ({ ...wide(item), rule: item.rule.slice(0, 300), box: item.box ? area(item.box) : null })) } : {}),
     said: said.map((item) => ({ ...item, line: item.line.slice(0, 200) })),
     moments: input.moments.map((what, index) => { const found = moments.find((item) => item.number === index + 1); return { what: what.slice(0, 300), seen: found?.seen ?? false, why: found ? found.why?.slice(0, 300) : "the checker didn't confirm it" }; }),
+    ...(input.acts?.length ? { acts: (parsed.data.acts ?? []).flatMap((act) => (input.acts![act.number - 1] === undefined ? [] : [{ what: input.acts![act.number - 1], from: clamp(act.from * step), to: clamp(act.to * step), ...(act.beats?.length ? { beats: [...new Set(act.beats.map((beat) => clamp(beat * step)))].sort((a, b) => a - b).slice(0, 40) } : {}) }])).slice(0, 40) } : {}),
+    ...(parsed.data.noise?.length ? { noise: parsed.data.noise.map((item) => ({ ...item, what: item.what.slice(0, 200) })) } : {}),
   });
   return done.success ? done.data : null;
 }
 
 /** The voice's exact times, measured from the sound itself, in place of the checker's estimate. */
-export function withHeard(review: ClipReview, heard: readonly { start: number; end: number }[] | undefined): ClipReview {
+export function withHeard(given: ClipReview, heard: readonly { start: number; end: number }[] | undefined, sound?: readonly { from: number; to: number }[]): ClipReview {
+  const review = sound ? { ...given, sound: [...sound] } : given;
   if (!heard || heard.length !== review.said.length) return review;
   const inOrder = [...review.said].sort((a, b) => a.from - b.from); return { ...review, said: inOrder.map((said, i) => ({ ...said, from: heard[i].start, to: heard[i].end })) };
 }
@@ -74,7 +85,7 @@ type Run = { start: number; end: number };
 /** The checker sometimes hears words in background noise. In the owner's clip a line counts only if a voice is really there. The rest is the sound of the room, which a film may use. */
 export const onlyHeard = (review: ClipReview, heard: readonly Run[]): ClipReview => ({ ...review, said: review.said.filter((said) => heard.some((run) => Math.min(said.to, run.end) - Math.max(said.from, run.start) > 0.1)) });
 /** When someone speaks in each clip. A room full of people sounds like speech all the time, so for the owner's clips only confirmed lines count. */
-export const speaking = (measured: Record<string, Run[]>, reviews: Reviews): Record<string, Run[]> => ({ ...measured, ...Object.fromEntries(Object.entries(reviews).flatMap(([id, review]) => (isOwn(id) && review ? [[id, review.said.filter((said) => said.whole).map((said) => ({ start: said.from, end: said.to }))]] : []))) });
+export const speaking = (measured: Record<string, Run[]>, reviews: Reviews, /** Shots in which nobody is meant to talk: a tapping foot has a pitch too. */ wordless: readonly string[] = []): Record<string, Run[]> => ({ ...measured, ...Object.fromEntries(Object.entries(reviews).flatMap(([id, review]) => ((isOwn(id) || wordless.includes(id)) && review ? [[id, review.said.filter((said) => said.whole).map((said) => ({ start: said.from, end: said.to }))]] : []))) });
 
 export interface BadSpan extends Partial<Pick<Seen, "box">> { from: number; to: number; kind: "product" | "glitch" | "rule"; why: string }
 export function badSpans(review: ClipReview, checkProduct: boolean): BadSpan[] {
@@ -137,6 +148,6 @@ export function describeFootage(reviews: Reviews) {
     if (!review) return [];
     const bad = badSpans(review, !isOwn(clip)).sort((a, b) => a.from - b.from), clean: string[] = []; let at0 = 0;
     for (const span of bad) { if (span.from - at0 >= 0.4) clean.push(`${at0.toFixed(2)}–${span.from.toFixed(2)}`); at0 = Math.max(at0, span.to); } if (review.seconds - at0 >= 0.4) clean.push(`${at0.toFixed(2)}–${review.seconds.toFixed(2)}`);
-    return [{ clip, seconds: review.seconds, pictureUsableAt: clean, pictureNotUsable: bad.map((span) => ({ from: span.from, to: span.to, why: span.why, ...(span.box ? { onlyInThisArea: sidesOf(span.box) } : {}) })), ...(review.faces.length ? { people: review.faces.map((face) => ({ from: Number(face.from.toFixed(1)), to: Number(face.to.toFixed(1)), head: sidesOf(face.box) })) } : {}), said: review.said.map((said) => ({ line: said.line, from: said.from, to: said.to, usable: said.whole })), neverFilmed: review.moments.filter((moment) => !moment.seen).map((moment) => moment.what) }];
+    return [{ clip, seconds: review.seconds, pictureUsableAt: clean, pictureNotUsable: bad.map((span) => ({ from: span.from, to: span.to, why: span.why, ...(span.box ? { onlyInThisArea: sidesOf(span.box) } : {}) })), ...(review.faces.length ? { people: review.faces.map((face) => ({ from: Number(face.from.toFixed(1)), to: Number(face.to.toFixed(1)), head: sidesOf(face.box) })) } : {}), sound: review.sound === undefined ? "not measured" : review.sound.length ? review.sound.map((run) => `${run.from.toFixed(2)}–${run.to.toFixed(2)}`) : "none: this clip has no sound", ...(review.noise?.length ? { soundNotUsable: review.noise } : {}), ...(review.acts?.length ? { happensAt: review.acts } : {}), said: review.said.map((said) => ({ line: said.line, from: said.from, to: said.to, usable: said.whole })), neverFilmed: review.moments.filter((moment) => !moment.seen).map((moment) => moment.what) }];
   });
 }

@@ -122,7 +122,7 @@ export async function handInFilm(raw: unknown): Promise<{ ok: true } | Failed> {
   }
   if (!isUuid(input.id)) return { ok: false, error: "invalid" };
   try {
-    await handIn(defaultStudioDeps(), { id: input.id, version: input.version, heard: input.heard, problems: input.problems });
+    await handIn(defaultStudioDeps(), { id: input.id, version: input.version, heard: input.heard, sound: input.sound, problems: input.problems });
     return { ok: true };
   } catch (reason) {
     return failed(reason);

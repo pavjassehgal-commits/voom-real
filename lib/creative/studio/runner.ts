@@ -11,12 +11,13 @@ import { creativeLabAvailable, inProduction, OFFICIAL, studioAvailable, studioEn
 import { patient, recordedAi, type LabRecorder, type LabRequest } from "../lab/records.ts";
 import { studioBrief, type StudioBrief, type Wish } from "./briefs.ts";
 import { bindingProblems, tooManyClips, DirectionError, directStep, editProblems, editStep, MAX_EDITS, START, type DirectionState, type EditState } from "./director.ts";
+import type { SoundFacts, Span } from "./listen.ts";
 import { withMeasured, type Movement } from "./movement.ts";
 import { bestVersion, drawingsAsked, faultLine, FILM_SLOW, finalNext, finalRequest, FIRST_LOOK, MAX_FIXES, MAX_TRIES, musts, reportFromChecks, spentOn, type FinalNext, type FinalState } from "./final.ts";
 import { withHeard, type ClipReview, type Reviews } from "./footage.ts";
 import { movieSeconds, slowPictures } from "./slow.ts";
 import { productionSchema, REGISTERS, type Production } from "./language.ts";
-import { directorConfig, filmReserve, KEY_MARGIN, keyAllowance, lookRequest, mustShow, openingPrompt, paidMakers, RESERVE, sameCast, shotPrompt, type StudioMakers, type VideoChoice } from "./makers.ts";
+import { directorConfig, filmReserve, KEY_MARGIN, keyAllowance, lookRequest, mustShow, openingPrompt, paidMakers, RESERVE, sameCast, shotPrompt, soundActions, type StudioMakers, type VideoChoice } from "./makers.ts";
 import { recordedReport, recordedReview, sampleFor, sampleNamed, simulatedBriefs, simulatedDirector, simulatedEditor, simulatedFixer } from "./simulate.ts";
 import { signature, type Signature } from "./variety.ts";
 
@@ -39,7 +40,7 @@ export type StudioError = "unavailable" | "invalid" | "paid_off" | "no_budget" |
   | "plan" | "credits" | "price_changed" | "daily_limit" | "monthly_limit" | "one_at_a_time" | "no_business" | "no_product_photo" | "picture_unreadable" | "no_aac" | "clip_too_large" | "clip_limit" | "clip_needs_words" | "clip_needs_rights" | "clip_missing" | "clip_kind" | "clip_length" | "clip_shape" | "cannot_recover" | "paused" | "weekly_limit" | "post_closed" | "post_busy"
   // For operators.
   | "customers_full";
-export interface ShotState { id: string; stage: "opening" | "submit" | "wait" | "done" | "failed" | "uncertain"; openingPath?: string; clipPath?: string; jobId?: string; pollingUrl?: string | null; sentAt?: string; /** Refused before anything was charged. Skipped until an operator says to try again. */ error?: string; detail?: string; review?: ClipReview; /** When someone is really heard speaking, measured from the clip's sound. */ heard?: { start: number; end: number }[] }
+export interface ShotState { id: string; stage: "opening" | "submit" | "wait" | "done" | "failed" | "uncertain"; openingPath?: string; clipPath?: string; jobId?: string; pollingUrl?: string | null; sentAt?: string; /** Refused before anything was charged. Skipped until an operator says to try again. */ error?: string; detail?: string; review?: ClipReview; /** When someone is really heard speaking, measured from the clip's sound. */ heard?: { start: number; end: number }[]; /** Where the clip has anything to hear, measured the same way. */ sound?: Span[] }
 export interface StudioRow {
   id: string; brief_key: string; mode: StudioMode; wish: Wish; stage: StudioStage; claimed_at: string | null; direction: DirectionState | null; signature: Signature | null; video_choice: VideoChoice; shots: ShotState[];
   edit: EditState | null; /** The last look at the finished film. */ final: FinalState | null;
@@ -166,7 +167,7 @@ const stuck = (row: Pick<StudioRow, "final" | "direction" | "edit">) => { const 
 export const isPaused = (row: Pick<StudioRow, "stage" | "shots" | "edit" | "final" | "direction">) => (row.stage === "film" && nextStep(row).do === "pause") || (row.stage === "review" && (Boolean(row.final?.error) || stuck(row)));
 /** What the page has to do before the work can go on: play the clips, or make a small copy of the film. Neither costs anything. */
 export const needFrom = (row: Pick<StudioRow, "stage" | "shots" | "edit" | "final" | "direction">): "listen" | "render" | null => (row.stage === "film" && nextStep(row).do === "listen" ? "listen" : row.stage === "review" && !isPaused(row) && finalNext(row.final ?? FIRST_LOOK) === "render" ? "render" : null);
-export const reviewsOf = (row: Pick<StudioRow, "shots">): Reviews => Object.fromEntries(row.shots.map((shot) => [shot.id, shot.review && withHeard(shot.review, shot.heard)]));
+export const reviewsOf = (row: Pick<StudioRow, "shots">): Reviews => Object.fromEntries(row.shots.map((shot) => [shot.id, shot.review && withHeard(shot.review, shot.heard, shot.sound)]));
 /** The cut that will be shown: the new one if there had to be one. */
 export const finalCut = (row: Pick<StudioRow, "direction" | "edit">): Production | null => (row.edit?.best ?? row.direction?.best)?.production ?? null;
 
@@ -290,7 +291,7 @@ async function checking(deps: StudioDeps, row: StudioRow, state: ShotState, reco
   const hold = await reserve(deps, row.id, `check_${shot.id}`, RESERVE.look); if (!hold) return change({ error: "budget_reached" });
   const prompt = lookRequest(shot, plan, brief), note = timed(deps, under(record, hold), `check_${shot.id}`, prompt);
   try {
-    const { review, reportedCostUsd } = await deps.makers().look({ prompt, clip, seconds: shot.seconds, moments: mustShow(shot, plan), ...(product ? { product } : {}) }); note(reportedCostUsd, review !== null);
+    const { review, reportedCostUsd } = await deps.makers().look({ prompt, clip, seconds: shot.seconds, moments: mustShow(shot, plan), acts: soundActions(shot, plan), ...(product ? { product } : {}) }); note(reportedCostUsd, review !== null);
     // The length comes from the script, so a checker can't pass a clip by stopping early.
     return change(review ? { review: { ...review, seconds: shot.seconds } } : { error: "check_unreadable" });
   } catch (reason) { note.refused(reason); if (waits(row, reason)) throw reason; return change(unknownOutcome(reason) ? { error: "outcome_unknown" } : whyRefused(reason)); }
@@ -319,8 +320,8 @@ async function reviewing(deps: StudioDeps, row: StudioRow, record: LabRecorder):
     // What was measured has to be the file that is watched, to the last byte.
     if (!bytes || (brief.assets.product && !product) || (film.sha256 && createHash("sha256").update(bytes).digest("hex") !== film.sha256)) return { final: { ...state, error: "film_unreadable" } };
     const hold = await reserve(deps, row.id, "watch_film", RESERVE.watch); if (!hold) return { final: { ...state, error: "budget_reached" } };
-    const prompt = finalRequest(cut, brief, film.movement), note = timed(deps, under(record, hold), "watch_film", prompt);
-    try { const { report, reportedCostUsd } = await deps.makers().watch({ prompt, film: bytes, seconds: film.seconds, drawn: drawingsAsked(cut), ...(product ? { product } : {}) }); note(reportedCostUsd, report !== null); return { final: report ? { ...state, report: withMeasured(report, cut, film.movement) } : { ...state, error: "check_unreadable" } }; }
+    const prompt = finalRequest(cut, brief, film.movement, film.sound), note = timed(deps, under(record, hold), "watch_film", prompt);
+    try { const { report, reportedCostUsd } = await deps.makers().watch({ prompt, film: bytes, seconds: film.seconds, drawn: drawingsAsked(cut), cues: film.sound?.cues ?? [], ...(product ? { product } : {}) }); note(reportedCostUsd, report !== null); return { final: report ? { ...state, report: withMeasured(report, cut, film.movement) } : { ...state, error: "check_unreadable" } }; }
     catch (reason) { note.refused(reason); if (waits(row, reason)) throw reason; return { final: { ...state, ...(unknownOutcome(reason) ? { error: "outcome_unknown" } : whyRefused(reason)) } }; }
   }
   if (next === "fix") {
@@ -347,13 +348,14 @@ export async function copyAddress(deps: StudioDeps, input: { id: string; version
   if (error || !data) throw new StudioFailure("unavailable"); return data.signedUrl;
 }
 /** Takes what the page measured or made. It is checked here again; nothing the page says can make a film ready. */
-export async function handIn(deps: StudioDeps, input: { id: string; version?: unknown; heard?: unknown; problems?: unknown }, /** From our own server only, never from a page. */ movement?: Movement[]): Promise<void> {
+export async function handIn(deps: StudioDeps, input: { id: string; version?: unknown; heard?: unknown; sound?: unknown; problems?: unknown }, /** From our own server only, never from a page. */ movement?: Movement[], facts?: SoundFacts): Promise<void> {
   const row = existsHere(deps) ? await readProduction(deps.admin, input.id, deps.owner) : null, need = row && !row.claimed_at ? needFrom(row) : null; if (!row || !need) throw new StudioFailure("invalid");
   let patch: Record<string, unknown>;
   if (need === "listen") {
     const heard = (typeof input.heard === "object" && input.heard !== null ? input.heard : {}) as Record<string, unknown>, plan = row.direction!.best!.production;
     const runs = (id: string) => { const list = Array.isArray(heard[id]) ? (heard[id] as unknown[]).slice(0, 20) : null, long = plan.shots.find((shot) => shot.id === id)!.seconds; if (!list) throw new StudioFailure("invalid"); return list.map((item) => { const { start, end } = (item ?? {}) as { start?: unknown; end?: unknown }; if (typeof start !== "number" || typeof end !== "number" || !(start >= 0 && end > start && end <= long + 0.5)) throw new StudioFailure("invalid"); return { start, end }; }); };
-    patch = { shots: row.shots.map((shot) => ({ ...shot, heard: runs(shot.id) })) };
+    const given = (typeof input.sound === "object" && input.sound !== null ? input.sound : {}) as Record<string, unknown>, spans = (id: string): Span[] | undefined => { const list = given[id]; if (!Array.isArray(list)) return undefined; return list.slice(0, 40).map((item) => { const { from, to } = (item ?? {}) as { from?: unknown; to?: unknown }; if (typeof from !== "number" || typeof to !== "number" || !(from >= 0 && to >= from && to <= 60)) throw new StudioFailure("invalid"); return { from, to }; }); };
+    patch = { shots: row.shots.map((shot) => { const sound = spans(shot.id); return { ...shot, heard: runs(shot.id), ...(sound ? { sound } : {}) }; }) };
   } else {
     const state = row.final ?? FIRST_LOOK; if (input.version !== state.version) throw new StudioFailure("invalid");
     const problems = Array.isArray(input.problems) ? input.problems.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, 20) : [];
@@ -361,7 +363,7 @@ export async function handIn(deps: StudioDeps, input: { id: string; version?: un
     else {
       const path = copyPath(row, state.version), film = await readBytes(deps, path), seconds = film ? movieSeconds(film) : null, long = finalCut(row)!.scenes.reduce((sum, scene) => sum + scene.seconds, 0);
       if (!film || film.length > COPY_LIMIT || !inspectVideoBytes(film) || !seconds || seconds > 60 || Math.abs(seconds - long) > Math.max(2, long * 0.35) || !slowPictures(film, FILM_SLOW)) throw new StudioFailure("invalid");
-      patch = { final: { ...state, film: { path, seconds, ...(movement ? { sha256: createHash("sha256").update(film).digest("hex"), movement } : {}) } } };
+      patch = { final: { ...state, film: { path, seconds, ...(movement ? { sha256: createHash("sha256").update(film).digest("hex"), movement } : {}), ...(facts ? { sound: facts } : {}) } } };
     }
   }
   if (rows(await deps.admin.from("creative_studio_productions").update(patch).eq("id", row.id).eq("stage", row.stage).is("claimed_at", null).select("id")).length !== 1) throw new StudioFailure("invalid");

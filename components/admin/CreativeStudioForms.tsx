@@ -105,7 +105,7 @@ export function ResumeFilming({ id, refused, usd, paid, keyLeft, resume }: { id:
 }
 
 export type CopyFilm = (input: { id: string; version: number }) => Promise<{ ok: true; url: string } | Failed>;
-export type HandIn = (input: { id: string; version?: number; heard?: Record<string, { start: number; end: number }[]>; problems?: string[] }) => Promise<{ ok: true } | Failed>;
+export type HandIn = (input: { id: string; version?: number; heard?: Record<string, { start: number; end: number }[]>; sound?: Record<string, { from: number; to: number }[]>; problems?: string[] }) => Promise<{ ok: true } | Failed>;
 /** The part of the work a browser does: listening to the clips, or making a small copy of the film to be watched. */
 export function StudioHands({ id, needs, version, production, files, copy, handIn }: { id: string; needs: "listen" | "render"; version: number; production: Production; files: Omit<StudioFiles, "fonts">; copy: CopyFilm; handIn: HandIn }) {
   const router = useRouter(), [error, setError] = useState(""), [share, setShare] = useState(0), [turn, setTurn] = useState(0), begun = useRef(-1), work = useRef({ production, files });
@@ -115,12 +115,13 @@ export function StudioHands({ id, needs, version, production, files, copy, handI
     void (async () => {
       try {
         const studio = await import("@/lib/creative/studio/browser"), done = (result: { ok: true } | Failed) => { if (result.ok) router.refresh(); else setError(messageFor(result.error)); }, { production, files } = work.current;
-        if (needs === "listen") { const all = await studio.hear(files.clips); done(await handIn({ id, heard: Object.fromEntries(production.shots.map((shot) => [shot.id, all[shot.id] ?? []])) })); return; }
+        if (needs === "listen") { const all = await studio.hear(files.clips); done(await handIn({ id, heard: Object.fromEntries(production.shots.map((shot) => [shot.id, all.heard[shot.id] ?? []])), sound: Object.fromEntries(production.shots.map((shot) => [shot.id, all.sound[shot.id] ?? []])) })); return; }
         if (!studio.canExport()) { setError("This browser can't make video files. Use Chrome on a computer."); return; }
         const loaded = await studio.load(production, { ...files, fonts: pageFonts() });
         try {
           if (loaded.blocked.length) { done(await handIn({ id, version, problems: loaded.blocked })); return; }
-          const film = await studio.exportMp4(loaded, { wide: 540, bitrate: 1_600_000, blur: 1, signal: control.signal, onProgress: setShare }), place = await copy({ id, version }); if (!place.ok) { done(place); return; }
+          const film = await studio.exportMp4(loaded, { wide: 540, bitrate: 1_600_000, blur: 1, signal: control.signal, onProgress: setShare }), sounds = await studio.hearCopy(loaded, film); if (sounds.wrong) throw new Error("sound_not_encoded"); if (sounds.problems.length) { done(await handIn({ id, version, problems: sounds.problems })); return; }
+          const place = await copy({ id, version }); if (!place.ok) { done(place); return; }
           const sent = await fetch(place.url, { method: "PUT", headers: { "content-type": "video/mp4", "x-upsert": "true" }, body: new Blob([film], { type: "video/mp4" }) }); if (!sent.ok) throw new Error("not_sent");
           done(await handIn({ id, version }));
         } finally { loaded.close(); }
@@ -161,6 +162,7 @@ export function FilmMaker({ production, files, title }: { production: Production
         if (loaded.blocked.length) { setState({ kind: "blocked", why: loaded.blocked }); return; }
         const bytes = await studio.exportMp4(loaded, { signal: control.signal, onProgress: (share) => { if (!control.signal.aborted) setState({ kind: "working", share }); } });
         if (control.signal.aborted) return;
+        const sounds = await studio.hearCopy(loaded, bytes); if (sounds.wrong) throw new Error("sound_not_encoded"); if (sounds.problems.length) { setState({ kind: "blocked", why: sounds.problems }); return; }
         if (made.current) URL.revokeObjectURL(made.current);
         made.current = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" })); setState({ kind: "done", url: made.current, notes: loaded.notes });
       } finally { loaded.close(); }

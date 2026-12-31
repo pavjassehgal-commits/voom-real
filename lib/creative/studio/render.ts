@@ -13,15 +13,16 @@ import type { Page } from "puppeteer-core";
 import { resolveBrowser } from "@/lib/brand/website-screenshot";
 import type { StudioFiles } from "./browser.ts";
 import type { Production } from "./language.ts";
+import type { SoundFacts, Span } from "./listen.ts";
 import type { Movement } from "./movement.ts";
 
 const HOME = "https://film.voom.invalid/", FACES = { bricolage: "Bricolage_Grotesque", dm_sans: "DM_Sans", public_sans: "Public_Sans", plex_mono: "IBM_Plex_Mono" } as const;
 export interface FilmFiles { product?: Uint8Array; logo?: Uint8Array; photos?: Record<string, Uint8Array>; clips: Record<string, Uint8Array>; reviews: StudioFiles["reviews"]; productShape?: StudioFiles["productShape"] }
 export type FilmSound = "aac" | "opus";
-export type Rendered = { ok: true; film: Uint8Array; sound: FilmSound; notes: string[]; seconds: number; /** Measured on this very film. Only for the copy that is checked. */ movement?: Movement[] } | { ok: false; blocked: string[] };
+export type Rendered = { ok: true; film: Uint8Array; sound: FilmSound; notes: string[]; seconds: number; /** Measured on this very film. Only for the copy that is checked. */ movement?: Movement[]; /** What was heard in this very file. */ heard?: SoundFacts } | { ok: false; blocked: string[] };
 export interface FilmRenderer {
   /** When someone is speaking in each clip, and the real shape of each clip. */
-  hear(clips: Record<string, Uint8Array>): Promise<Record<string, { heard: { start: number; end: number }[]; width: number; height: number; seconds: number }>>;
+  hear(clips: Record<string, Uint8Array>): Promise<Record<string, { heard: { start: number; end: number }[]; /** Where there is anything to hear. */ sound?: Span[]; width: number; height: number; seconds: number }>>;
   render(production: Production, files: FilmFiles, size: "review" | "full", /** Accept sound social apps refuse. Only for a test film nobody can publish. */ anySound?: boolean): Promise<Rendered>;
   /** Whether the footage plays in a copy that was made earlier. */
   measure(production: Production, files: FilmFiles, film: Uint8Array): Promise<Movement[] | null>;
@@ -85,7 +86,7 @@ export const rendererWith = ({ packaged = false } = {}): FilmRenderer => ({
   })(${JSON.stringify(production)}, ${JSON.stringify(links)})`)) as Promise<Movement[] | null>; },
   hear: (clips) => sealed(Object.fromEntries(Object.entries(clips).map(([id, bytes]) => [`clip/${id}`, bytes])), (page) => page.evaluate(`(async (ids) => {
     const studio = await import("/engine/browser.js"), heard = await studio.hear(Object.fromEntries(ids.map((id) => [id, "/file/clip/" + id]))), out = {};
-    for (const id of ids) { const video = document.createElement("video"); video.muted = true; video.src = URL.createObjectURL(await (await fetch("/file/clip/" + id)).blob()); await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(new Error("clip_unreadable")); }); out[id] = { heard: heard[id], width: video.videoWidth, height: video.videoHeight, seconds: video.duration }; }
+    for (const id of ids) { const video = document.createElement("video"); video.muted = true; video.src = URL.createObjectURL(await (await fetch("/file/clip/" + id)).blob()); await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(new Error("clip_unreadable")); }); out[id] = { heard: heard.heard[id], sound: heard.sound[id], width: video.videoWidth, height: video.videoHeight, seconds: video.duration }; }
     return out;
   })(${JSON.stringify(Object.keys(clips))})`)) as ReturnType<FilmRenderer["hear"]>,
   small: async (clip) => new Uint8Array(Buffer.from(await sealed({ "clip/own": clip }, (page) => page.evaluate(`(async () => {
@@ -101,13 +102,16 @@ export const rendererWith = ({ packaged = false } = {}): FilmRenderer => ({
         try {
           if (loaded.blocked.length) return { blocked: loaded.blocked };
           const makeSound = ${SOUND(packaged)}; window.film = await studio.exportMp4(loaded, { ...options, makeSound }); window.aac = Boolean(makeSound) || await studio.canEncodeAac();
-          return { size: window.film.length, sound: window.aac ? "aac" : "opus", notes: loaded.notes, seconds: loaded.renderer.seconds, movement: options.measured ? await studio.measureCopy(loaded, window.film) : undefined };
+          // The file itself is unpacked and listened to. A file that lost its sound is our fault, so it is made again and never handed on.
+          const sounds = await studio.hearCopy(loaded, window.film); if (sounds.wrong) return { broken: sounds.wrong }; if (sounds.problems.length) return { blocked: sounds.problems };
+          return { heard: sounds.facts, size: window.film.length, sound: window.aac ? "aac" : "opus", notes: loaded.notes, seconds: loaded.renderer.seconds, movement: options.measured ? await studio.measureCopy(loaded, window.film) : undefined };
         } finally { loaded.close(); }
-      })(${JSON.stringify(production)}, ${JSON.stringify(links)}, ${JSON.stringify({ ...SIZES[size], measured: size === "review", ...(anySound ? { anySound } : {}) })})`) as { blocked: string[] } | { size: number; sound: FilmSound; notes: string[]; seconds: number; movement?: Movement[] | null };
+      })(${JSON.stringify(production)}, ${JSON.stringify(links)}, ${JSON.stringify({ ...SIZES[size], measured: size === "review", ...(anySound ? { anySound } : {}) })})`) as { blocked: string[] } | { broken: string } | { heard: SoundFacts; size: number; sound: FilmSound; notes: string[]; seconds: number; movement?: Movement[] | null };
+      if ("broken" in made) { console.error("[studio] a finished file lost its sound", { why: made.broken }); throw new Error("sound_not_encoded"); }
       if ("blocked" in made) return { ok: false, blocked: made.blocked };
       const film = new Uint8Array(made.size), STEP = 3_000_000;
       for (let at = 0; at < made.size; at += STEP) film.set(Buffer.from(await page.evaluate(`(() => { const part = window.film.subarray(${at}, ${at + STEP}); let text = ""; for (let i = 0; i < part.length; i += 8192) text += String.fromCharCode(...part.subarray(i, i + 8192)); return btoa(text); })()`) as string, "base64"), at);
-      return { ok: true, film, sound: made.sound, notes: made.notes, seconds: made.seconds, ...(made.movement ? { movement: made.movement } : {}) };
+      return { ok: true, film, sound: made.sound, notes: made.notes, seconds: made.seconds, heard: made.heard, ...(made.movement ? { movement: made.movement } : {}) };
     });
   },
 });

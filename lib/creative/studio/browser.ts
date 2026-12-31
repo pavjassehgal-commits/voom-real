@@ -3,6 +3,7 @@ import { createRenderer, cutOut, trimmed, type DrawAssets, type Source } from ".
 import { cutProblems, factsFrom, speaking, speechProblems, type Reviews } from "./footage.ts";
 import { timeline, type Production } from "./language.ts";
 import { place, type Facts, type Measure } from "./layout.ts";
+import { audible, encodedWrong, fitToActs, listenTo, soundPlanProblems, type SoundFacts, type Span } from "./listen.ts";
 import { compare, judge, type Movement } from "./movement.ts";
 import { writeMp4, type Sample } from "./mp4.ts";
 import { openPictures, type Pictures } from "./pictures.ts";
@@ -21,9 +22,9 @@ async function soundOf(blob: Blob): Promise<Float32Array | null> {
   try { const heard = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await blob.arrayBuffer()), one = new Float32Array(heard.getChannelData(0)); if (heard.numberOfChannels > 1) { const two = heard.getChannelData(1); for (let i = 0; i < one.length; i += 1) one[i] = (one[i] + two[i]) / 2; } return one; } catch { return null; }
 }
 /** When someone is really speaking in each clip, measured from its sound. */
-export async function hear(clips: Record<string, string>): Promise<Record<string, { start: number; end: number }[]>> {
+export async function hear(clips: Record<string, string>): Promise<{ heard: Record<string, { start: number; end: number }[]>; /** Where each clip has anything to hear at all. */ sound: Record<string, Span[]> }> {
   const sounds: ClipSound = {}; for (const [id, url] of Object.entries(clips)) { const answer = await fetch(url); if (!answer.ok) throw new Error("clip_unreadable"); const sound = await soundOf(await answer.blob()); if (sound) sounds[id] = sound; }
-  return { ...Object.fromEntries(Object.keys(clips).map((id) => [id, []])), ...spokenIn(sounds) };
+  return { heard: { ...Object.fromEntries(Object.keys(clips).map((id) => [id, []])), ...spokenIn(sounds) }, sound: Object.fromEntries(Object.keys(clips).map((id) => [id, audible(sounds[id] ?? null)])) };
 }
 
 export async function load(planned: Production, files: StudioFiles): Promise<Loaded> {
@@ -37,7 +38,7 @@ export async function load(planned: Production, files: StudioFiles): Promise<Loa
     const reel = await openPictures(new Uint8Array(await blob.arrayBuffer())); if (reel && reel.width === video.videoWidth && reel.height === video.videoHeight) reels[id] = reel; else reel?.close();
   }));
   const [product, logo, photos] = await Promise.all([files.product ? picture(files.product) : undefined, files.logo ? picture(files.logo) : undefined, Promise.all(Object.entries(files.photos ?? {}).map(async ([id, url]) => [id, await picture(url)] as const)).then(Object.fromEntries)]);
-  const fitted = fitToSpeech(planned, clipSounds), pen = canvas(8, 8).getContext("2d")!;
+  const spokenFit = fitToSpeech(planned, clipSounds), fitted = { ...spokenFit, production: fitToActs(spokenFit.production, files.reviews) }, pen = canvas(8, 8).getContext("2d")!;
   const measure: Measure = (text, face, weight) => { pen.font = `${weight} 200px ${face === "mono" ? files.fonts.plex_mono : files.fonts[planned.type[face]]}`; pen.letterSpacing = `${(face === "display" ? planned.type.tight : 0) * 200}px`; return pen.measureText(text).width / 200; };
   const placed = place(fitted.production, factsFrom(files.reviews, files.productShape), measure), { production } = placed, notes = [...placed.moved, ...fitted.notes];
   const words = subtitleWords(production, clipSounds), cut = product && production.scenes.some((scene) => scene.layers.some((item) => item.kind === "picture" && item.cutout)) ? cutOut(product, canvas) : null, own = cut && trimmed(cut, canvas);
@@ -54,8 +55,12 @@ export async function load(planned: Production, files: StudioFiles): Promise<Loa
     renderer.frame(target, t);
   };
   const sizes = Object.fromEntries(Object.entries(clips).map(([id, video]) => [id, { width: video.videoWidth, height: video.videoHeight, seconds: video.duration }]));
-  const speechFaults = speechProblems(production, speaking(spokenIn(clipSounds), files.reviews)).map((problem) => problem.text), cutFaults = cutProblems(production, files.reviews).filter((problem) => problem.kind !== "speech").map((problem) => problem.text);
-  const track = composeSound(production, clipSounds), blocked = [...new Set([...soundProblems(production, track), ...cutFaults, ...speechFaults, ...placed.problems, ...materialProblems(production, sizes, { product, logo, photos, ...(own ? { cut: { width: own.width, height: own.height } } : {}) }), ...await emptyScenes(production, show, renderer.width, renderer.height)])];
+  const speechFaults = speechProblems(production, speaking(spokenIn(clipSounds), files.reviews, production.shots.filter((shot) => shot.maker !== "speaking").map((shot) => shot.id))).map((problem) => problem.text), cutFaults = cutProblems(production, files.reviews).filter((problem) => problem.kind !== "speech").map((problem) => problem.text);
+  const track = composeSound(production, clipSounds, Object.entries(files.reviews).flatMap(([id, review]) => (review?.said.length ? [id] : [])));
+  // What was measured just now in these very files counts, whatever was noted about them before.
+  const measured = Object.fromEntries(Object.entries(files.reviews).map(([id, review]) => [id, review && files.clips[id] ? { ...review, sound: audible(clipSounds[id] ?? null) } : review]));
+  const unkept = soundPlanProblems(production, measured, true);
+  const blocked = [...new Set([...soundProblems(production, track), ...(unkept.length ? unkept : listenTo(production, track, track.parts).problems), ...cutFaults, ...speechFaults, ...placed.problems, ...materialProblems(production, sizes, { product, logo, photos, ...(own ? { cut: { width: own.width, height: own.height } } : {}) }), ...await emptyScenes(production, show, renderer.width, renderer.height)])];
   return {
     production, notes, blocked, renderer, clipSounds, track,
     // Clips are filmed at 24 pictures a second; asking for the middle of one never lands between two.
@@ -104,6 +109,11 @@ export async function measureCopy(loaded: Loaded, film: Uint8Array): Promise<Mov
     }
     return out;
   } finally { copy.close(); }
+}
+/** The sound of a finished file, unpacked and measured. `wrong` means the file isn't what was made, which is no fault of the film. */
+export async function hearCopy(loaded: Loaded, film: Uint8Array): Promise<{ wrong: string | null; problems: string[]; facts: SoundFacts }> {
+  const file = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(film.slice().buffer).then((heard) => ({ left: heard.getChannelData(0), right: heard.getChannelData(Math.min(1, heard.numberOfChannels - 1)) }), () => null);
+  const wrong = encodedWrong(loaded.track, file), { problems, facts } = listenTo(loaded.production, file ?? { left: new Float32Array(1), right: new Float32Array(1) }, loaded.track.parts); return { wrong, problems, facts };
 }
 /** Draws each scene and looks for one with nothing in it. */
 async function emptyScenes(production: Production, show: (target: OffscreenCanvasRenderingContext2D, t: number) => Promise<void>, width: number, height: number): Promise<string[]> {

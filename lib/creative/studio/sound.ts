@@ -3,12 +3,20 @@
  * production itself, so there is nothing to license and every cut has a sound.
  * Recorded voices are mixed on top and the music steps back while they speak.
  */
-import { duration, timeline, type ClipLayer, type Production, type SOUNDS } from "./language.ts";
+import { duration, HELD, timeline, type AIRS, type ClipLayer, type Production, type Scene, type SOUNDS } from "./language.ts";
 
 export const RATE = 48_000;
 /** One channel of a clip's own sound, at RATE. */
 export type ClipSound = Record<string, Float32Array>;
-export interface Track { left: Float32Array; right: Float32Array; /** How far the voice stands above everything else while someone speaks, in decibels. */ voiceOver?: number }
+export interface Track { left: Float32Array; right: Float32Array; /** How far the voice stands above everything else while someone speaks, in decibels. */ voiceOver?: number; /** How loud each source is in the mix, STEPS times a second. */ parts?: Parts }
+export type Source = "voice" | "recorded" | "effect" | "ambience" | "music";
+export type Parts = Record<Source, Float32Array>;
+export const STEPS = 100;
+/** When a scene's effect is heard: once, again and again, or held. */
+export const strikes = (sound: Scene["sounds"][number], long: number): { at: number; long?: number }[] => {
+  const until = Math.min(sound.until ?? long, long); if (sound.every === undefined) return [{ at: sound.at, ...(HELD.includes(sound.what) ? { long: Math.max(0.3, sound.until === undefined ? 1.2 : until - sound.at) } : {}) }];
+  return Array.from({ length: Math.max(1, Math.min(400, Math.floor((until - sound.at - 0.001) / sound.every) + 1)) }, (_, n) => ({ at: sound.at + n * sound.every!, ...(HELD.includes(sound.what) ? { long: sound.every! * 0.8 } : {}) }));
+};
 
 const TAU = Math.PI * 2, hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
 type Mood = Production["music"]["mood"];
@@ -24,9 +32,9 @@ const FEELS: Record<Exclude<Mood, "none">, Feel> = {
   grand: { chords: [[[0, 7, 12, 15], [8, 15, 20, 24], [3, 10, 15, 19], [10, 17, 22, 26]], [[0, 7, 14, 15], [5, 12, 17, 20], [8, 15, 19, 24], [7, 14, 19, 23]]], kick: [0, 6, 8, 14], clap: [], hat: [], bass: [0, 8], notes: [0, 6, 8, 12], lead: "bell", pad: 1, swing: 0 },
 };
 
-export function composeSound(production: Production, clips: ClipSound = {}): Track {
+export function composeSound(production: Production, clips: ClipSound = {}, /** Clips in which someone talks, besides the speaking shots. */ talks: readonly string[] = []): Track {
   const total = duration(production), size = Math.ceil(total * RATE), { music } = production;
-  const buffer = () => new Float32Array(size), left = buffer(), right = buffer(), mLeft = buffer(), mRight = buffer(), send = buffer(), voice = buffer(), pump = buffer().fill(1);
+  const buffer = () => new Float32Array(size), left = buffer(), right = buffer(), mLeft = buffer(), mRight = buffer(), send = buffer(), voice = buffer(), pump = buffer().fill(1), real = buffer(), air = buffer();
   let seed = music.seed * 7919 + 1;
   const noise = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741823.5 - 1; }, roll = () => (noise() + 1) / 2;
   const put = (i: number, v: number, pan: number, wet: number, inMusic: boolean) => {
@@ -46,7 +54,20 @@ export function composeSound(production: Production, clips: ClipSound = {}): Tra
   const clap = (at: number, g: number) => { let lp = 0; for (const o of [0, 0.011, 0.023]) each(at + o, 0.16, (i, x) => { const n = noise(); lp += 0.32 * (n - lp); put(i, (n - lp) * g * Math.exp(-x * (o > 0.02 ? 22 : 120)), -0.05, 0.3, true); }); };
   const tock = (at: number, g: number, f: number) => each(at, 0.035, (i, x) => put(i, (noise() * 0.5 + Math.sin(TAU * f * x)) * g * Math.exp(-x * 300), 0, 0.12, false));
 
-  const effects: Record<(typeof SOUNDS)[number], (at: number, g: number, n: number) => void> = {
+  // Small struck things: a few tones that don't belong together, each dying at its own speed.
+  const struck = (at: number, long: number, tones: readonly (readonly [number, number, number])[], g: number, pan: number, wet: number) => each(at, long, (i, x) => { let v = 0; for (const [f, loud, dies] of tones) v += loud * Math.sin(TAU * f * x) * Math.exp(-x * dies); put(i, v * g * Math.min(1, x * 2500), pan, wet, false); });
+  const grain = (at: number, g: number, low: number, high: number, dies: number, long = 0.06, pan = 0) => { let a = 0, b = 0; each(at, long, (i, x) => { const n = noise(); a += high * (n - a); b += low * (n - b); put(i, (a - b) * g * Math.exp(-x * dies), pan, 0.08, false); }); };
+  const swell = (k: number, long: number) => Math.min(1, (k * long) / 0.12, ((1 - k) * long) / 0.2);
+  const effects: Record<(typeof SOUNDS)[number], (at: number, g: number, n: number, long: number) => void> = {
+    // The sole meets a hard floor: a dull knock, a slap and a little grit. No two are quite alike.
+    tap: (at, g, n) => { const v = g * (0.85 + 0.3 * roll()), up = 1 + 0.07 * (n % 3) + 0.05 * noise(); struck(at, 0.12, [[165 * up, 0.9, 48], [410 * up, 0.5, 70], [905 * up, 0.22, 110]], v * 0.75, 0, 0.1); grain(at, v * 0.95, 0.05, 0.42, 85); },
+    rattle: (at, g, n) => { for (const [o, s] of [[0, 1], [0.028 + 0.012 * roll(), 0.55], [0.07 + 0.015 * roll(), 0.3]]) { const up = 1 + 0.05 * noise(); struck(at + o, 0.22, [[2310 * up, 0.6, 26], [3720 * up, 0.42, 34], [5480 * up, 0.25, 46], [6900 * up, 0.12, 60]], g * s * 0.2, n % 2 ? 0.25 : 0.12, 0.16); } },
+    // Breathing in is lower and softer than breathing out.
+    purr: (at, g, _n, long) => { let a = 0, b = 0, ph = 0; each(at, long, (i, x, k) => { const out = Math.sin(TAU * x * 0.42) > 0, f = out ? 26 : 23, beat = (ph += f / RATE) % 1, n = noise(); a += 0.075 * (n - a); b += 0.012 * (n - b); put(i, ((a - b) * 5.2 + 0.35 * Math.sin(TAU * f * 4 * x)) * Math.exp(-beat * 4.2) * (out ? 1 : 0.68) * g * 0.62 * swell(k, long), 0.05, 0.05, false); }); },
+    knock: (at, g) => [0, 0.17].forEach((o, i) => { struck(at + o, 0.2, [[210, 1, 32], [520, 0.45, 52], [1130, 0.16, 90]], g * (i ? 0.62 : 0.72), -0.05, 0.16); }),
+    rustle: (at, g, _n, long) => { let a = 0, b = 0, push = 0, to = 0; each(at, long, (i, _x, k) => { if (i % 2400 === 0) to = roll() ** 2; push += 0.0009 * (to - push); const n = noise(); a += 0.55 * (n - a); b += 0.16 * (n - b); put(i, (a - b) * push * g * 1.5 * swell(k, long), 0.1, 0.05, false); }); },
+    sizzle: (at, g, _n, long) => { let p = 0, spit = 0; each(at, long, (i, _x, k) => { const n = noise(); if (roll() > 0.9993) spit = 1; spit *= 0.9975; const h = n - p; p = n; put(i, h * (0.16 + 0.5 * spit) * g * swell(k, long), -0.08, 0.04, false); }); },
+    heartbeat: (at, g) => { thud(at, g * 0.7, 34, 0.24); thud(at + 0.23, g * 0.48, 26, 0.24); }, chime: (at, g) => bell(at, 76 + music.key, g * 0.42, 0, 1.6),
     hit: (at, g) => { thud(at, g * 0.95, 160); clapSound(at, g * 0.18); }, boom: (at, g) => { thud(at, g * 1.25, 200, 1.5); sweep(at, 1, g * 0.25, 900, 120, (k) => (1 - k) ** 2); },
     whoosh: (at, g, n) => sweep(at - 0.14, 0.36, g * 0.42, 600, 3600, undefined, n % 2 ? 0.8 : -0.8), pop: (at, g, n) => { let ph = 0; each(at, 0.09, (i, _x, k) => { ph += (TAU * (320 + 60 * (n % 5)) * 2.1 ** k) / RATE; put(i, Math.sin(ph) * g * 0.42 * Math.sin(Math.PI * k), n % 2 ? 0.3 : -0.3, 0.2, false); }); },
     tick: (at, g) => tock(at, g * 0.34, 3100), click: (at, g) => { tock(at, g * 0.5, 2400); tock(at + 0.07, g * 0.32, 1800); },
@@ -76,26 +97,54 @@ export function composeSound(production: Production, clips: ClipSound = {}): Tra
       home.forEach((n, i) => (feel.lead === "soft" ? soft : bell)(last.start + i * 0.05, n + 12, 0.1, (i - 1.5) * 0.4)); if (feel.kick.length) thud(last.start, 0.8, 170, 0.9, true);
     }
   }
-  scenes.forEach(({ scene, start }, index) => scene.sounds.forEach((sound, n) => effects[sound.what](start + sound.at, sound.loud, n + index)));
+  scenes.forEach(({ scene, start, end }, index) => scene.sounds.forEach((sound, n) => strikes(sound, end - start).forEach((one, k) => effects[sound.what](start + one.at, sound.loud, n + index + k, one.long ?? 0))));
 
-  // Voices and the real sound of each clip.
-  for (const { scene, start, end } of scenes) for (const item of scene.layers) if (item.kind === "clip" && clips[item.clip]) {
-    const source = clips[item.clip], a = Math.round((start + item.start) * RATE), n = Math.min(Math.round((Math.min(item.end ?? end - start, end - start) - item.start) * RATE), size - a), skip = Math.round(item.from * RATE), soften = RATE * 0.012;
-    for (let i = 0; i < n; i += 1) voice[a + i] += (source[skip + i] ?? 0) * item.volume * Math.min(1, i / soften, (n - i) / soften);
+  // Voices, and the real sound of each clip. A voice is brought to one level; the sound of a place or an action keeps its own, below it.
+  const spoken = new Set([...talks, ...production.shots.filter((shot) => shot.maker === "speaking").map((shot) => shot.id)]);
+  const pieces = scenes.flatMap(({ scene, start, end }) => scene.layers.flatMap((item) => (item.kind === "clip" && clips[item.clip] && item.volume > 0 ? [{ item, at: start + item.start, from: item.from, long: Math.min(item.end ?? end - start, end - start) - item.start }] : [])));
+  // Where a clip simply runs on through a cut, its sound does too.
+  const runsOn = (a: (typeof pieces)[number], b: (typeof pieces)[number]) => a !== b && a.item.clip === b.item.clip && a.item.volume === b.item.volume && Math.abs(a.at + a.long - b.at) < 0.01 && Math.abs(a.from + a.long - b.from) < 0.02;
+  const gains = Object.fromEntries(Object.entries(clips).map(([id, sound]) => [id, steady(sound, 0.085, 8)]));
+  for (const piece of pieces) {
+    const { item } = piece, source = clips[item.clip], talk = item.lines.length > 0 || spoken.has(item.clip), into = talk ? voice : real, g = item.volume * (talk ? 1 : gains[item.clip]);
+    const a = Math.round(piece.at * RATE), n = Math.min(Math.round(piece.long * RATE), size - a), skip = Math.round(item.from * RATE), soften = RATE * (talk ? 0.012 : 0.04), opens = !pieces.some((other) => runsOn(other, piece)), closes = !pieces.some((other) => runsOn(piece, other));
+    for (let i = 0; i < n; i += 1) into[a + i] += (source[skip + i] ?? 0) * g * Math.min(1, opens ? i / soften : 1, closes ? (n - i) / soften : 1);
   }
   level(voice, 0.16);
+  // The air of a place carries on through every scene that has the same one.
+  for (let i = 0; i < scenes.length; ) {
+    const { air: place } = scenes[i].scene; let to = i + 1; while (place && to < scenes.length && scenes[to].scene.air?.what === place.what) to += 1;
+    if (place) breathe(place.what, scenes[i].start, scenes[to - 1].end, (t) => scenes.slice(i, to).findLast((one) => t >= one.start - 0.0001)!.scene.air!.loud); i = to;
+  }
+  const parts: Parts = { voice: buffer100(), recorded: buffer100(), effect: buffer100(), ambience: buffer100(), music: buffer100() }, each100 = RATE / STEPS;
   let follow = 0, said = 0, rest = 0;
   const wet = [room(send, 0), room(send, 23)], out: Track = { left, right };
   for (let i = 0; i < size; i += 1) {
     const loud = Math.abs(voice[i]); follow += (loud > follow ? 0.004 : 0.00004) * (loud - follow);
-    const duck = 1 / (1 + follow * 16), g = music.loud * pump[i] * duck;
-    left[i] = left[i] * (0.4 + 0.6 * duck) + mLeft[i] * g + wet[0][i] * 0.6 * duck; right[i] = right[i] * (0.4 + 0.6 * duck) + mRight[i] * g + wet[1][i] * 0.6 * duck;
+    const duck = 1 / (1 + follow * 16), g = music.loud * pump[i] * duck, under = 0.4 + 0.6 * duck, here = Math.min(parts.voice.length - 1, Math.floor(i / each100)), place = (real[i] + air[i]) * under;
+    parts.voice[here] += voice[i] ** 2; parts.recorded[here] += (real[i] * under) ** 2; parts.ambience[here] += (air[i] * under) ** 2; parts.effect[here] += ((left[i] ** 2 + right[i] ** 2) / 2) * under ** 2; parts.music[here] += ((mLeft[i] ** 2 + mRight[i] ** 2) / 2) * g ** 2;
+    left[i] = left[i] * under + mLeft[i] * g + wet[0][i] * 0.6 * duck + place; right[i] = right[i] * under + mRight[i] * g + wet[1][i] * 0.6 * duck + place;
     if (loud > 0.03) { said += voice[i] ** 2; rest += (left[i] ** 2 + right[i] ** 2) / 2; }
     left[i] += voice[i]; right[i] += voice[i];
   }
   if (said > 0) out.voiceOver = 10 * Math.log10(said / Math.max(rest, 1e-9));
-  return master(out);
+  for (const part of Object.values(parts)) for (let i = 0; i < part.length; i += 1) part[i] = Math.sqrt(part[i] / each100);
+  return { ...master(out), parts };
 
+  function buffer100() { return new Float32Array(Math.max(1, Math.ceil(total * STEPS))); }
+  function breathe(what: (typeof AIRS)[number], from: number, to: number, loud: (t: number) => number) {
+    const long = to - from; let a = 0, b = 0, c = 0, now = loud(from), push = 0.5, aim = 0.5, drop = 0;
+    each(from, long, (i, x) => {
+      const n = noise(), edge = Math.min(1, x / 0.35, (long - x) / 0.35); now += 0.0002 * (loud(from + x) - now); if (i % 12000 === 0) aim = 0.25 + 0.75 * roll(); push += 0.00004 * (aim - push); let v = 0;
+      if (what === "room") { a += 0.03 * (n - a); b += 0.004 * (n - b); v = (a - b) * 0.5; }
+      if (what === "rain") { a += 0.5 * (n - a); b += 0.08 * (n - b); if (roll() > 0.9985) drop = 0.7 * roll(); drop *= 0.985; v = (a - b) * (0.13 + drop); }
+      if (what === "wind") { const f = 0.012 + 0.05 * push; a += f * (n - a); b += f * (a - b); v = b * (0.6 + 2.2 * push); }
+      if (what === "sea") { const wave = 0.5 + 0.5 * Math.sin(TAU * x * 0.13 - 1.2); a += (0.05 + 0.25 * wave) * (n - a); b += 0.01 * (n - b); v = (a - b) * (0.08 + 0.34 * wave ** 2); }
+      if (what === "hum") { c += 0.02 * (n - c); v = 0.09 * Math.sin(TAU * 100 * x) + 0.045 * Math.sin(TAU * 200 * x + 1) + 0.018 * Math.sin(TAU * 300 * x) + c * 0.1; }
+      if (what === "crickets") { const chirp = (x * 2.3) % 1; a += 0.02 * (n - a); v = a * 0.14 + (chirp < 0.42 ? 0.07 * Math.sin(TAU * 4350 * x) * Math.max(0, Math.sin(TAU * 34 * x)) * Math.sin((Math.PI * chirp) / 0.42) : 0); }
+      if (i >= 0 && i < size) air[i] += v * edge * now;
+    });
+  }
   function room(x: Float32Array, off: number): Float32Array {
     const o = new Float32Array(size);
     for (const [d, f] of [[1557, 0.8], [1617, 0.79], [1491, 0.81], [1422, 0.82], [1277, 0.83], [1356, 0.82]]) { const n = d + off, b = new Float32Array(n); let p = 0, l = 0; for (let i = 0; i < size; i += 1) { const y = b[p]; l += 0.45 * (y - l); b[p] = x[i] + l * f; p = (p + 1) % n; o[i] += y / 6; } }
@@ -104,6 +153,8 @@ export function composeSound(production: Production, clips: ClipSound = {}): Tra
   }
 }
 
+/** What brings a clip's own sound to a usual level. Its quiet moments aren't counted, so one tap isn't blown up. */
+function steady(x: Float32Array, target: number, most: number): number { let sum = 0, n = 0; for (const v of x) if (Math.abs(v) > 0.004) { sum += v * v; n += 1; } return n < RATE * 0.02 ? 1 : Math.min(most, target / Math.sqrt(sum / n)); }
 /** Brings a recorded voice to a steady level, whatever the clip came with. */
 function level(x: Float32Array, target: number) {
   let sum = 0, n = 0; for (const v of x) if (Math.abs(v) > 0.01) { sum += v * v; n += 1; }
@@ -113,10 +164,10 @@ function master(track: Track): Track {
   let peak = 0; const fade = RATE * 0.3;
   for (const channel of [track.left, track.right]) { let hp = 0, before = 0; for (let i = 0; i < channel.length; i += 1) { hp = 0.9968 * (hp + channel[i] - before); before = channel[i]; channel[i] = Math.tanh(hp * 1.3) * Math.min(1, (channel.length - i) / fade); peak = Math.max(peak, Math.abs(channel[i])); } }
   if (peak === 0) return track;
-  // Every production ends up about as loud as the next: its fuller half is measured, then peaks are rounded off, never clipped.
+  // Every production ends up about as loud as the next: its fuller half is measured, then peaks are rounded off, never clipped. Packing a sharp knock into a file makes its peak about a quarter higher, so room is left for that.
   const block = RATE * 0.4, loud: number[] = []; for (let at = 0; at + block <= track.left.length; at += block) { let sum = 0; for (let i = at; i < at + block; i += 1) sum += track.left[i] ** 2 + track.right[i] ** 2; loud.push(Math.sqrt(sum / block / 2)); }
   loud.sort((a, b) => b - a); const half = loud.slice(0, Math.max(1, loud.length >> 1)), g = Math.min(3, 0.17 / Math.max(0.02, half.reduce((a, b) => a + b, 0) / half.length));
-  for (const channel of [track.left, track.right]) for (let i = 0; i < channel.length; i += 1) { const v = channel[i] * g, a = Math.abs(v); channel[i] = a < 0.6 ? v : Math.sign(v) * (0.6 + 0.3 * Math.tanh((a - 0.6) / 0.3)); }
+  for (const channel of [track.left, track.right]) for (let i = 0; i < channel.length; i += 1) { const v = channel[i] * g, a = Math.abs(v); channel[i] = a < 0.5 ? v : Math.sign(v) * (0.5 + 0.28 * Math.tanh((a - 0.5) / 0.28)); }
   return track;
 }
 

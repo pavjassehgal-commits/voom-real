@@ -10,7 +10,7 @@ import { formatUtc } from "./AdminShell";
 
 const STAGE: Record<string, string> = { direct: "Being directed", plan: "Waiting for approval", film: "Filming", review: "Final check", ready: "Ready to make", failed: "Failed", uncertain: "Stopped: outcome unknown" };
 const STEP: Record<string, string> = { studio_pitch: "Pitch", studio_choice: "Choice", studio_film: "Writing the film", studio_edit: "New cut", watch_film: "Watching the finished film" };
-const FILM: Record<string, string> = { none: "No filming", silent: "Filmed, silent", speaking: "Someone speaking" };
+const FILM: Record<string, string> = { none: "No filming", silent: "Filmed, nobody speaking", speaking: "Someone speaking" };
 const plain = (value: string) => value.replaceAll("_", " ");
 const money = (request: LabRequest) => (request.usd === null ? "cost not stated" : `$${request.usd.toFixed(4)}`);
 
@@ -67,7 +67,7 @@ export function CreativeStudioFilm({ view, continueFilm, approve, resume, recut,
         <Section title="The plan" description="Scene by scene, in order.">
           <DataTable caption="Scenes" empty="No scenes" columns={[{ label: "Why it is there" }, { label: "On screen" }, { label: "Seconds", numeric: true }]}
             rows={production.scenes.map((scene) => [scene.job, scene.layers.flatMap((item) => (item.kind === "text" ? [`“${item.text.replace(/[*]/g, "").replace(/\n/g, " ")}”`] : item.kind === "clip" ? [!item.seen ? (item.lines.length ? `Heard: “${item.lines.join(" ")}”` : "Voice carries on") : item.clip.startsWith("own_") ? "The owner's own clip" : item.lines.length ? `Filmed: “${item.lines.join(" ")}”` : "Filmed"] : item.kind === "picture" ? [item.asset === "product" ? "The real product photo" : item.asset === "logo" ? "The logo" : "The owner's photo"] : [])).join(", ") || "Drawing", scene.seconds.toFixed(1)])} />
-          {production.shots.map((shot) => <div className="adm-card" key={shot.id}><strong>{shot.maker === "speaking" ? "Someone speaking" : "Silent shot"}, {shot.seconds} seconds</strong><p className="adm-lab-copy">{[shot.person, shot.place, shot.framing, shot.action].filter(Boolean).join(". ")}</p>{shot.lines.map((said) => <p className="adm-lab-copy" key={said}>“{said}”</p>)}</div>)}
+          {production.shots.map((shot) => <div className="adm-card" key={shot.id}><strong>{shot.maker === "speaking" ? "Someone speaking" : shot.maker === "natural" ? "Real sound, nobody speaking" : "Filmed without sound"}, {shot.seconds} seconds</strong><p className="adm-lab-copy">{[shot.person, shot.place, shot.framing, shot.action].filter(Boolean).join(". ")}</p>{shot.lines.map((said) => <p className="adm-lab-copy" key={said}>“{said}”</p>)}</div>)}
         </Section>
       ) : null}
       {view.stage === "plan" && view.costs ? <Section title="Approve the plan">{view.binding.length ? <div className="adm-card adm-form-card"><p className="adm-alert">This plan can&apos;t be filmed. It would get the product or the facts wrong.</p><ul className="adm-list">{view.binding.map((why) => <li key={why}><span className="adm-list-text">{why}</span></li>)}</ul></div> : <PlanApproval id={view.id} reeditUsd={view.reeditUsd} finishUsd={view.finishUsd} costs={view.costs} paid={paid} keyLeft={view.keyLeft} approve={approve} />}</Section> : null}

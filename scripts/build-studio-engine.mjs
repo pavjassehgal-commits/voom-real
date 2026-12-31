@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const MODULES = ["aac", "browser", "draw", "footage", "language", "layout", "movement", "mp4", "pictures", "prepare", "slow", "sound"];
+export const MODULES = ["aac", "browser", "draw", "footage", "language", "layout", "listen", "movement", "mp4", "pictures", "prepare", "slow", "sound"];
 
 /** The renderer only gets films that were already validated, so the validation library is left out. */
 const NO_VALIDATION = "const z = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : z), apply: () => z }); export { z };";

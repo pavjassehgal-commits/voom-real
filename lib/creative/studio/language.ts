@@ -14,7 +14,15 @@ export const ENTERS = ["cut", "fade", "rise", "drop", "slam", "from_left", "from
 export const EXITS = ["none", "cut", "fade", "lift", "fall", "scatter", "shrink", "to_left", "to_right"] as const;
 export const IDLES = ["none", "drift", "breathe", "sway", "tremble", "beat"] as const;
 export const CUTS = ["cut", "dissolve", "wipe_up", "circle", "whip", "flash", "push"] as const;
-export const SOUNDS = ["hit", "boom", "whoosh", "pop", "tick", "click", "shimmer", "riser", "slosh", "scrape"] as const;
+/** In one scene. Enough for one sound on every step of a walk. */
+export const MOST_SOUNDS = 40;
+export const SOUNDS = ["hit", "boom", "whoosh", "pop", "tick", "click", "shimmer", "riser", "slosh", "scrape", "tap", "rattle", "purr", "knock", "rustle", "sizzle", "heartbeat", "chime"] as const;
+/** Effects that can be held for as long as they are wanted. The others happen once, or again and again with "every". */
+export const HELD: readonly (typeof SOUNDS)[number][] = ["purr", "rustle", "sizzle"];
+/** The sound of a place, under everything else. */
+export const AIRS = ["room", "rain", "wind", "sea", "hum", "crickets"] as const;
+/** Where a sound comes from. "quiet" is a silence that is meant. */
+export const SOURCES = ["recorded", "effect", "ambience", "music", "voice", "quiet"] as const;
 export const MOODS = ["none", "playful", "driving", "tender", "tense", "bright", "spare", "grand"] as const;
 export const TYPEFACES = ["bricolage", "dm_sans", "public_sans", "plex_mono"] as const;
 /** Real files the owner supplied: their product, their logo and any other photos. They are placed as they are and never redrawn by AI. */
@@ -87,12 +95,16 @@ const scene = z.object({
   ground: z.object({ colour: z.enum(COLOURS), to: z.enum(COLOURS).optional(), angle: z.number().min(0).max(360).default(180) }).strict(),
   camera: z.object({ from: z.tuple([pct, pct, z.number().min(0.5).max(8)]), to: z.tuple([pct, pct, z.number().min(0.5).max(8)]), ease: z.enum(["even", "smooth", "snap"]).default("smooth") }).strict().optional(),
   cut: z.enum(CUTS).default("cut"), layers: z.array(layer).min(1).max(24),
-  sounds: z.array(z.object({ at: secs, what: z.enum(SOUNDS), loud: z.number().min(0).max(1).default(0.6) }).strict()).max(16).default([]),
+  /** every: again and again, this many seconds apart, up to until. A held sound lasts up to until. */
+  sounds: z.array(z.object({ at: secs, what: z.enum(SOUNDS), loud: z.number().min(0).max(1).default(0.6), every: z.number().min(0.06).max(5).optional(), until: secs.optional() }).strict()).max(MOST_SOUNDS).default([]),
+  air: z.object({ what: z.enum(AIRS), loud: z.number().min(0).max(1).default(0.4) }).strict().optional(),
+  /** What the story needs a viewer to hear here, and where it comes from. Checked in the plan, the footage and the finished file. */
+  hear: z.array(z.object({ what: z.string().trim().min(3).max(100), by: z.enum(SOURCES), at: secs.default(0), until: secs.optional(), /** What makes it: a shot's id, a drawing's "shows" or words on screen. */ on: z.string().trim().min(1).max(80).optional() }).strict()).max(6).default([]),
 }).strict();
 
 /** A filmed shot to be made by a video model. The owner's own footage is never listed here; its clips start with own_. */
 const shot = z.object({
-  id: z.string().regex(/^[a-z][a-z0-9_]{0,20}$/), maker: z.enum(["speaking", "silent"]), seconds: z.union([z.literal(4), z.literal(6), z.literal(8)]),
+  id: z.string().regex(/^[a-z][a-z0-9_]{0,20}$/), /** natural: nobody talks, and the real sound of what happens is recorded. silent: no sound is recorded at all. */ maker: z.enum(["speaking", "natural", "silent"]), seconds: z.union([z.literal(4), z.literal(6), z.literal(8)]),
   person: z.string().max(400).default(""), place: z.string().min(3).max(400), framing: z.string().min(3).max(300),
   lines: z.array(z.string().trim().min(1).max(160)).max(3).default([]), delivery: z.string().max(200).default(""),
   action: z.string().min(3).max(500), sound: z.string().max(200).default(""), showsProduct: z.boolean().default(false),
@@ -119,6 +131,9 @@ export const sceneDefaults = usual(scene);
 export type Scene = Production["scenes"][number];
 export type Layer = Scene["layers"][number];
 export type Shot = Production["shots"][number];
+export type Heard = Scene["hear"][number];
+/** Whether this shot comes with any sound of its own. */
+export const records = (shot: Pick<Shot, "maker">) => shot.maker !== "silent";
 export type ClipLayer = Extract<Layer, { kind: "clip" }>;
 export type TextLayer = Extract<Layer, { kind: "text" }>;
 
@@ -193,7 +208,7 @@ export function craftProblems(production: Production, has: Material): string[] {
     if (!used.has(item.id)) out.push(`Shot "${item.id}" would be paid for but never shown.`);
     const words = item.lines.join(" ").split(/\s+/).filter(Boolean).length;
     if (item.maker === "speaking" && !words) out.push(`Shot "${item.id}" is a speaking shot with nothing to say.`);
-    if (item.maker === "silent" && words) out.push(`Shot "${item.id}" is silent but has lines.`);
+    if (item.maker !== "speaking" && words) out.push(`Shot "${item.id}" is ${item.maker} but has lines.`);
     if (words > item.seconds * 2.3) out.push(`Shot "${item.id}" has ${words} words. ${Math.floor(item.seconds * 2.3)} is the most that sounds natural in ${item.seconds} seconds.`);
     if (item.maker === "speaking" && !item.person) out.push(`Shot "${item.id}" does not say who is speaking.`);
     if (item.showsProduct && !has.product) out.push(`Shot "${item.id}" shows a product, but there is no product photo to copy it from.`);
