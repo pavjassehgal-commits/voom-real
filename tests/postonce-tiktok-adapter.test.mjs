@@ -511,6 +511,8 @@ test("boundary: only reviewed files import PostOnce modules, and no public env v
     // 0097 corrections: plan cards, plan reconcile and campaigns lock on PostOnce sends (read-only).
     "lib/voom/workflow/read.ts": ["in-flight"],
     "lib/voom/workflow/service.ts": ["in-flight"],
+    // "New idea from MARA" refuses a post while a PostOnce send exists for it (read-only).
+    "lib/voom/workflow/new-idea.ts": ["in-flight"],
     // Plan channel eligibility: read-only configuration flag and connection/release summary (no sending).
     "lib/voom/workflow/channel-readiness.ts": ["config", "in-flight"],
     "lib/campaign/server.ts": ["in-flight"],
