@@ -3,6 +3,7 @@ import { AiError, type AiProvider } from "@/lib/ai";
 import { getAiConfig } from "@/lib/ai/config";
 import { OpenAiCompatibleProvider } from "@/lib/ai/openai-compatible";
 import type { ProviderUsageAttempt } from "@/lib/ai/usage";
+import { askedToWait, heldByOthers } from "../studio/funds.ts";
 
 /**
  * What each paid request was, how long it took and what it cost. Kept with the
@@ -24,6 +25,8 @@ export interface LabRequest {
   /** The amount set aside for it. The unused part goes back when the cost is known. */
   hold?: string;
   ok: boolean;
+  /** Refused because running requests held the money, with the wait the provider asked for in seconds. */
+  held?: { wait: number | null };
   /** What the provider said when it refused. For the owner's records, never shown to a customer. */
   refused?: string;
   /** The Voom version that sent it, when the deployment states one. */
@@ -41,7 +44,7 @@ export type LabRecorder = (request: LabRequest) => void;
 
 const sum = (values: (number | null | undefined)[]) => (values.length && values.every((value) => typeof value === "number") ? (values as number[]).reduce((a, b) => a + b, 0) : null);
 
-/** Records every writing request, refused ones included. Only refusals for speed are certainly free. */
+/** Records every writing request, refused ones included. Only refusals for speed or money are certainly free. */
 export function recordedAi(record: LabRecorder, now: () => number, make = (onAttempt: (attempt: ProviderUsageAttempt) => Promise<void>): Pick<AiProvider, "structured"> => new OpenAiCompatibleProvider(getAiConfig(), onAttempt)): Pick<AiProvider, "structured"> {
   let attempts: ProviderUsageAttempt[] = [];
   const ai = make(async (attempt) => { attempts.push(attempt); });
@@ -50,12 +53,12 @@ export function recordedAi(record: LabRecorder, now: () => number, make = (onAtt
       attempts = [];
       const started = now(), step = request.jsonSchema?.name ?? request.usage?.operationType ?? "text";
       const text = (role: string) => { const content = request.messages.find((message) => message.role === role)?.content; return typeof content === "string" ? content : ""; };
-      const done = (ok: boolean, answer?: unknown) => {
-        const charged = attempts.filter((attempt) => attempt.errorCode !== "rate_limited");
+      const done = (ok: boolean, answer?: unknown, held?: LabRequest["held"]) => {
+        const charged = attempts.filter((attempt) => attempt.errorCode !== "rate_limited" && attempt.httpStatus !== 402);
         const stated = charged.length ? sum(charged.map((attempt) => attempt.observedCostUsd)) : null;
         const usd = stated !== null ? stated : charged.length ? sum(charged.map((attempt) => attempt.estimatedCostUsd)) : attempts.length ? 0 : null;
         record({
-          step, at: new Date(started).toISOString(), seconds: (now() - started) / 1000, usd, costBasis: usd === null ? "unknown" : !charged.length ? "not_charged" : stated !== null ? "stated_by_provider" : "from_published_price", ok, attempts: attempts.length, ...(ok ? { answer } : {}),
+          step, at: new Date(started).toISOString(), seconds: (now() - started) / 1000, usd, costBasis: usd === null ? "unknown" : !charged.length ? "not_charged" : stated !== null ? "stated_by_provider" : "from_published_price", ok, ...(held ? { held } : {}), attempts: attempts.length, ...(ok ? { answer } : {}),
           inputTokens: sum(charged.map((attempt) => attempt.inputTokens)), outputTokens: sum(charged.map((attempt) => attempt.outputTokens)), sent: { system: text("system"), user: text("user") },
         });
       };
@@ -64,7 +67,7 @@ export function recordedAi(record: LabRecorder, now: () => number, make = (onAtt
         done(true, answer);
         return answer;
       } catch (reason) {
-        done(false);
+        done(false, undefined, heldByOthers(reason) ? { wait: askedToWait(reason) } : undefined);
         throw reason;
       }
     },

@@ -1,5 +1,6 @@
 import "server-only";
 import type { AiConfig } from "./config";
+import { saysHeld } from "./held-credits";
 import { AiError, type AiJsonSchemaSpec, type AiProvider, type AiRequest, type AiStructuredRequest, type AiToolRequest, type AiToolDecision } from "./types";
 import { estimateTextCostUsd } from "./pricing";
 import { providerReportedCostUsd } from "./reported-cost";
@@ -283,6 +284,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
       if (response.status >= 500) {
         await this.recordTextAttempt(request, {}, attemptNumber, "failed", response.status, "provider_unavailable");
         throw new AiError("unavailable", `The AI provider returned HTTP ${response.status}.`, undefined, true);
+      }
+      if (response.status === 402) {
+        const { error } = await safeJson(response).catch(() => ({})) as { error?: { message?: string; metadata?: { limit_source?: string; reason?: string } } };
+        await this.recordTextAttempt(request, {}, attemptNumber, "failed", response.status, "provider_http");
+        throw Object.assign(new AiError("unavailable", "The AI provider returned HTTP 402.", parseRetryAfter(response.headers.get("retry-after")), false, "provider_http"), { credits: saysHeld({ source: error?.metadata?.limit_source, reason: error?.metadata?.reason, message: error?.message }) ? "held" as const : "gone" as const });
       }
       // Every other 4xx is a deterministic request/input failure (bad model,
       // bad schema, auth) — retried never, surfaced truthfully.

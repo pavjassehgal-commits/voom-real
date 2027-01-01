@@ -119,6 +119,8 @@ export class AiError extends Error {
   public readonly transient: boolean;
   /** Safe diagnostic category only; never contains provider output or request data. */
   public readonly stage?: AiFailureStage;
+  /** Refused for money before anything ran: "held" when other running requests only hold it, "gone" when there isn't enough. */
+  public credits?: "held" | "gone";
 
   get outcome(): AiOutcome {
     if (this.stage === "transport") return "uncertain";

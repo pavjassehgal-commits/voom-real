@@ -93,6 +93,12 @@ function collectDetails(error: Record<string, unknown>): Record<string, string> 
   addScalar(out, "reason", error.reason);
   addScalar(out, "type", error.type);
   addScalar(out, "param", error.param);
+  // OpenRouter says here which limit refused a request, and whether it is only held by others still running.
+  const metadata = asRecord(error.metadata);
+  if (metadata) {
+    addScalar(out, "limit_source", metadata.limit_source);
+    if (typeof metadata.limit_source === "string") addScalar(out, "reason", metadata.reason);
+  }
   const details = error.details;
   if (Array.isArray(details)) {
     const first = asRecord(details[0]);
@@ -174,6 +180,10 @@ export async function parseProviderDiagnostic(response: Response): Promise<Media
     provider_details: collectDetails(error),
     body_excerpt: null,
   };
+
+  // With a refusal for money comes how long to wait, when waiting helps.
+  const wait = response.headers.get("retry-after")?.trim();
+  if (diagnostic.provider_details?.limit_source && wait && /^\d{1,6}$/.test(wait)) diagnostic.provider_details.retry_after = wait;
 
   const incomplete = !diagnostic.provider_code || !diagnostic.provider_status || !diagnostic.provider_message;
   if (incomplete && raw) {

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { saysHeld } from "@/lib/ai/held-credits";
 import { AiError, type AiProvider } from "@/lib/ai";
 import { OpenAiCompatibleProvider } from "@/lib/ai/openai-compatible";
 import { aspectMatches, inspectImageBytes, inspectVideoBytes } from "@/lib/media/media-inspect";
@@ -17,7 +18,8 @@ import { bestVersion, drawingsAsked, faultLine, FILM_SLOW, finalNext, finalReque
 import { withHeard, type ClipReview, type Reviews } from "./footage.ts";
 import { movieSeconds, slowPictures } from "./slow.ts";
 import { productionSchema, REGISTERS, type Production } from "./language.ts";
-import { directorConfig, filmReserve, KEY_MARGIN, keyAllowance, lookRequest, mustShow, openingPrompt, paidMakers, RESERVE, sameCast, shotPrompt, soundActions, type StudioMakers, type VideoChoice } from "./makers.ts";
+import { askedToWait, heldByOthers, mayWait, refusedForMoney, restsUntil } from "./funds.ts";
+import { accountBalance, directorConfig, filmReserve, KEY_MARGIN, keyAllowance, lookRequest, mustShow, openingPrompt, paidMakers, RESERVE, sameCast, shotPrompt, soundActions, type StudioMakers, type VideoChoice } from "./makers.ts";
 import { recordedReport, recordedReview, sampleFor, sampleNamed, simulatedBriefs, simulatedDirector, simulatedEditor, simulatedFixer } from "./simulate.ts";
 import { signature, type Signature } from "./variety.ts";
 
@@ -39,7 +41,7 @@ export type StudioError = "unavailable" | "invalid" | "paid_off" | "no_budget" |
   // For customers.
   | "plan" | "credits" | "price_changed" | "daily_limit" | "monthly_limit" | "one_at_a_time" | "no_business" | "no_product_photo" | "picture_unreadable" | "no_aac" | "clip_too_large" | "clip_limit" | "clip_needs_words" | "clip_needs_rights" | "clip_missing" | "clip_kind" | "clip_length" | "clip_shape" | "cannot_recover" | "paused" | "weekly_limit" | "post_closed" | "post_busy"
   // For operators.
-  | "customers_full";
+  | "customers_full" | "account_low";
 export interface ShotState { id: string; stage: "opening" | "submit" | "wait" | "done" | "failed" | "uncertain"; openingPath?: string; clipPath?: string; jobId?: string; pollingUrl?: string | null; sentAt?: string; /** Refused before anything was charged. Skipped until an operator says to try again. */ error?: string; detail?: string; review?: ClipReview; /** When someone is really heard speaking, measured from the clip's sound. */ heard?: { start: number; end: number }[]; /** Where the clip has anything to hear, measured the same way. */ sound?: Span[] }
 export interface StudioRow {
   id: string; brief_key: string; mode: StudioMode; wish: Wish; stage: StudioStage; claimed_at: string | null; direction: DirectionState | null; signature: Signature | null; video_choice: VideoChoice; shots: ShotState[];
@@ -48,11 +50,11 @@ export interface StudioRow {
   /** Set for a customer's film, together with what the director is told about them. */ owner_user_id: string | null; brief: StudioBrief | null; credits: number | null; film: FinishedFilm | null; making_at: string | null; delivered_at: string | null; draft_id: string | null; /** The planned post this film is for. */ post_id: string | null;
 }
 export interface FinishedFilm { tries: number; path?: string; bytes?: number; seconds?: number; sound?: "aac" | "opus" }
-export interface StudioDeps { /** Whose film this is. Without one only staff films can be reached, and with one only that customer's. */ owner?: string; admin: SupabaseClient; env: NodeJS.ProcessEnv; now(): number; director(record: LabRecorder): Pick<AiProvider, "structured">; makers(): StudioMakers; allowance(): Promise<number | null> }
+export interface StudioDeps { /** Whose film this is. Without one only staff films can be reached, and with one only that customer's. */ owner?: string; admin: SupabaseClient; env: NodeJS.ProcessEnv; now(): number; director(record: LabRecorder): Pick<AiProvider, "structured">; makers(): StudioMakers; allowance(): Promise<number | null>; /** What is left in the provider's account, which every key shares. */ balance(): Promise<number> }
 export class StudioFailure extends Error { constructor(public readonly code: StudioError) { super(code); this.name = "StudioFailure"; } }
 
 export const defaultStudioDeps = (): StudioDeps => ({
-  admin: createAdminClient(), env: studioEnv(), now: () => Date.now(), makers: paidMakers, allowance: () => keyAllowance(),
+  admin: createAdminClient(), env: studioEnv(), now: () => Date.now(), makers: paidMakers, allowance: () => keyAllowance(), balance: () => accountBalance(),
   director: (record) => patient(recordedAi(record, () => Date.now(), (onAttempt) => new OpenAiCompatibleProvider(directorConfig(), onAttempt))),
 });
 
@@ -110,6 +112,12 @@ export const ownFiles = ({ product, logo, photos, footage }: StudioBrief["assets
 /** The most this plan can still cost once it is approved. */
 export const filmingAllowance = (plan: Pick<Production, "shots">, choice: VideoChoice) => FINISH + RESERVE.edit + plan.shots.reduce((sum, shot) => sum + RESERVE.picture + RESERVE.look + filmReserve(shot, choice), 0);
 
+/** The same for a film of which some footage may exist already: only what is missing is made. */
+export const remainingAllowance = (row: Pick<StudioRow, "shots">, plan: Pick<Production, "shots">, choice: VideoChoice) => FINISH + RESERVE.edit + plan.shots.reduce((sum, shot) => {
+  const made = row.shots.find((item) => item.id === shot.id), look = made?.review ? 0 : RESERVE.look;
+  return sum + look + (made?.stage === "done" || made?.stage === "wait" ? 0 : (made?.openingPath ? 0 : RESERVE.picture) + filmReserve(shot, choice));
+}, 0);
+
 /** Approves the plan exactly as shown. Nothing is filmed before this. */
 export async function approveFilming(deps: StudioDeps, input: { id: string; actor: string; choice: unknown }): Promise<void> {
   if (!creativeLabAvailable(deps.env)) throw new StudioFailure("unavailable");
@@ -146,9 +154,10 @@ export async function recutProduction(deps: StudioDeps, input: { id: string; act
 
 /** Running out halfway would waste what was already filmed. */
 export async function keyCovers(deps: StudioDeps, usd: number) {
-  const left = await deps.allowance().catch((reason) => { throw Object.assign(new StudioFailure("unavailable"), { cause: reason }); });
+  const [left, balance] = await Promise.all([deps.allowance(), deps.balance()]).catch((reason) => { throw Object.assign(new StudioFailure("unavailable"), { cause: reason }); });
   // In Production a key without a limit of its own isn't used: that limit is the last thing between a fault and the bill.
   if (left === null ? inProduction(deps.env) : left < usd + KEY_MARGIN) throw new StudioFailure("key_too_low");
+  if (balance < usd + KEY_MARGIN) { console.error("[studio] the provider's account is too low for this film", { left: balance.toFixed(2), needed: (usd + KEY_MARGIN).toFixed(2) }); throw new StudioFailure("account_low"); }
 }
 
 const toFilm = (shot: ShotState) => shot.stage !== "done" && shot.stage !== "wait" && !shot.error, toCheck = (shot: ShotState) => shot.stage === "done" && !shot.review && !shot.error;
@@ -165,6 +174,15 @@ export function nextStep(row: Pick<StudioRow, "shots" | "edit">): Next {
 /** Nothing left to try, and the best version still has a fault that matters. */
 const stuck = (row: Pick<StudioRow, "final" | "direction" | "edit">) => { const state = row.final ?? FIRST_LOOK; return finalNext(state) === "settle" && musts(bestVersion(state, finalCut(row)!)?.report ?? null) > 0; };
 export const isPaused = (row: Pick<StudioRow, "stage" | "shots" | "edit" | "final" | "direction">) => (row.stage === "film" && nextStep(row).do === "pause") || (row.stage === "review" && (Boolean(row.final?.error) || stuck(row)));
+/** Why a paused film can't go on: what stopped it, if anything did, or else that its best version isn't good enough. */
+export function pausedWhy(row: Pick<StudioRow, "shots" | "edit" | "final">): string {
+  const stopped = [...row.shots, row.edit, row.final].filter((item) => item?.error) as { error: string; detail?: string; stage?: string }[];
+  // Until 1 January 2027 a refusal because of other running requests was kept as a lack of money, with the provider's sentence beside it.
+  const codes = stopped.map((item) => (item.error === "insufficient_credits" && saysHeld({ message: item.detail }) ? "credits_held" : item.error));
+  const money = ["insufficient_credits", "credits_held", "budget_reached"].find((code) => codes.includes(code)); if (money) return money;
+  if (!codes.length || codes.includes("cut_not_allowed")) return "not_good_enough";
+  return row.shots.some((shot) => shot.error && shot.stage !== "done") ? "video_failed" : "check_failed";
+}
 /** What the page has to do before the work can go on: play the clips, or make a small copy of the film. Neither costs anything. */
 export const needFrom = (row: Pick<StudioRow, "stage" | "shots" | "edit" | "final" | "direction">): "listen" | "render" | null => (row.stage === "film" && nextStep(row).do === "listen" ? "listen" : row.stage === "review" && !isPaused(row) && finalNext(row.final ?? FIRST_LOOK) === "render" ? "render" : null);
 export const reviewsOf = (row: Pick<StudioRow, "shots">): Reviews => Object.fromEntries(row.shots.map((shot) => [shot.id, shot.review && withHeard(shot.review, shot.heard, shot.sound)]));
@@ -199,7 +217,10 @@ export async function advanceProduction(deps: StudioDeps, id: string): Promise<S
   if (row.mode === "paid" && studioBlockers(deps.env).length) throw new StudioFailure("paid_off");
   if (isPaused(row)) return { stage: row.stage, waiting: false, paused: true };
   const needs = needFrom(row); if (needs) return { stage: row.stage, waiting: false, needs };
-  const now = () => new Date(deps.now()).toISOString(), next: Next | null = row.stage === "film" ? nextStep(row) : null;
+  const now = () => new Date(deps.now()).toISOString(), resting = deps.now() < restsUntil(row.requests), ordered = row.shots.find((shot) => shot.stage === "wait");
+  // The provider holds money for what is still running. Nothing new is asked until it said so, but a clip already ordered is fetched: that is what sets the money free.
+  if (resting && !(row.stage === "film" && ordered)) return { stage: row.stage, waiting: true };
+  const next: Next | null = row.stage !== "film" ? null : resting ? { do: "wait", shot: ordered! } : nextStep(row);
   if (!(await claim(deps, row, row.stage === "direct" || next?.do === "wait"))) {
     if (row.mode === "paid" && row.stage === "review" && row.claimed_at && deps.now() - Date.parse(row.claimed_at) > STALE_MS) { await save(deps, row.id, { claimed_at: null, final: { ...(row.final ?? FIRST_LOOK), error: "outcome_unknown" } }); return { stage: "review", waiting: false, paused: true }; }
     // Filming that stopped halfway may have been charged, so it is never repeated.
@@ -218,13 +239,13 @@ export async function advanceProduction(deps: StudioDeps, id: string): Promise<S
     if (reason instanceof StudioFailure && reason.code === "paused" && !sent.length) { await save(deps, row.id, { claimed_at: null }); return { stage: row.stage, waiting: true }; }
     if (reason instanceof StudioFailure) throw reason;
     // Turned away for being busy costs nothing. The film keeps everything it has and goes on in a moment.
-    if ((reason instanceof AiError && reason.code === "rate_limited") || tooBusy(reason)) { await save(deps, row.id, { claimed_at: null, requests: [...row.requests, ...sent] }); return { stage: row.stage, waiting: true }; }
+    if ((reason instanceof AiError && reason.code === "rate_limited") || tooBusy(reason) || (heldByOthers(reason) && mayWait(row.requests))) { await save(deps, row.id, { claimed_at: null, requests: [...row.requests, ...sent] }); return { stage: row.stage, waiting: true }; }
     patch = { stage: row.stage === "film" && row.mode === "paid" && unknownOutcome(reason) ? "uncertain" : "failed", error_code: codeOf(reason) };
   }
   const requests = (patch.requests as LabRequest[] | undefined) ?? [...row.requests, ...sent], stated = requests.map((request) => request.usd).filter((usd): usd is number => typeof usd === "number"), stage = patch.stage ?? row.stage;
   await save(deps, row.id, { ...patch, requests, ...(stated.length ? { reported_usd: Number(stated.reduce((a, b) => a + b, 0).toFixed(4)) } : {}), claimed_at: null, ...(["ready", "failed", "uncertain"].includes(stage) ? { finished_at: now() } : {}) });
   const later = { ...row, ...patch, stage } as StudioRow, need = needFrom(later);
-  return { stage, waiting: stage === "film" && nextStep(later).do === "wait", ...(isPaused(later) ? { paused: true } : {}), ...(need ? { needs: need } : {}) };
+  return { stage, waiting: resting || (stage === "film" && nextStep(later).do === "wait"), ...(isPaused(later) ? { paused: true } : {}), ...(need ? { needs: need } : {}) };
 }
 
 async function directing(deps: StudioDeps, row: StudioRow, record: LabRecorder) {
@@ -243,6 +264,8 @@ async function directing(deps: StudioDeps, row: StudioRow, record: LabRecorder) 
 async function filming(deps: StudioDeps, row: StudioRow, state: ShotState, record: LabRecorder): Promise<Record<string, unknown> & { stage?: StudioStage }> {
   const brief = briefOf(row)!, production = row.direction!.best!.production as Production, change = (patch: Partial<ShotState>) => row.shots.map((item) => (item.id === state.id ? { ...item, ...patch } : item));
   const finish = (shots: ShotState[]) => ({ shots, files: { ...row.files, clips: { ...row.files.clips, ...Object.fromEntries(shots.flatMap((item) => (item.clipPath ? [[item.id, item.clipPath]] : []))) } } });
+  // A name of its own for each try: the same order sent twice is made once.
+  const order = () => `voom-${row.id}-${state.id}-${row.requests.filter((request) => request.step === `film_${state.id}`).length + 1}`;
   const refused = (reason: unknown) => { if (waits(row, reason) || unknownOutcome(reason)) throw reason; return { shots: change(whyRefused(reason)) }; };
   if (row.mode === "simulated") {
     const sample = sampleNamed(production.title); // Footage that already exists. Nothing is filmed.
@@ -267,7 +290,7 @@ async function filming(deps: StudioDeps, row: StudioRow, state: ShotState, recor
     if (!frame || link.error || !link.data) return { stage: "failed", error_code: "opening_unreadable" };
     const hold = await reserve(deps, row.id, `film_${shot.id}`, filmReserve(shot, row.video_choice)); if (!hold) return over;
     const extension = frame.mimeType === "image/png" ? "png" as const : frame.mimeType === "image/webp" ? "webp" as const : "jpg" as const, prompt = shotPrompt(shot, brief), note = timed(deps, under(record, hold), `film_${shot.id}`, prompt), sentAt = new Date(deps.now()).toISOString(); let job;
-    try { job = await deps.makers().film({ prompt, shot, choice: row.video_choice, opening: { bytes: frame.bytes, mimeType: frame.mimeType, extension, name: `opening.${extension}`, url: link.data.signedUrl } }); } catch (reason) { note.refused(reason); return refused(reason); }
+    try { job = await deps.makers().film({ prompt, shot, choice: row.video_choice, opening: { bytes: frame.bytes, mimeType: frame.mimeType, extension, name: `opening.${extension}`, url: link.data.signedUrl }, order: order() }); } catch (reason) { note.refused(reason); return refused(reason); }
     note(null, true); return { shots: change({ stage: "wait", jobId: job.providerJobId, pollingUrl: job.pollingUrl ?? null, sentAt }) };
   }
   let poll; try { poll = await deps.makers().poll(state.jobId!, state.pollingUrl ?? null); } catch { poll = { kind: "pending" as const }; }
@@ -307,7 +330,7 @@ async function judging(deps: StudioDeps, row: StudioRow, record: LabRecorder): P
   if (row.mode === "paid" && !hold) return { edit: { ...edit, error: "budget_reached" } };
   const recent = row.mode === "paid" ? await recentFor(deps, row.brief_key, row.id, "paid", plan.title) : [];
   try { return { edit: await editStep(row.mode === "paid" ? deps.director(under(record, hold)) : simulatedEditor(plan.title), brief, row.wish, recent, plan, reviews, edit) }; }
-  catch (reason) { if (reason instanceof AiError && reason.code === "rate_limited") throw reason; return { edit: { ...edit, error: codeOf(reason) } }; }
+  catch (reason) { if (comesBack(row, reason)) throw reason; return { edit: { ...edit, error: codeOf(reason) } }; }
 }
 
 /** Watches the finished film, has it corrected, and lets it go only when nothing that matters is left. */
@@ -329,7 +352,7 @@ async function reviewing(deps: StudioDeps, row: StudioRow, record: LabRecorder):
     const hold = paid ? await reserve(deps, row.id, "fix", RESERVE.edit) : null; if (paid && !hold) return { final: { ...state, error: "budget_reached" } };
     const recent = paid ? await recentFor(deps, row.brief_key, row.id, "paid", cut.title) : [], reviews = reviewsOf(row); let made: EditState;
     try { made = await editStep(paid ? deps.director(under(record, hold)) : simulatedFixer(cut), brief, row.wish, recent, cut, reviews, fix, true); }
-    catch (reason) { if (reason instanceof AiError && reason.code === "rate_limited") throw reason; return { final: { ...state, error: codeOf(reason) } }; }
+    catch (reason) { if (comesBack(row, reason)) throw reason; return { final: { ...state, error: codeOf(reason) } }; }
     if (!made.done) return { final: { ...state, ...count(spent.fixes), fix: made } };
     return { edit: { ...(row.edit ?? newEdit([])), best: made.best, problems: [], done: true }, final: { ...state, version: state.version + 1, film: null, report: null, fix: null, ...count(spent.fixes + 1), history: [...state.history, { version: state.version, report, production: cut }] } };
   }
@@ -371,8 +394,8 @@ export async function handIn(deps: StudioDeps, input: { id: string; version?: un
 
 export function timed(deps: StudioDeps, record: LabRecorder, step: string, prompt: string) {
   const started = deps.now();
-  const note = (usd: number | null | undefined, ok: boolean, refused?: string, free = false) => record({ step, at: new Date(started).toISOString(), seconds: (deps.now() - started) / 1000, ok, usd: free ? 0 : typeof usd === "number" && usd >= 0 ? usd : null, costBasis: free ? "not_charged" : typeof usd === "number" && usd >= 0 ? "stated_by_provider" : "unknown", ...(refused ? { refused } : {}), sent: { prompt } });
-  return Object.assign(note, { refused: (reason: unknown, why?: string) => note(reason instanceof MediaError ? reason.reportedCostUsd : null, false, why, reason instanceof MediaError && reason.reportedCostUsd === null && FREE.includes(reason.code)) });
+  const note = (usd: number | null | undefined, ok: boolean, refused?: string, free = false, held?: LabRequest["held"]) => record({ step, at: new Date(started).toISOString(), seconds: (deps.now() - started) / 1000, ok, usd: free ? 0 : typeof usd === "number" && usd >= 0 ? usd : null, ...(held ? { held } : {}), costBasis: free ? "not_charged" : typeof usd === "number" && usd >= 0 ? "stated_by_provider" : "unknown", ...(refused ? { refused } : {}), sent: { prompt } });
+  return Object.assign(note, { refused: (reason: unknown, why?: string) => note(reason instanceof MediaError ? reason.reportedCostUsd : null, false, why, reason instanceof MediaError && reason.reportedCostUsd === null && FREE.includes(reason.code), heldByOthers(reason) ? { wait: askedToWait(reason) } : undefined) });
 }
 async function claim(deps: StudioDeps, row: StudioRow, repeatable: boolean) {
   let query = deps.admin.from("creative_studio_productions").update({ claimed_at: new Date(deps.now()).toISOString() }).eq("id", row.id).eq("stage", row.stage);
@@ -397,9 +420,11 @@ async function read(deps: StudioDeps, path: string): Promise<{ bytes: Uint8Array
 }
 const tooBusy = (reason: unknown) => reason instanceof MediaError && reason.code === "rate_limited" && !reason.reportedCostUsd;
 /** Being busy is waited out, but not for ever: after this many free refusals the film ends and the credits go back. */
-const MOST_WAITS = 60, waits = (row: Pick<StudioRow, "requests">, reason: unknown) => tooBusy(reason) && row.requests.filter((request) => request.costBasis === "not_charged").length < MOST_WAITS;
+const MOST_WAITS = 60, waits = (row: Pick<StudioRow, "requests">, reason: unknown) => (heldByOthers(reason) ? mayWait(row.requests) : tooBusy(reason)) && row.requests.filter((request) => request.costBasis === "not_charged").length < MOST_WAITS;
+/** The same for the director, whose own client already waits a little before it gives up. */
+const comesBack = (row: Pick<StudioRow, "requests">, reason: unknown) => reason instanceof AiError && (reason.code === "rate_limited" || (heldByOthers(reason) && mayWait(row.requests)));
 function unknownOutcome(reason: unknown) { return !(reason instanceof MediaError) || !["not_configured", "rejected", "rate_limited", "insufficient_credits", "unsupported_input"].includes(reason.code); }
-function codeOf(reason: unknown) { const code = reason instanceof AiError || reason instanceof MediaError || reason instanceof DirectionError ? reason.code : reason instanceof Error ? reason.message : ""; return /^[a-z][a-z0-9_]{1,63}$/.test(code) ? code : "unexpected"; }
+function codeOf(reason: unknown) { const code = refusedForMoney(reason) ? heldByOthers(reason) ? "credits_held" : "insufficient_credits" : reason instanceof AiError || reason instanceof MediaError || reason instanceof DirectionError ? reason.code : reason instanceof Error ? reason.message : ""; return /^[a-z][a-z0-9_]{1,63}$/.test(code) ? code : "unexpected"; }
 
 /** Short links to this production's own files, for the page that plays and exports it. */
 export async function productionLinks(admin: SupabaseClient, files: StudioRow["files"]) {

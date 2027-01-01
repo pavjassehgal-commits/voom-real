@@ -48,6 +48,8 @@ export interface CreateVideoJobInput {
   referenceImage?: ReferenceImage | null;
   /** Human label persisted only in Voom records, never shown by the vendor. */
   name: string;
+  /** Names this one order, so the provider never makes or charges it twice. */
+  orderKey?: string;
 }
 
 export type VideoJobPoll =
@@ -250,7 +252,7 @@ class OpenRouterVideoProvider implements VideoGenerationProvider {
 
     const response = await this.json(`${this.config.baseUrl}/videos`, {
       method: "POST",
-      headers: this.headers(true),
+      headers: { ...this.headers(true), ...(input.orderKey ? { "Idempotency-Key": input.orderKey } : {}) },
       body: JSON.stringify(body),
     });
     const providerJobId = stringAt(response, "id");

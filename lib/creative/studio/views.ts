@@ -16,15 +16,16 @@ import { SAMPLES } from "./samples.ts";
 export interface StudioHome {
   briefs: { key: string; name: string; kind: string; goal: string; simulated: string[] }[]; blockers: string[]; budget: { reservedUsd: number; capUsd: number; expiresAt: string } | null; control: StudioControl;
   /** Tests with invented businesses. Not in Production. */ staff: boolean;
+  /** What is left in the provider's account, which every part of Voom that uses it shares. */ account: number | "unknown" | null;
   films: { id: string; business: string; title: string; register: string; mode: StudioMode; stage: StudioStage; createdAt: string }[];
 }
 export async function loadStudioHome(deps = defaultStudioDeps()): Promise<StudioHome> {
-  const staff = creativeLabAvailable(deps.env), [films, control, budget] = await Promise.all([staff ? listProductions(deps.admin) : [], loadControl(deps.admin), deps.admin.from("creative_lab_budgets").select("cap_usd,reserved_usd,expires_at").is("closed_at", null).gt("expires_at", new Date(deps.now()).toISOString()).limit(1)]);
+  const staff = creativeLabAvailable(deps.env), [films, control, account, budget] = await Promise.all([staff ? listProductions(deps.admin) : [], loadControl(deps.admin), studioBlockers(deps.env).length ? null : deps.balance().catch(() => "unknown" as const), deps.admin.from("creative_lab_budgets").select("cap_usd,reserved_usd,expires_at").is("closed_at", null).gt("expires_at", new Date(deps.now()).toISOString()).limit(1)]);
   if (budget.error) throw new Error("budget_unreadable");
   const open = budget.data?.[0], blockers = studioBlockers(deps.env); if (!open) blockers.push("No spending budget has been approved."); if (control.stopped) blockers.push("The Studio is stopped.");
   return {
     briefs: (staff ? STUDIO_BRIEFS : []).map((brief) => ({ key: brief.key, name: brief.business.name, kind: brief.kind, goal: brief.business.goal, simulated: simulatedBriefs.includes(brief.key) ? Object.values(SAMPLES).filter((sample) => sample.brief === brief.key).map((sample) => sample.production.register) : [] })),
-    staff, control, blockers, budget: open ? { reservedUsd: Number(open.reserved_usd), capUsd: Number(open.cap_usd), expiresAt: String(open.expires_at) } : null,
+    staff, control, account, blockers, budget: open ? { reservedUsd: Number(open.reserved_usd), capUsd: Number(open.cap_usd), expiresAt: String(open.expires_at) } : null,
     films: films.map((row) => ({ id: row.id, business: studioBrief(row.brief_key)?.business.name ?? row.brief_key, title: row.signature?.title ?? "Not directed yet", register: row.signature?.register ?? "", mode: row.mode, stage: row.stage, createdAt: row.created_at })),
   };
 }

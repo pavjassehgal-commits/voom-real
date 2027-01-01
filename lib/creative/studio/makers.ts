@@ -76,7 +76,7 @@ export function shotPrompt(shot: Shot, brief: StudioBrief): string {
 
 export interface StudioMakers {
   picture(input: { prompt: string; references: { bytes: Uint8Array; mimeType: string }[] }): Promise<{ bytes: Uint8Array; reportedCostUsd?: number | null }>;
-  film(input: { prompt: string; shot: Shot; choice: VideoChoice; opening: ReferenceImage }): Promise<{ providerJobId: string; pollingUrl?: string }>;
+  film(input: { prompt: string; shot: Shot; choice: VideoChoice; opening: ReferenceImage; /** Names this one order, so it can't be made twice. */ order?: string }): Promise<{ providerJobId: string; pollingUrl?: string }>;
   /** Watches and listens to one finished clip. It only reports; code decides what may be used. */
   look(input: { prompt: string; clip: Uint8Array; seconds: number; moments: string[]; /** Actions that make a sound the film counts on. */ acts?: string[]; product?: { bytes: Uint8Array; mimeType: string } }): Promise<{ review: ClipReview | null; reportedCostUsd: number | null }>;
   /** Watches and listens to the whole finished film. */
@@ -138,10 +138,19 @@ async function watch(input: Parameters<StudioMakers["watch"]>[0], env: NodeJS.Pr
   return { report: readReport(answer, input.seconds, input.drawn, input.cues), reportedCostUsd };
 }
 
+// Asking costs nothing, so one slow answer doesn't have to turn a customer away.
+async function patiently<T>(what: string, ask: () => Promise<T>): Promise<T> {
+  for (let left = 2; ; left -= 1) try { return await ask(); } catch (reason) { console.error(`[studio] ${what} could not be read`, { reason: reason instanceof Error ? reason.name + " " + reason.message.slice(0, 80) : "unknown" }); if (!left) throw reason; await new Promise((done) => setTimeout(done, 1000)); }
+}
 /** What the provider key may still spend: null when it has no limit of its own. Reads the amount only. */
-export async function keyAllowance(env: NodeJS.ProcessEnv = studioEnv()): Promise<number | null> {
-  // Asking costs nothing, so one slow answer doesn't have to turn a customer away.
-  for (let left = 2; ; left -= 1) try { return await askAllowance(env); } catch (reason) { console.error("[studio] the key's allowance could not be read", { reason: reason instanceof Error ? reason.name + " " + reason.message.slice(0, 80) : "unknown" }); if (!left) throw reason; await new Promise((done) => setTimeout(done, 1000)); }
+export const keyAllowance = (env: NodeJS.ProcessEnv = studioEnv()) => patiently("the key's allowance", () => askAllowance(env));
+/** What is left in the provider's account itself. Every key shares it, and a key's own limit says nothing about it. Reads the amounts only. */
+export const accountBalance = (env: NodeJS.ProcessEnv = studioEnv()) => patiently("the account's balance", () => askBalance(env));
+async function askBalance(env: NodeJS.ProcessEnv): Promise<number> {
+  const response = await fetch("https://openrouter.ai/api/v1/credits", { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const { total_credits: bought, total_usage: used } = (response.ok ? (await response.json() as { data?: { total_credits?: unknown; total_usage?: unknown } }).data : undefined) ?? {};
+  if (typeof bought !== "number" || typeof used !== "number" || !Number.isFinite(bought - used)) throw new Error(`balance_unknown ${response.status}`);
+  return bought - used;
 }
 async function askAllowance(env: NodeJS.ProcessEnv): Promise<number | null> {
   const response = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
@@ -152,8 +161,9 @@ async function askAllowance(env: NodeJS.ProcessEnv): Promise<number | null> {
 export function paidMakers(): StudioMakers {
   const video = (shot?: Shot, choice: VideoChoice = "lite") => createVideoProvider({ ...getVideoConfig(studioEnv()), model: VIDEO_MODELS[choice], ...(shot ? { durationSeconds: shot.seconds, audio: records(shot) } : {}) });
   return {
-    picture: ({ prompt, references }) => createMediaProvider(getMediaConfig(studioEnv())).generateImage({ prompt, aspectRatio: "9:16", ...(references.length ? { references } : {}) }),
-    film: ({ prompt, shot, choice, opening }) => video(shot, choice).createVideoJob({ prompt, aspectRatio: "9:16", durationSeconds: shot.seconds, name: `Studio ${shot.id}`, referenceImage: opening }),
+    // The picture provider calls every refusal the same. One for money is told apart here, because it is free and may pass.
+    picture: ({ prompt, references }) => createMediaProvider(getMediaConfig(studioEnv())).generateImage({ prompt, aspectRatio: "9:16", ...(references.length ? { references } : {}) }).catch((reason) => { throw reason instanceof MediaError && reason.diagnostic?.http_status === 402 ? new MediaError("insufficient_credits", reason.diagnostic) : reason; }),
+    film: ({ prompt, shot, choice, opening, order }) => video(shot, choice).createVideoJob({ prompt, aspectRatio: "9:16", durationSeconds: shot.seconds, name: `Studio ${shot.id}`, referenceImage: opening, ...(order ? { orderKey: order } : {}) }),
     look: (input) => look(input), watch: (input) => watch(input),
     poll: (jobId, pollingUrl) => video().pollVideoJob(jobId, pollingUrl),
   };
