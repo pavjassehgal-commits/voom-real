@@ -52,7 +52,14 @@ const IN_PIECES = `{ const whole = window.fetch.bind(window); window.fetch = asy
 /** What a file is, from its first bytes. Only these are ever put on the page. */
 function typeOf(bytes: Uint8Array): string { return bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes[0] === 0x89 ? "image/png" : bytes[0] === 0x52 && bytes[8] === 0x57 ? "image/webp" : "video/mp4"; }
 
-async function sealed<T>(files: Record<string, Uint8Array>, work: (page: Page) => Promise<T>): Promise<T> {
+/** One browser at a time on a server. Several films drawn at once can take the whole server down, and every film on it then waits a quarter of an hour. */
+export function oneAtATime() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => { const mine = last.then(work); last = mine.catch(() => null); return mine; };
+}
+const inTurn = oneAtATime();
+const sealed = <T>(files: Record<string, Uint8Array>, work: (page: Page) => Promise<T>): Promise<T> => inTurn(() => openSealed(files, work));
+async function openSealed<T>(files: Record<string, Uint8Array>, work: (page: Page) => Promise<T>): Promise<T> {
   const modules = await loadEngine(), { executablePath, args } = await resolveBrowser(), puppeteer = (await import("puppeteer-core")).default;
   const browser = await puppeteer.launch({ executablePath, args: [...plain(args), "--autoplay-policy=no-user-gesture-required", "--mute-audio"], headless: true, timeout: 60_000, protocolTimeout: 780_000 });
   try {

@@ -40,3 +40,9 @@ test("it waits longer each time, never less than asked, and not for ever", () =>
   assert.equal(funds.restsUntil([]), 0); assert.equal(funds.restsUntil([one(30), { at: new Date(at).toISOString(), seconds: 1 }]), 0, "anything that got through ends it");
   assert.equal(rests(one(null)), 20); assert.equal(rests(one(45)), 45); assert.equal(rests(one(5), one(5), one(5)), 80); assert.equal(rests(...Array(9).fill(one(5))), 300); assert.equal(rests(one(99_999)), 1800); assert.equal(funds.mayWait(Array(11).fill(one(5))), true); assert.equal(funds.mayWait(Array(12).fill(one(5))), false);
 });
+
+test("a server draws one film at a time, in order, and one that fails doesn't hold up the next", async () => {
+  const { oneAtATime } = await importApp("lib/creative/studio/render.ts"), turn = oneAtATime(), log = []; let busy = 0, most = 0;
+  const draw = (name, fails) => turn(async () => { most = Math.max(most, busy += 1); log.push(name); await new Promise((done) => setTimeout(done, 5)); busy -= 1; if (fails) throw new Error(name); return name; });
+  const all = await Promise.allSettled([draw("a"), draw("b", true), draw("c")]); assert.equal(most, 1); assert.deepEqual(log, ["a", "b", "c"]); assert.deepEqual(all.map((one) => one.status), ["fulfilled", "rejected", "fulfilled"]);
+});
